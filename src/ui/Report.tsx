@@ -120,9 +120,11 @@ export function Report() {
             {header.communityCounts.length > 0 && (
               <>
                 <dt>Comptages de la communauté</dt>
-                {header.communityCounts.map((line) => (
-                  <dd key={line.id}>{line.text}</dd>
-                ))}
+                <dd>
+                  {header.communityCounts.map((line) => (
+                    <div key={line.id}>{line.text}</div>
+                  ))}
+                </dd>
               </>
             )}
           </dl>

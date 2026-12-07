@@ -15,7 +15,7 @@ import { communitySites } from './communityData'
 import { DEMO_LIMIT_MESSAGE, DEMO_MAX_SECTORS, isDemo } from './demo'
 import { activeIdOf, upgradeActivityPoints, withDefaultParams } from './projectFile'
 import { confirmReplace, confirmReset, openProjectFile, saveProjectFile } from './files'
-import { capNotices, carryParking, checkSelection, groupId, groupsEnabled, groupTiles, MAX_NOTICE_LENGTH, remapEdits } from './group'
+import { capNotices, carryParking, checkSelection, groupId, groupsEnabled, groupTiles, MAX_NOTICE_LENGTH, remapEdits, unionById } from './group'
 import { cachedOverpass } from './overpassCache'
 import { activeSector, EMPTY_RUN, useStore, type Project, type Sector, type SectorGroup, type SectorRun } from './store'
 import { inQuebec, neighborTiles, ringBbox, tileBbox, tileKey, type Tile } from './tiles'
@@ -232,10 +232,16 @@ export function removeGroup(id: string) {
   s.set({ groups: s.groups.filter((g) => g.id !== id), runs, activeId, selection: null, groupSelection: [] })
 }
 
-/** Elements with an `id`, each once: the first copy is kept. */
-const unionById = <T extends { id: string }>(items: T[]): T[] => {
-  const seen = new Set<string>()
-  return items.filter((item) => !seen.has(item.id) && seen.add(item.id))
+/**
+ * Groups formed since the app opened and not written to since. Every write replaces the object of a group, and a group read
+ * from a file or from the browser's save is a new object: neither is in here. Never saved.
+ */
+const untouched = new WeakSet<Sector>()
+
+/** Removes the group a Ctrl + click moves away from for another group, unless it was read or worked on. */
+function dropUntouchedGroup(id: string | null) {
+  const group = store().groups.find((g) => g.id === id)
+  if (group && untouched.has(group)) removeGroup(group.id)
 }
 
 /**
@@ -244,6 +250,7 @@ const unionById = <T extends { id: string }>(items: T[]): T[] => {
  * leaves the project as it was and returns the message.
  */
 async function formGroup(members: string[]): Promise<string | null> {
+  const left = store().activeId
   const label = 'Formation du groupe : rues, immeubles et lignes d’autobus des cases'
   busy(label, 0)
   try {
@@ -285,6 +292,9 @@ async function formGroup(members: string[]): Promise<string | null> {
       members,
       notices: capNotices(notices.map((n) => n.slice(0, MAX_NOTICE_LENGTH))),
     }
+    untouched.add(group)
+    // Judged now, not at the click: work done on the group being left while this one formed keeps it.
+    dropUntouchedGroup(left)
     store().set({ groups: [...store().groups.filter((g) => g.id !== id), group], activeId: id, groupSelection: members, selection: null, job: { kind: 'idle' } })
     return null
   } catch (error) {
@@ -327,6 +337,7 @@ export async function toggleGroupTile(sectorId: string): Promise<string | null> 
   }
   const id = groupId(selection)
   if (s.groups.some((g) => g.id === id)) {
+    dropUntouchedGroup(s.activeId)
     s.set({ groupSelection: selection, activeId: id, selection: null })
     return null
   }
@@ -504,6 +515,8 @@ export const baseInputs = (sector: Sector, p: Pick<Project, 'params' | 'calibrat
 export const scenarioInputs = (sector: Sector, p: Pick<Project, 'params' | 'calibrate'>) => baseInputs(sector, p) + JSON.stringify(sector.edits)
 
 function setRun(id: string, patch: Partial<SectorRun>) {
+  // A calculation that ends after its sector or group was removed leaves no result behind.
+  if (!unitById(id)) return
   const runs = store().runs
   store().set({ runs: { ...runs, [id]: { ...(runs[id] ?? EMPTY_RUN), ...patch } } })
 }
@@ -548,13 +561,15 @@ async function refreshActive() {
   if (refreshing) return
   refreshing = true
   try {
+    // Stops once the active unit and its inputs are those just tried: a failed calculation is not run again on its own.
+    let tried = ''
     for (;;) {
       const sector = activeSector(store())
       if (!sector) break
-      const before = scenarioInputs(sector, store())
+      const wanted = sector.id + scenarioInputs(sector, store())
+      if (wanted === tried) break
+      tried = wanted
       await refreshSector(sector)
-      const after = unitById(sector.id)
-      if (!after || scenarioInputs(after, store()) === before) break
     }
   } finally {
     refreshing = false

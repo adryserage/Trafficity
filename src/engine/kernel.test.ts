@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { delayOnMovements, moveExtras, newSums, truckLinkCosts, type OriginContext, type OriginSums } from './assign'
-import { DEFAULT_DEMAND } from './demand'
+import { delayOnMovements, moveExtras, newSums, OriginLoader, truckLinkCosts, type HourContext, type OriginContext, type OriginSums } from './assign'
+import { DEFAULT_DEMAND, type Zone } from './demand'
 import { applyEdits, buildGraph, type Graph, type ShortestPathTree } from './graph'
 import { createKernel, TsKernel, WasmKernel, type AssignKernel } from './kernel'
 import { buildNetwork, type OverpassResponse } from './osm'
@@ -187,6 +187,13 @@ function snapshot(t: ShortestPathTree): ShortestPathTree {
   return { cost: t.cost.slice(), predLink: t.predLink.slice(), linkCost: t.linkCost.slice(), linkPred: t.linkPred.slice(), order: t.order.slice(), settled: t.settled }
 }
 
+/** A WebAssembly kernel whose trees stop at `targets`. */
+function wasmWith(g: Graph, targets: number[]): WasmKernel {
+  const kernel = new WasmKernel(g)
+  kernel.setTargets(targets)
+  return kernel
+}
+
 function prepare(kernel: AssignKernel, c: Case) {
   kernel.setCosts(0, c.costs)
   kernel.setCosts(1, c.trucks)
@@ -203,7 +210,7 @@ const LOADS = ['aux', 'throughAux', 'truckAux', 'moveAux'] as const
 function origins(c: Case) {
   const ctx = { car: c.g, zones: c.targets.map((node) => ({ node })) } as unknown as OriginContext
   const ts = new TsKernel(c.g)
-  const wasm = new WasmKernel(c.g, c.targets)
+  const wasm = wasmWith(c.g, c.targets)
   prepare(ts, c)
   prepare(wasm, c)
   return c.targets.map((origin) => {
@@ -220,8 +227,8 @@ describe('assignment kernel', () => {
 
   it('loads the WebAssembly module', () => {
     const { g } = sample(caseArb, 7)
-    expect(createKernel(g, [0, 1])).toBeInstanceOf(WasmKernel)
-    expect(createKernel(g, [0, 1], false)).toBeInstanceOf(TsKernel)
+    expect(createKernel(g)).toBeInstanceOf(WasmKernel)
+    expect(createKernel(g, false)).toBeInstanceOf(TsKernel)
   })
 
   it('falls back on TypeScript when the module does not load', () => {
@@ -229,7 +236,7 @@ describe('assignment kernel', () => {
     vi.spyOn(WebAssembly, 'Instance').mockImplementation(() => {
       throw new WebAssembly.CompileError('WebAssembly interdit')
     })
-    expect(createKernel(g, [0, 1])).toBeInstanceOf(TsKernel)
+    expect(createKernel(g)).toBeInstanceOf(TsKernel)
   })
 
   it('gives the loads of the TypeScript path with WebAssembly, minor stops with a gap per movement included', () => {
@@ -249,7 +256,7 @@ describe('assignment kernel', () => {
     const ctx = { car: g, zones: c.targets.map((node) => ({ node })) } as unknown as OriginContext
     const totals = { ts: newSums(ctx), wasm: newSums(ctx) }
     const ts = new TsKernel(g)
-    const wasm = new WasmKernel(g, c.targets)
+    const wasm = wasmWith(g, c.targets)
     prepare(ts, c)
     prepare(wasm, c)
     for (const origin of c.targets) {
@@ -302,7 +309,7 @@ describe('assignment kernel, grands graphes', () => {
     const c: Case = { g, targets, costs: ones, trucks: ones, extras: new Float32Array(n - 1) }
     const ctx = { car: g, zones: targets.map((node) => ({ node })) } as unknown as OriginContext
     const ts = new TsKernel(g)
-    const wasm = new WasmKernel(g, targets)
+    const wasm = wasmWith(g, targets)
     prepare(ts, c)
     prepare(wasm, c)
     const sums = { ts: newSums(ctx), wasm: newSums(ctx) }
@@ -419,7 +426,7 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
     fc.assert(
       fc.property(caseArb, (c) => {
         const ctx = { car: c.g, zones: c.targets.map((node) => ({ node })) } as unknown as OriginContext
-        for (const kernel of [new TsKernel(c.g), new WasmKernel(c.g, c.targets)]) {
+        for (const kernel of [new TsKernel(c.g), wasmWith(c.g, c.targets)]) {
           prepare(kernel, c)
           // Every origin but the first follows another one: state left by `begin` would show here.
           for (const origin of c.targets) {
@@ -445,8 +452,8 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
     fc.assert(
       fc.property(permuted, ({ c, order }) => {
         const ctx = { car: c.g, zones: c.targets.map((node) => ({ node })) } as unknown as OriginContext
-        const sorted = new WasmKernel(c.g, c.targets)
-        const shuffled = new WasmKernel(c.g, order)
+        const sorted = wasmWith(c.g, c.targets)
+        const shuffled = wasmWith(c.g, order)
         prepare(sorted, c)
         prepare(shuffled, c)
         for (const origin of c.targets) {
@@ -459,5 +466,174 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
       }),
       RUNS,
     )
+  })
+})
+
+/** A grid and its costs, then origins drawn with their own targets: none, the origin alone, duplicates, any node. */
+const routedArb = graphArb.chain((g) => {
+  const node = fc.nat({ max: g.nNodes - 1 })
+  const step = node.chain((origin) =>
+    fc.record({
+      origin: fc.constant(origin),
+      targets: fc.oneof(fc.constant<number[]>([]), fc.constant<number[]>([origin]), fc.array(node, { minLength: 1, maxLength: 8 }).map((t) => [...t, t[0]])),
+    }),
+  )
+  return fc.record({ g: fc.constant(g), costs: costsArb(g), steps: fc.array(step, { minLength: 1, maxLength: 8 }) })
+})
+
+/** Cost and links of the tree's route to `node`, read from the destination back. */
+function route(tree: ShortestPathTree, node: number) {
+  const links: number[] = []
+  for (let l = tree.predLink[node]; l !== -1; l = tree.linkPred[l]) links.push(l)
+  return { cost: tree.cost[node], links }
+}
+
+describe('assignment kernel, cibles par origine', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("propriété : l'arbre borné donne à chaque cible le coût et le chemin de l'arbre complet", () => {
+    let unreached = 0
+    let stopped = 0
+    fc.assert(
+      fc.property(routedArb, ({ g, costs, steps }) => {
+        const full = new TsKernel(g)
+        const bounded = new WasmKernel(g)
+        for (const kernel of [full, bounded]) prepare(kernel, { g, targets: [], ...costs })
+        for (const { origin, targets } of steps) {
+          bounded.setTargets(targets)
+          for (const which of [0, 1] as const) {
+            const whole = full.run(origin, which)
+            const tree = bounded.run(origin, which)
+            if (tree.settled < whole.settled) stopped++
+            // With no target the tree is complete: every node is compared.
+            for (const t of targets.length ? targets : Array.from({ length: g.nNodes }, (_, n) => n)) {
+              if (!Number.isFinite(whole.cost[t])) unreached++
+              expect(route(tree, t), `origine ${origin}, cible ${t}, coûts ${which}`).toEqual(route(whole, t))
+            }
+          }
+        }
+      }),
+      RUNS,
+    )
+    expect(stopped).toBeGreaterThan(0)
+    expect(unreached).toBeGreaterThan(0)
+  })
+
+  it("propriété : le résultat d'une origine ne dépend pas des arbres calculés avant sur le même noyau", () => {
+    fc.assert(
+      fc.property(routedArb, ({ g, costs, steps }) => {
+        const ctx = { car: g, zones: [] } as unknown as OriginContext
+        for (const make of [() => new TsKernel(g), () => new WasmKernel(g)]) {
+          const used: AssignKernel = make()
+          prepare(used, { g, targets: [], ...costs })
+          for (const { origin, targets } of steps) {
+            const [after, alone] = [used, make()].map((kernel) => {
+              if (kernel !== used) prepare(kernel, { g, targets: [], ...costs })
+              kernel.setTargets(targets)
+              const sums = newSums(ctx)
+              const { carTree, truckTree } = loadOrigin(kernel, { g, targets, ...costs }, origin, sums)
+              return { sums, trees: [carTree, truckTree].map((t) => ({ ...t, order: t.order.subarray(0, t.settled) })) }
+            })
+            expect(after, `origine ${origin}`).toEqual(alone)
+          }
+        }
+      }),
+      RUNS,
+    )
+  })
+
+  it('propriété : WasmKernel et TsKernel donnent les mêmes charges avec des cibles par origine', () => {
+    fc.assert(
+      fc.property(routedArb, ({ g, costs, steps }) => {
+        const ctx = { car: g, zones: [] } as unknown as OriginContext
+        const kernels = [new TsKernel(g), new WasmKernel(g)]
+        for (const kernel of kernels) prepare(kernel, { g, targets: [], ...costs })
+        for (const { origin, targets } of steps) {
+          const [ts, wasm] = kernels.map((kernel) => {
+            kernel.setTargets(targets)
+            const sums = newSums(ctx)
+            loadOrigin(kernel, { g, targets, ...costs }, origin, sums)
+            return sums
+          })
+          for (const key of LOADS) for (let k = 0; k < ts[key].length; k++) expect(Math.abs(wasm[key][k] - ts[key][k]), `origine ${origin}, ${key}[${k}]`).toBeLessThanOrEqual(1e-9)
+        }
+      }),
+      RUNS,
+    )
+  })
+
+  // `OriginLoader` chooses the targets: a node that receives trips and is not one would lose them without an error.
+  it("propriété : les cibles choisies par origine donnent les sommes des arbres complets, trajets non desservis compris", () => {
+    const HOUR = 8
+    const loadedArb = graphArb.chain((g) =>
+      fc.integer({ min: 2, max: 7 }).chain((n) => {
+        // Mostly zeros: an origin often has few destinations, or none.
+        const matrix = fc.array(fc.oneof({ arbitrary: fc.constant(0), weight: 8 }, { arbitrary: fc.integer({ min: 1, max: 400 }), weight: 1 }), { minLength: n * n, maxLength: n * n }).map((v) => Float64Array.from(v))
+        return fc.record({
+          g: fc.constant(g),
+          costs: costsArb(g),
+          nodes: fc.array(fc.nat({ max: g.nNodes - 1 }), { minLength: n, maxLength: n }),
+          demand: fc.record({ outbound: matrix, inbound: matrix, external: matrix, through: matrix }),
+          od: fc.option(fc.record({ covered: fc.array(fc.boolean(), { minLength: n * n, maxLength: n * n }), person: matrix, external: matrix }), { nil: undefined }),
+          truckShare: fc.constantFrom(0, 0.05, 0.2),
+          carCostPerKm: fc.constantFrom(0, 0.4),
+        })
+      }),
+    )
+    let loaded = 0
+    let unserved = 0
+    fc.assert(
+      fc.property(loadedArb, ({ g, costs, nodes, demand, od, truckShare, carCostPerKm }) => {
+        const n = nodes.length
+        const zones = nodes.map((node) => ({ node, truckShare, hourly: null }) as unknown as Zone)
+        const hours = (v: Float64Array) => Array.from({ length: 24 }, () => v)
+        const ctx: OriginContext = {
+          car: g,
+          zones,
+          demand: { ...demand, od: od && { covered: Uint8Array.from(od.covered, Number), person: hours(od.person), external: hours(od.external) } } as unknown as OriginContext['demand'],
+          params: { ...DEFAULT_DEMAND, valueOfTime: { ...DEFAULT_DEMAND.valueOfTime, carCostPerKm } },
+          bikeMin: new Float64Array(n * n).fill(12),
+        }
+        const hour: HourContext = { hour: HOUR, share: 0.1, throughShare: 0.1, local: 1, out: 0.6, transit: new Float64Array(n * n).fill(Infinity) }
+        // No link enters the first zone: it is out of reach of every other node.
+        const routing = costs.costs.map((c, l) => (g.to[l] === nodes[0] ? Infinity : c))
+        const load = () => {
+          const sums = newSums(ctx)
+          new OriginLoader(ctx, [...zones.keys()]).run(hour, routing, costs.extras, sums)
+          return sums
+        }
+        const bounded = load()
+        const spy = vi.spyOn(WasmKernel.prototype, 'setTargets').mockImplementation(() => {})
+        const complete = load()
+        spy.mockRestore()
+        expect(bounded).toEqual(complete)
+        loaded += bounded.modeTrips.car + bounded.modeTrips.truck
+        unserved += bounded.unserved
+      }),
+      { numRuns: 60 },
+    )
+    expect(loaded).toBeGreaterThan(0)
+    expect(unserved).toBeGreaterThan(0)
+  })
+
+  it("la mémoire du noyau WebAssembly ne grandit plus après une première passe sur toutes les origines", () => {
+    const c = sample(caseArb, 7)
+    const kernel = new WasmKernel(c.g)
+    prepare(kernel, c)
+    const { memory } = (kernel as unknown as { x: { memory: WebAssembly.Memory } }).x
+    const nodes = Array.from({ length: c.g.nNodes }, (_, n) => n)
+    const pass = () => {
+      for (const origin of nodes) {
+        kernel.setTargets([...nodes, ...nodes].filter((n) => (n + origin) % 3 === 0))
+        kernel.run(origin, 0)
+        kernel.load(1)
+      }
+    }
+    pass()
+    const after = memory.buffer.byteLength
+    for (let k = 0; k < 500; k++) pass()
+    expect(memory.buffer.byteLength).toBe(after)
   })
 })

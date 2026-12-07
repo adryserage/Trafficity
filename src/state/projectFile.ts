@@ -1,8 +1,8 @@
 import { DEFAULT_DEMAND } from '../engine/demand'
 import { readSavedOd } from '../engine/od'
 import type { Bbox } from '../engine/overpassQueries'
-import type { ActivityPoint, DemandParams } from '../engine/types'
-import { contiguous, groupId, groupsEnabled, MAX_GROUP_TILES, MAX_NOTICE_LENGTH, MAX_NOTICES } from './group'
+import type { ActivityPoint, CountSite, DemandParams } from '../engine/types'
+import { contiguous, groupId, groupsEnabled, MAX_GROUP_TILES, MAX_NOTICE_LENGTH, MAX_NOTICES, unionById } from './group'
 import type { Project, Sector, SectorGroup } from './store'
 import { tileBbox } from './tiles'
 
@@ -59,14 +59,15 @@ const edgeSectionsReadable = (sections: unknown) =>
       sec.lines.every((line) => Array.isArray(line) && line.every((p) => Array.isArray(p) && p.length >= 2 && isNumber(p[0]) && isNumber(p[1]))),
   )
 
-/** Returns what is wrong with a sector or a group, or null. `label` names it in the file. Rebuilds its Origin-Destination matrix field by field. */
+/** Returns what is wrong with a sector or a group, or null. `label` names it in the file. Keeps one count site per id and rebuilds its Origin-Destination matrix field by field. */
 function sectorProblem(sector: unknown, label: string): string | null {
   if (!isObject(sector)) return `${label} : illisible`
   if (typeof sector.id !== 'string' || typeof sector.name !== 'string') return `${label} : identifiant ou nom manquant`
   const tile = sector.tile
   if (!isObject(tile) || !isNumber(tile.x) || !isNumber(tile.y)) return `${label} : tuile illisible`
   if (!Array.isArray(sector.edits)) return `${label} : modifications illisibles`
-  if (!Array.isArray(sector.sites)) return `${label} : sites de comptage illisibles`
+  if (!Array.isArray(sector.sites) || !sector.sites.every((s) => isObject(s) && typeof s.id === 'string')) return `${label} : sites de comptage illisibles`
+  sector.sites = unionById(sector.sites as CountSite[])
   const network = sector.network
   if (!isObject(network)) return `${label} : réseau illisible`
   const list = NETWORK_LISTS.find((key) => !Array.isArray(network[key]))

@@ -402,7 +402,7 @@ describe('groupe de secteurs actif', () => {
   })
 
   it('groupe : coupé par le réglage, le groupe enregistré n’est pas le secteur actif', async () => {
-    vi.unstubAllEnvs()
+    vi.stubEnv('VITE_SECTOR_GROUPS', '0')
     const { actions, useStore } = await setup()
     await actions.calibrateModalSplit()
     expect(simulate).not.toHaveBeenCalled()

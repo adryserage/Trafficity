@@ -171,6 +171,27 @@ describe('comptages de la communauté', () => {
     expect(ring.map((x) => x.id)).toEqual(['communaute:1'])
   })
 
+  it('propriété : les id des comptages de la communauté restent uniques, de la lecture des fichiers aux rechargements dans le secteur', () => {
+    const bbox: [number, number, number, number] = [-73.6, 45.5, -73.5, 45.6]
+    const net = applyEdits(buildNetwork({ elements: [] }, bbox), [])
+    // The app bundles the files of one folder, so their names are distinct. Some sites fall outside the sector.
+    const stem = fc.oneof(fc.constantFrom('a', 'a.json', 'A'), fc.string({ minLength: 1 })).filter((x) => !x.includes('/') && !x.startsWith('_'))
+    const file = fc.record({ stem, lon: fc.constantFrom(-73.55, -73.4) })
+    const files = fc.uniqueArray(file, { selector: (x) => x.stem, maxLength: 8 })
+    const text = (lon: number) => JSON.stringify({ nom: 'n', lat: 45.55, lon, type: 'segment', source: 's', licence: 'l', date: '2025-05-14', methode: 'manuel', auteur: 'a', debits: { auto: Array(24).fill(1) } })
+    fc.assert(
+      fc.property(fc.array(files, { maxLength: 4 }), (loads) => {
+        let sites: CountSite[] = []
+        for (const load of loads) {
+          const parsed = parseCommunityFiles(Object.fromEntries(load.map((f) => [`comptages/${f.stem}.json`, text(f.lon)])))
+          sites = replaceSourceSites(sites, 'communaute', keepRingSites(net, communitySitesIn(parsed, bbox)))
+          expect(new Set(sites.map((x) => x.id)).size).toBe(sites.length)
+          expect(sites).toHaveLength(load.filter((f) => f.lon === -73.55).length)
+        }
+      }),
+    )
+  })
+
   it('bout en bout : the example file shows up, with its source and date, in the sector that holds it', () => {
     const file = '_exemple.json'
     const site = parseCommunityEntry(file, DATA[file])

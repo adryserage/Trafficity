@@ -21,7 +21,8 @@ vi.mock('../sim/client', () => ({ simulationClient: { simulate: vi.fn(async () =
 vi.stubGlobal('window', { setTimeout, clearTimeout, matchMedia: () => ({ matches: true }) })
 
 const { useStore } = await import('./store')
-const { removeGroup, removeSector, toggleGroupTile } = await import('./actions')
+const { loadCommunityCounts, loadCsvCounts, loadSignalPlans, removeGroup, removeSector, startApp, toggleGroupTile } = await import('./actions')
+const { simulationClient } = await import('../sim/client')
 const { parseProject, serializeProject } = await import('./projectFile')
 
 type Element = OverpassResponse['elements'][number]
@@ -494,7 +495,7 @@ describe('formation du groupe', () => {
     await toggleGroupTile(tileKey(SOUTH))
     const project = { ...useStore.getState(), activeId: groupId(ids) }
     const text = serializeProject(project)
-    vi.unstubAllEnvs()
+    vi.stubEnv('VITE_SECTOR_GROUPS', '0')
 
     useStore.setState({ groups: [], groupSelection: three, activeId: groupId(three), job: { kind: 'idle' } })
     fetchCell.mockClear()
@@ -592,6 +593,7 @@ describe('propriétés de la règle de contiguïté', () => {
 
 describe('groupe enregistré', () => {
   it('réglage : un groupe du fichier n’est jamais actif tant que les groupes sont coupés', () => {
+    vi.stubEnv('VITE_SECTOR_GROUPS', '0')
     const [mid, east] = [sectorOf(MID, 'Milieu'), sectorOf(EAST, 'Est')]
     const members = [mid.id, east.id].sort()
     const group: SectorGroup = { ...sectorOf(MID, 'Groupe'), id: groupId(members), members, notices: [], network: groupNetwork([MID, EAST]) }
@@ -599,6 +601,8 @@ describe('groupe enregistré', () => {
     expect(opened.activeId).toBe(members[0])
     expect(opened.groups).toHaveLength(1)
   })
+
+  afterEach(() => vi.unstubAllEnvs())
 })
 
 describe('report des stationnements corrigés à la main', () => {
@@ -801,4 +805,305 @@ describe('report des stationnements corrigés à la main', () => {
       { numRuns: 60 },
     )
   })
+})
+
+describe('groupe intermédiaire', () => {
+  const tiles = [WEST, MID, EAST, SOUTH]
+  const [west, mid, east, south] = tiles.map(tileKey)
+  const pair = [mid, east].sort()
+  const triple = [west, mid, east].sort()
+  const state = () => useStore.getState()
+  const groupIds = () => state().groups.map((g) => g.id).sort()
+  const groupOf = (members: string[]) => state().groups.find((g) => g.id === groupId(members))
+  const baseSectors = tiles.map((t, i) => sectorOf(t, ['Ouest', 'Milieu', 'Est', 'Sud'][i]))
+  const answer = async (kind: string, bbox: Bbox) => (kind === 'streets' ? answerFor(bbox, ELEMENTS) : { elements: [] })
+  const reset = () => useStore.setState({ sectors: baseSectors, groups: [], groupSelection: [mid], activeId: mid, selection: null, runs: {}, job: { kind: 'idle' } })
+  const click = async (...ids: string[]) => {
+    for (const id of ids) expect(await toggleGroupTile(id)).toBeNull()
+  }
+  const result = { running: false } as never
+
+  beforeEach(() => {
+    vi.stubEnv('VITE_SECTOR_GROUPS', '1')
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ result: { records: [] } }) })))
+    cache.clear()
+    fetchCell.mockReset()
+    fetchCell.mockImplementation(answer)
+    reset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.stubGlobal('fetch', globalThis.fetch)
+  })
+
+  it('intermédiaire : deux Ctrl + clic de 2 puis 3 cases ne laissent que le groupe de 3, sans résultat du groupe de 2', async () => {
+    await click(east)
+    useStore.setState({ runs: { [groupId(pair)]: result } })
+    await click(west)
+    expect(groupIds()).toEqual([groupId(triple)])
+    expect(state().runs).toEqual({})
+    expect(state()).toMatchObject({ activeId: groupId(triple), groupSelection: triple })
+  })
+
+  it('intermédiaire : un groupe de 3 réduit à 2 est retiré, que le groupe de 2 soit formé ou réactivé', async () => {
+    await click(east, west)
+    useStore.setState({ runs: { [groupId(triple)]: result } })
+    await click(west)
+    expect(groupIds()).toEqual([groupId(pair)])
+    expect(state().runs).toEqual({})
+
+    // The group of 2, kept by a return to one sector, is there when the group of 3 gives way to it: it is reactivated.
+    reset()
+    await click(east)
+    const kept = state().groups[0]
+    await click(east)
+    await click(west, east)
+    expect(state().activeId).toBe(groupId(triple))
+    useStore.setState({ runs: { [groupId(triple)]: result } })
+    fetchCell.mockClear()
+    await click(west)
+    expect(fetchCell).not.toHaveBeenCalled()
+    expect(groupOf(pair)).toBe(kept)
+    expect(groupOf(triple)).toBeUndefined()
+    expect(state()).toMatchObject({ activeId: groupId(pair), groupSelection: pair, runs: {} })
+  })
+
+  const site = { id: 'x', source: 'csv', name: 'x', lon: 0, lat: 0, target: 'node', hourly: {}, daily: null, year: null } as CountSite
+  const close: Edit = { kind: 'close', segId: 0 }
+  const active = () => state().groups.find((g) => g.id === state().activeId)!
+  const write = (patch: Partial<Sector>) => state().updateSector(state().activeId!, patch)
+  /** One action per kind of work of the issue, each on the active group. */
+  const work: Record<string, () => void | Promise<unknown>> = {
+    'modification ajoutée': () => state().addEdit(close),
+    'modification ajoutée puis annulée': () => {
+      state().addEdit(close)
+      state().removeEdit(active().edits.length - 1)
+    },
+    'modification reportée changée': () => write({ edits: [] }),
+    'plans de feux': () => state().addEdits([{ kind: 'signal', node: 0, cycleS: 90, mainGreenShare: 0.6 }]),
+    'plans de feux d’un fichier': () => loadSignalPlans({ text: async () => `longitude,latitude,cycle_s,vert_principal_pct\n${B[0]},${B[1]},90,60\n` } as File),
+    comptages: () => loadCsvCounts({ text: async () => `lat,lon,heure,vehicules\n${B[1]},${B[0]},8,100\n` } as File),
+    'comptages de la communauté': () => loadCommunityCounts(),
+    'comptages écrits': () => write({ sites: [site] }),
+    'matrice O-D': () => write({ od: { source: 'Essai', year: 2023, importedAt: '2026-12-07T00:00:00.000Z', zones: [], rows: [] } as never }),
+    'horaires GTFS': () => write({ network: { ...active().network, gtfs: { source: 'essai.zip', importedAt: '2026-12-07T00:00:00.000Z' } as never } }),
+    'stationnement sur rue': () =>
+      write({ network: { ...active().network, segments: active().network.segments.map((s, i) => (i ? s : { ...s, parking: { left: 'none', right: 'none', source: 'edited' } as never })) } }),
+    'stationnement hors rue': () => write({ network: { ...active().network, parkingLots: [{ id: 1, capacity: 12, capacityEstimated: false, edited: true } as never] } }),
+  }
+  /** A speed and a street parking corrected in the middle sector, both carried into every group that holds it. */
+  const withCarriedWork = () =>
+    baseSectors.map((s) => {
+      if (s.id !== mid) return s
+      const piece = borderPiece(s.network)
+      const parking = { left: 'none', right: 'none', source: 'edited' } as never
+      const segments = s.network.segments.map((x, i) => (i === piece ? { ...x, parking } : x))
+      return { ...s, network: { ...s.network, segments }, edits: [{ kind: 'speed', segId: piece, speedKmh: 30 } as Edit] }
+    })
+
+  it.each(Object.keys(work))('intermédiaire : un groupe travaillé reste, intact (%s)', async (name) => {
+    useStore.setState({ sectors: withCarriedWork() })
+    await click(east)
+    const before = active()
+    await work[name]()
+    const worked = active()
+    expect(worked).not.toBe(before)
+    await click(west)
+    expect(groupIds()).toEqual([groupId(pair), groupId(triple)].sort())
+    expect(groupOf(pair)).toBe(worked)
+    // Reactivating a group leaves a worked one in place too.
+    await work[name]()
+    const second = active()
+    await click(west)
+    expect(groupOf(triple)).toBe(second)
+  })
+
+  it('intermédiaire : les modifications et stationnements reportés des secteurs ne comptent pas comme travail', async () => {
+    useStore.setState({ sectors: withCarriedWork() })
+    await click(east)
+    expect(active().edits).toHaveLength(1)
+    expect(active().network.segments.some((s) => s.parking?.source === 'edited')).toBe(true)
+    await click(west)
+    expect(groupIds()).toEqual([groupId(triple)])
+  })
+
+  /** Holds the download of the west cell until `release`. */
+  const holdWest = (fails = false) => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    fetchCell.mockImplementation(async (kind: string, bbox: Bbox) => {
+      if (bbox[0] === box(WEST)[0] && bbox[1] === box(WEST)[1]) {
+        await gate
+        if (fails) throw new Error('Le serveur OpenStreetMap ne répond pas pour le moment.')
+      }
+      return answer(kind, bbox)
+    })
+    return () => release()
+  }
+
+  it('intermédiaire : un travail fait sur le groupe quitté pendant la formation du suivant le garde', async () => {
+    await click(east)
+    const release = holdWest()
+    const forming = toggleGroupTile(west)
+    state().addEdit(close)
+    const worked = active()
+    release()
+    expect(await forming).toBeNull()
+    expect(groupOf(pair)).toBe(worked)
+    expect(groupIds()).toEqual([groupId(pair), groupId(triple)].sort())
+  })
+
+  it('intermédiaire : une sélection refusée, un échec de téléchargement ou un secteur retiré pendant la formation gardent le groupe quitté', async () => {
+    await click(east)
+    const left = active()
+    const far = sectorOf({ x: MID.x + 5, y: MID.y }, 'Loin')
+    useStore.setState({ sectors: [...baseSectors, far] })
+    expect(await toggleGroupTile(far.id)).toMatch(/se toucher par un bord/)
+    expect(state().groups).toEqual([left])
+
+    useStore.setState({ job: { kind: 'idle' } })
+    let release = holdWest(true)
+    let forming = toggleGroupTile(west)
+    release()
+    expect(await forming).toMatch(/ne répond pas/)
+    expect(state().groups).toEqual([left])
+
+    useStore.setState({ job: { kind: 'idle' } })
+    cache.clear()
+    release = holdWest()
+    forming = toggleGroupTile(west)
+    removeSector(west)
+    release()
+    expect(await forming).toMatch(/retiré pendant sa formation/)
+    expect(state().groups).toEqual([left])
+  })
+
+  it('intermédiaire : revenir à un seul secteur, par Ctrl + clic ou clic simple, ne retire aucun groupe', async () => {
+    await click(east, east)
+    expect(state().activeId).toBe(mid)
+    expect(groupIds()).toEqual([groupId(pair)])
+    // A plain click on a sector, then a new group from it: the first one was not left for it.
+    useStore.setState({ activeId: groupId(pair), groupSelection: pair })
+    useStore.setState({ activeId: mid, selection: null })
+    await click(south)
+    expect(groupIds()).toEqual([groupId(pair), groupId([mid, south])].sort())
+  })
+
+  it('intermédiaire : un groupe lu d’un fichier ou de la sauvegarde du navigateur reste', async () => {
+    await click(east)
+    const { sectors, groups, activeId, params, calibrate } = state()
+    const project = { sectors, groups, activeId, params, calibrate }
+
+    const fromFile = parseProject(serializeProject(project))
+    useStore.setState({ ...fromFile, groupSelection: [], runs: {} })
+    await click(west)
+    expect(groupIds()).toEqual([groupId(pair), groupId(triple)].sort())
+
+    reset()
+    cache.set('trafficity:project:v2', structuredClone(project))
+    const subscribe = vi.spyOn(useStore, 'subscribe')
+    startApp()
+    await vi.waitFor(() => expect(groupIds()).toEqual([groupId(pair)]))
+    ;(subscribe.mock.results[0].value as () => void)()
+    subscribe.mockRestore()
+    await click(west)
+    expect(groupIds()).toEqual([groupId(pair), groupId(triple)].sort())
+  })
+
+  it('intermédiaire : un calcul du groupe quitté qui finit après son retrait ne recrée pas son résultat', async () => {
+    let finish = () => {}
+    vi.mocked(simulationClient.simulate).mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve({ calibrationFactors: null } as never))))
+    vi.mocked(simulationClient.simulate).mockClear()
+    const subscribe = vi.spyOn(useStore, 'subscribe')
+    startApp()
+    const unsubscribe = subscribe.mock.results[0].value as () => void
+    subscribe.mockRestore()
+    await click(east)
+    await vi.waitFor(() => expect(simulationClient.simulate).toHaveBeenCalledTimes(1))
+    unsubscribe()
+    expect(state().runs[groupId(pair)]).toMatchObject({ running: true })
+    await click(west)
+    expect(state().runs).toEqual({})
+    finish()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    // Only the group now active has results.
+    expect(Object.keys(state().runs)).toEqual([groupId(triple)])
+  })
+
+  /** A Ctrl + click on one of the four sectors, or one of the writes of the app on the active group. */
+  const clicks = fc.constantFrom(...tiles.map(tileKey))
+  const writes = fc.constantFrom<string>('addEdit', 'addEdits', 'removeEdit', 'updateSector')
+  const apply = (kind: string, n: number) => {
+    const edit: Edit = { kind: 'speed', segId: n, speedKmh: 30 }
+    if (kind === 'addEdit') state().addEdit(edit)
+    else if (kind === 'addEdits') state().addEdits([edit])
+    else if (kind === 'removeEdit') state().removeEdit(0)
+    else write({ name: `Nom ${n}` })
+  }
+  /** Invariants after any Ctrl + click: something present is active, groups are unique, sectors are as they were. */
+  const checkProject = () => {
+    expect([...state().sectors, ...state().groups].map((u) => u.id)).toContain(state().activeId)
+    for (const g of state().groups) expect(g.id).toBe(groupId(g.members))
+    expect(new Set(groupIds()).size).toBe(state().groups.length)
+    expect(state().sectors).toBe(baseSectors)
+  }
+
+  it('propriété intermédiaire : après des Ctrl + clic seuls, chaque groupe présent est actif ou a été quitté pour un seul secteur', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(clicks, { maxLength: 8 }), async (sequence) => {
+        reset()
+        /** Groups last left for a single sector. */
+        const keptBySingle = new Set<string>()
+        for (const id of sequence) {
+          const before = state().activeId!
+          const message = await toggleGroupTile(id)
+          useStore.setState({ job: { kind: 'idle' } })
+          const after = state().activeId!
+          if (message === null && after !== before && before.startsWith('groupe:')) {
+            if (after.startsWith('groupe:')) keptBySingle.delete(before)
+            else keptBySingle.add(before)
+          }
+          checkProject()
+          for (const g of state().groups) expect(g.id === after || keptBySingle.has(g.id)).toBe(true)
+        }
+      }),
+      { numRuns: 60 },
+    )
+  }, 30_000)
+
+  it('propriété intermédiaire : aucun groupe travaillé n’est perdu ni changé, et chaque écriture remplace son objet', async () => {
+    const step = fc.oneof(
+      { weight: 3, arbitrary: clicks.map((id) => ({ click: id })) },
+      { weight: 2, arbitrary: fc.record({ write: writes, n: fc.nat(3) }) },
+    )
+    await fc.assert(
+      fc.asyncProperty(fc.array(step, { maxLength: 10 }), async (sequence) => {
+        reset()
+        const worked = new Map<string, { object: SectorGroup; copy: string }>()
+        for (const action of sequence) {
+          if ('click' in action) {
+            await toggleGroupTile(action.click)
+            useStore.setState({ job: { kind: 'idle' } })
+            checkProject()
+          } else {
+            const target = active()
+            if (!target) continue
+            const copy = JSON.stringify(target)
+            apply(action.write, action.n)
+            // The write replaces the object and leaves the former one as it was.
+            expect(active()).not.toBe(target)
+            expect(JSON.stringify(target)).toBe(copy)
+            worked.set(target.id, { object: active(), copy: JSON.stringify(active()) })
+          }
+          for (const [id, { object, copy }] of worked) {
+            const now = state().groups.find((g) => g.id === id)
+            expect(now).toBe(object)
+            expect(JSON.stringify(now)).toBe(copy)
+          }
+        }
+      }),
+      { numRuns: 60 },
+    )
+  }, 30_000)
 })

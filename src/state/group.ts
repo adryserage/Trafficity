@@ -12,8 +12,8 @@ export const MAX_GROUP_TILES = MAX_GROUP_CELLS
 export const MAX_NOTICES = 50
 export const MAX_NOTICE_LENGTH = 500
 
-/** Groups of sectors stay off until a build sets `VITE_SECTOR_GROUPS=1`. */
-export const groupsEnabled = (): boolean => import.meta.env.VITE_SECTOR_GROUPS === '1'
+/** Groups of sectors are on in every build; `VITE_SECTOR_GROUPS=0` turns them off. */
+export const groupsEnabled = (): boolean => import.meta.env.VITE_SECTOR_GROUPS !== '0'
 
 /** Id of the group of these sectors, whatever their order. */
 export const groupId = (members: readonly string[]): string => `groupe:${[...members].sort().join('+')}`
@@ -442,4 +442,10 @@ export function capNotices(notices: string[]): string[] {
   if (notices.length <= MAX_NOTICES) return notices
   const kept = notices.slice(0, MAX_NOTICES - 1)
   return [...kept, `${notices.length - kept.length} autres avis non affichés.`]
+}
+
+/** Elements with an `id`, each once: the first copy is kept. */
+export const unionById = <T extends { id: string }>(items: T[]): T[] => {
+  const seen = new Set<string>()
+  return items.filter((item) => !seen.has(item.id) && seen.add(item.id))
 }

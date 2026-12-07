@@ -345,6 +345,13 @@ export class OriginLoader {
   private readonly arriving: Float64Array
   private readonly trucksLeaving: Float64Array
   private readonly trucksArriving: Float64Array
+  // The trips of the current origin to each zone, and the nodes of the zones it has trips to: all its trees must reach.
+  private readonly external: Float64Array
+  private readonly crossing: Float64Array
+  private readonly persons: Float64Array
+  private readonly targets: number[] = []
+  /** Per zone, the zones it can have trips to at some hour, in index order. */
+  private readonly destinations: number[][]
 
   private readonly ctx: OriginContext
   private readonly origins: number[]
@@ -353,7 +360,7 @@ export class OriginLoader {
     this.ctx = ctx
     this.origins = origins
     const car = ctx.car
-    this.kernel = createKernel(car, ctx.zones.map((z) => z.node))
+    this.kernel = createKernel(car)
     this.truckCosts = new Float64Array(car.nLinks)
     this.realRouting = ctx.params.valueOfTime.carCostPerKm > 0
     this.generalized = new Float64Array(this.realRouting ? car.nLinks : 0)
@@ -363,12 +370,22 @@ export class OriginLoader {
     this.arriving = new Float64Array(n)
     this.trucksLeaving = new Float64Array(n)
     this.trucksArriving = new Float64Array(n)
+    this.external = new Float64Array(n)
+    this.crossing = new Float64Array(n)
+    this.persons = new Float64Array(n)
+    const { outbound, inbound, external, through, od } = ctx.demand
+    this.destinations = ctx.zones.map((_, i) =>
+      [...ctx.zones.keys()].filter((j) => {
+        const k = i * n + j
+        return i !== j && (outbound[k] > 0 || inbound[k] > 0 || external[k] > 0 || through[k] > 0 || od?.covered[k])
+      }),
+    )
   }
 
   /** `routing` and `extras` are the car link costs and movement delays this iteration routes on. */
   run(h: HourContext, routing: ArrayLike<number>, extras: ArrayLike<number>, sums: OriginSums) {
     const { car, zones, demand, params, bikeMin } = this.ctx
-    const { kernel, truckCosts, leaving, arriving, trucksLeaving, trucksArriving } = this
+    const { kernel, truckCosts, leaving, arriving, trucksLeaving, trucksArriving, targets } = this
     const { hour, share, throughShare, out } = h
     const n = zones.length
     const od = demand.od
@@ -391,17 +408,27 @@ export class OriginLoader {
     kernel.setCosts(1, truckCosts)
     kernel.setExtras(extras)
     for (const i of this.origins) {
+      const destinations = this.destinations[i]
+      targets.length = 0
+      for (const j of destinations) {
+        this.external[j] = externalCars(i, j)
+        this.crossing[j] = throughShare * demand.through[i * n + j]
+        this.persons[j] = person(i, j)
+        if (this.external[j] > 0 || this.crossing[j] > 0 || this.persons[j] > 0) targets.push(zones[j].node)
+      }
+      // No trip from here: nothing to route. An empty list would ask the kernel for a complete tree.
+      if (targets.length === 0) continue
+      kernel.setTargets(targets)
       const tree = kernel.run(zones[i].node, 0)
       // The kernel's arrays can move when its memory grows, so they are read after each tree.
       const { nodeFlow, throughNodeFlow } = kernel
       // The tree weighs distance when it has a cost; the mode choice and the reported minutes stay in real time.
       const realSeconds = this.realRouting ? treeSeconds(tree, car, routing, this.treeReal, extras) : tree.cost
-      for (let j = 0; j < n; j++) {
-        if (i === j) continue
+      for (const j of destinations) {
         const carMin = realSeconds[zones[j].node] / 60
         const carOk = Number.isFinite(carMin)
-        const external = externalCars(i, j)
-        const crossing = throughShare * demand.through[i * n + j]
+        const external = this.external[j]
+        const crossing = this.crossing[j]
         if (external > 0 || crossing > 0) {
           if (carOk) {
             nodeFlow[zones[j].node] += external
@@ -412,7 +439,7 @@ export class OriginLoader {
             modeMinutes.car += (external + crossing) * CAR_OCCUPANCY * carMin
           } else sums.unserved += external + crossing
         }
-        const persons = person(i, j)
+        const persons = this.persons[j]
         if (persons <= 0) continue
         const minutes = { car: carMin + CAR_ACCESS_MIN, bike: bikeMin[i * n + j], transit: h.transit[i * n + j] }
         const p = modeShares(params, minutes)
@@ -438,11 +465,10 @@ export class OriginLoader {
 
       // Trucks follow the same trips in proportion to the truck share of both ends, on streets open to them.
       let truckTree: ReturnType<AssignKernel['run']> | null = null
-      for (let j = 0; j < n; j++) {
-        if (i === j) continue
+      for (const j of destinations) {
         const q = truckFraction(params, zones[i].truckShare, zones[j].truckShare, hour)
         if (q <= 0) continue
-        const vehicles = person(i, j) / CAR_OCCUPANCY + externalCars(i, j) + throughShare * demand.through[i * n + j]
+        const vehicles = this.persons[j] / CAR_OCCUPANCY + this.external[j] + this.crossing[j]
         if (vehicles <= 0) continue
         truckTree ??= kernel.run(zones[i].node, 1)
         const truckMin = truckTree.cost[zones[j].node] / 60

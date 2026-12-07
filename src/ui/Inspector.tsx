@@ -9,6 +9,7 @@ import { rightOnRedDefault } from '../engine/rules'
 import { activeRun, activeSector, useStore } from '../state/store'
 import { DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
 import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE } from './format'
+import { withParking } from './parkingEdit'
 import { BUILDING_LABELS, LOS_COLORS } from './roadLayer'
 import { approachSign, firstSignedApproach, removeLabel, stopControlKind, stopsEdit, type ApproachSign } from './stopControl'
 
@@ -44,9 +45,8 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
   if (!sg) return null
   const parking = sg.parking
   const setParking = (side: 'left' | 'right', value: ParkingSide) => {
-    if (!sector || !parking) return
-    const segments = sector.network.segments.map((x) => (x.id === sg.id ? { ...x, parking: { ...parking, [side]: value, source: 'edited' as const } } : x))
-    useStore.getState().updateSector(sector.id, { network: { ...sector.network, segments } })
+    if (!sector) return
+    useStore.getState().updateSector(sector.id, { network: withParking(sector.network, sg, side, value) })
   }
   const cars = ROAD_CLASSES[sg.roadClass].cars
   const direction: Direction = sg.lanesForward > 0 && sg.lanesBackward > 0 ? 'both' : sg.lanesForward > 0 ? 'forward' : 'backward'

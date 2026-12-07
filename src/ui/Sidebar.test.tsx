@@ -112,7 +112,8 @@ describe('liste des groupes', () => {
     expect(html).not.toContain('GTFS')
   })
 
-  it('sans le réglage, ne montre aucun groupe', () => {
+  it('réglage à 0 : ne montre aucun groupe', () => {
+    vi.stubEnv('VITE_SECTOR_GROUPS', '0')
     expect(render('s0')).not.toContain('Groupe')
   })
 })

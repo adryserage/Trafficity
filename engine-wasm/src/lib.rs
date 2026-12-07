@@ -20,7 +20,8 @@ struct Kernel {
     tr_move: Vec<u32>,
     /// Nœuds que l'arbre doit atteindre : la recherche s'arrête quand tous le sont.
     target: Vec<u8>,
-    n_targets: usize,
+    /// Les mêmes nœuds, en liste sans doublon : changer de cibles ne coûte que leur nombre.
+    targets: Vec<u32>,
     // Arbre du dernier plus court chemin.
     cost: Vec<f64>,
     pred_link: Vec<i32>,
@@ -32,8 +33,7 @@ struct Kernel {
     /// Liens et nœuds touchés par le dernier arbre : seuls eux sont remis à zéro au suivant.
     touched_links: Vec<u32>,
     touched_nodes: Vec<u32>,
-    heap_nodes: Vec<i32>,
-    heap_keys: Vec<f64>,
+    heap: Vec<(f64, i32)>,
     // Coûts de la boucle : deux jeux de coûts par lien (voitures, camions) et les retards par mouvement.
     costs: [Vec<f64>; 2],
     extras: Vec<f64>,
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn init(
         tr_next,
         tr_move,
         target: vec![0; n_nodes],
-        n_targets: 0,
+        targets: Vec::with_capacity(n_nodes),
         cost: vec![f64::INFINITY; n_nodes],
         pred_link: vec![-1; n_nodes],
         reach: vec![f64::INFINITY; n_links],
@@ -133,8 +133,7 @@ pub unsafe extern "C" fn init(
         settled: 0,
         touched_links: Vec::new(),
         touched_nodes: Vec::new(),
-        heap_nodes: Vec::with_capacity(n_links * 2 + 16),
-        heap_keys: Vec::with_capacity(n_links * 2 + 16),
+        heap: Vec::with_capacity(n_links * 2 + 16),
         costs: [vec![0.0; n_links], vec![0.0; n_links]],
         extras: vec![0.0; n_moves],
         has_extras: false,
@@ -166,15 +165,23 @@ pub extern "C" fn costs_ptr(which: usize) -> *mut u8 {
     kernel().costs[which].as_mut_ptr() as *mut u8
 }
 
-/// Les nœuds à atteindre (`n` valeurs, doublons permis) ; 0 valeur : l'arbre est complet.
+/// Vide les nœuds à atteindre : sans cible, l'arbre est complet.
 #[no_mangle]
-pub unsafe extern "C" fn set_targets(nodes: *const i32, n: usize) {
+pub extern "C" fn clear_targets() {
     let k = kernel();
-    k.target.fill(0);
-    for &node in std::slice::from_raw_parts(nodes, n) {
-        k.target[node as usize] = 1;
+    for node in k.targets.drain(..) {
+        k.target[node as usize] = 0;
     }
-    k.n_targets = k.target.iter().filter(|&&t| t != 0).count();
+}
+
+/// Ajoute un nœud à atteindre (doublons permis).
+#[no_mangle]
+pub extern "C" fn add_target(node: usize) {
+    let k = kernel();
+    if k.target[node] == 0 {
+        k.target[node] = 1;
+        k.targets.push(node as u32);
+    }
 }
 
 #[no_mangle]
@@ -202,29 +209,24 @@ pub extern "C" fn clear_loads() {
 
 impl Kernel {
     fn heap_push(&mut self, node: i32, key: f64) {
-        self.heap_nodes.push(node);
-        self.heap_keys.push(key);
-        let mut i = self.heap_nodes.len() - 1;
+        self.heap.push((key, node));
+        let mut i = self.heap.len() - 1;
         while i > 0 {
             let parent = (i - 1) >> 1;
-            if self.heap_keys[parent] <= key {
+            if self.heap[parent].0 <= key {
                 break;
             }
-            self.heap_nodes[i] = self.heap_nodes[parent];
-            self.heap_keys[i] = self.heap_keys[parent];
+            self.heap[i] = self.heap[parent];
             i = parent;
         }
-        self.heap_nodes[i] = node;
-        self.heap_keys[i] = key;
+        self.heap[i] = (key, node);
     }
 
     /// Retire le minimum ; renvoie son nœud et sa clé.
     fn heap_pop(&mut self) -> (i32, f64) {
-        let top = self.heap_nodes[0];
-        let last_key = self.heap_keys[0];
-        let node = self.heap_nodes.pop().unwrap();
-        let key = self.heap_keys.pop().unwrap();
-        let size = self.heap_nodes.len();
+        let (last_key, top) = self.heap[0];
+        let last = self.heap.pop().unwrap();
+        let size = self.heap.len();
         if size > 0 {
             let mut i = 0;
             loop {
@@ -232,18 +234,16 @@ impl Kernel {
                 if child >= size {
                     break;
                 }
-                if child + 1 < size && self.heap_keys[child + 1] < self.heap_keys[child] {
+                if child + 1 < size && self.heap[child + 1].0 < self.heap[child].0 {
                     child += 1;
                 }
-                if self.heap_keys[child] >= key {
+                if self.heap[child].0 >= last.0 {
                     break;
                 }
-                self.heap_nodes[i] = self.heap_nodes[child];
-                self.heap_keys[i] = self.heap_keys[child];
+                self.heap[i] = self.heap[child];
                 i = child;
             }
-            self.heap_nodes[i] = node;
-            self.heap_keys[i] = key;
+            self.heap[i] = last;
         }
         (top, last_key)
     }
@@ -265,8 +265,7 @@ pub extern "C" fn run_tree(origin: usize, which: usize) {
     }
     k.touched_nodes.push(origin as u32);
     k.cost[origin] = 0.0;
-    k.heap_nodes.clear();
-    k.heap_keys.clear();
+    k.heap.clear();
     let costs = std::mem::take(&mut k.costs[which]);
     for p in k.out_start[origin] as usize..k.out_start[origin + 1] as usize {
         let link = k.out_links[p] as usize;
@@ -279,8 +278,8 @@ pub extern "C" fn run_tree(origin: usize, which: usize) {
         }
     }
     let mut settled = 0;
-    let mut remaining = if k.n_targets > 0 { k.n_targets - k.target[origin] as usize } else { usize::MAX };
-    while !k.heap_nodes.is_empty() {
+    let mut remaining = if k.targets.is_empty() { usize::MAX } else { k.targets.len() - k.target[origin] as usize };
+    while !k.heap.is_empty() {
         let (link, base) = k.heap_pop();
         let link = link as usize;
         if k.done[link] != 0 {

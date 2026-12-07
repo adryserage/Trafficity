@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { tileAt, tileBbox, tileKey, type Tile } from '../state/tiles'
+import { LocalProjection } from './geo'
 import type { ScenarioNetwork } from './graph'
 import { buildZones, DEFAULT_DEMAND, type Zone } from './demand'
 import { buildGroupNetwork, type OverpassResponse } from './osm'
@@ -187,5 +188,44 @@ describe('zones de demande par case', () => {
       }),
       { numRuns: 200 },
     )
+  })
+})
+
+describe('zones hors du cœur', () => {
+  it('propriété : un immeuble sort du cœur seulement quand un nœud hors du cœur est strictement plus près que tous ceux du cœur', () => {
+    const cell = tileBbox({ x: -5738, y: 5085 })
+    // A few spots only, so that a core node and an outside node often lie at the same distance.
+    const spot = fc.record({ cell: fc.constant(0), u: fc.constantFrom(0.2, 0.4, 0.6, 0.8), v: fc.constantFrom(0.3, 0.7) })
+    let outsideWins = 0
+    let ties = 0
+    fc.assert(
+      fc.property(fc.array(spot, { minLength: 1, maxLength: 5 }), fc.array(spot, { minLength: 1, maxLength: 5 }), fc.array(spot, { minLength: 1, maxLength: 12 }), (core, cut, places) => {
+        const points = [...core, ...cut].map((p) => placed([cell], p))
+        const net = zoneNet(cell, undefined, places.map((p, k) => home(k + 1, placed([cell], p), 100 + k)))
+        net.nodes = points.map(([lon, lat]) => ({ lon, lat, gateway: false }))
+        // One street at each node outside the core: places load only onto a node a street reaches.
+        net.segments = cut.map((_, k) => {
+          const node = core.length + k
+          return { id: k, wayId: k, from: node, to: node, coords: [points[node], points[node]], roadClass: 'residential', status: 'open' } as unknown as ScenarioNetwork['segments'][number]
+        })
+        const routable = Uint8Array.from(points, (_, i) => Number(i < core.length))
+        const isolated = new Map(cut.map((_, k) => [core.length + k, { entries: [0], leaves: [0] }]))
+        const zones = buildZones(net, routable, { entry: new Uint8Array(points.length), exit: new Uint8Array(points.length), isolated }, DEFAULT_DEMAND, { entering: new Map(), leaving: new Map() })
+
+        const proj = new LocalProjection((cell[0] + cell[2]) / 2, (cell[1] + cell[3]) / 2)
+        const gap = (a: LngLat, b: LngLat) => (proj.x(a[0]) - proj.x(b[0])) ** 2 + (proj.y(a[1]) - proj.y(b[1])) ** 2
+        const left = net.buildings.filter((b) => {
+          const inCore = Math.min(...points.slice(0, core.length).map((p) => gap(b.center, p)))
+          const out = Math.min(...points.slice(core.length).map((p) => gap(b.center, p)))
+          if (out === inCore) ties++
+          return out < inCore
+        })
+        outsideWins += left.length
+        expect(total(zones.filter((z) => z.entries), (z) => z.homes)).toBeCloseTo(total(left, homesOf), 6)
+      }),
+      { numRuns: 200 },
+    )
+    expect(outsideWins).toBeGreaterThan(0)
+    expect(ties).toBeGreaterThan(0)
   })
 })

@@ -176,17 +176,19 @@ function sectionName(properties: MtmdFeature['properties']): string {
   return start && end ? `${start} jusqu'à ${end}` : start || end || 'Section MTMD'
 }
 
-/** Ministère des Transports et de la Mobilité durable, DJMA per road section (both directions). */
+/** Ministère des Transports et de la Mobilité durable, DJMA per road section (both directions). One site per id: the first usable copy. */
 export function parseMtmdSections(geojson: { features: MtmdFeature[] }): CountSite[] {
-  const sites: CountSite[] = []
+  const sites = new Map<string, CountSite>()
   for (const f of geojson.features) {
     if (!f.geometry) continue
     const djma = latestDjma(f.properties)
     if (!djma) continue
+    const id = `mtmd:${f.properties.ide_sectn_trafc ?? f.id}`
+    if (sites.has(id)) continue
     const longest = sectionParts(f.geometry).reduce((a, b) => (polylineLengthM(b) > polylineLengthM(a) ? b : a))
     const [lon, lat] = polylineMidpoint(longest)
-    sites.push({
-      id: `mtmd:${f.properties.ide_sectn_trafc ?? f.id}`,
+    sites.set(id, {
+      id,
       source: 'mtmd',
       name: sectionName(f.properties),
       lon,
@@ -197,7 +199,7 @@ export function parseMtmdSections(geojson: { features: MtmdFeature[] }): CountSi
       year: djma.year,
     })
   }
-  return sites
+  return [...sites.values()]
 }
 
 /** The same sections with their whole geometry, for the volumes entering the sector at its gateways. */
@@ -269,12 +271,14 @@ export function parseGenericCounts(text: string): CountSite[] {
     if (v.startsWith('bus') || v.startsWith('autobus') || v.startsWith('t')) return 'transit'
     return 'car'
   }
+  // Number('') is 0: a blank cell is a missing value, not a zero.
+  const num = (cell = '') => (cell.trim() === '' ? NaN : Number(cell))
   const sites = new Map<string, CountSite>()
   for (const row of rows) {
-    const la = Number(row[lat])
-    const lo = Number(row[lon])
-    const h = Math.floor(Number(row[hour]))
-    const v = Number(row[count])
+    const la = num(row[lat])
+    const lo = num(row[lon])
+    const h = Math.floor(num(row[hour]))
+    const v = num(row[count])
     if (!Number.isFinite(la) || !Number.isFinite(lo) || !(h >= 0 && h < 24) || !Number.isFinite(v)) continue
     const key = `${la.toFixed(5)},${lo.toFixed(5)}`
     let site = sites.get(key)

@@ -4,6 +4,9 @@ Get started
 
 - [Getting started](Getting-started)
 - [Scenarios and reports](Scenarios-and-reports)
+- [Sector groups](Sector-groups)
+- [Uninstall](Uninstall)
+- [VirusTotal](VirusTotal)
 
 Understand
 
@@ -29,6 +32,9 @@ Take part
 
 - [Prise en main](fr-Prise-en-main)
 - [Scénarios et rapports](fr-Scenarios-et-rapports)
+- [Groupes de secteurs](fr-Groupes-de-secteurs)
+- [Désinstaller](fr-Desinstaller)
+- [VirusTotal](fr-VirusTotal)
 - [Le modèle](fr-Le-modele)
 - [Les données](fr-Les-donnees)
 - [FAQ et glossaire](fr-FAQ-et-glossaire)

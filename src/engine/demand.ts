@@ -211,25 +211,23 @@ export function buildZones(net: ScenarioNetwork, routable: Uint8Array,
   const xy = (node: number) => [proj.x(net.nodes[node].lon), proj.y(net.nodes[node].lat)]
   const coreXy = outside.length ? candidates.map(xy) : []
   const outsideXy = outside.map(xy)
-  const nearest = (x: number, y: number, points: number[][]) => {
-    let best = -1
-    let bestD = Infinity
-    points.forEach(([px, py], k) => {
-      const d = (px - x) ** 2 + (py - y) ** 2
-      if (d < bestD) {
-        bestD = d
-        best = k
-      }
-    })
-    return { best, bestD }
-  }
   /** The part outside the core a place loads onto when its nearest node lies there, else -1 for the core. */
   const partOf = (p: LngLat) => {
     if (!outside.length) return -1
     const x = proj.x(p[0])
     const y = proj.y(p[1])
-    const out = nearest(x, y, outsideXy)
-    return out.bestD < nearest(x, y, coreXy).bestD ? root(outside[out.best]) : -1
+    const gap = (point: number[]) => (point[0] - x) ** 2 + (point[1] - y) ** 2
+    let best = -1
+    let bestD = Infinity
+    for (let k = 0; k < outsideXy.length; k++) {
+      const d = gap(outsideXy[k])
+      if (d < bestD) {
+        bestD = d
+        best = k
+      }
+    }
+    // The core wins a tie: the first of its nodes at least as near settles it, without reading the others.
+    return best < 0 || coreXy.some((point) => gap(point) <= bestD) ? -1 : root(outside[best])
   }
 
   // A place fronts a street of the part its zone loads onto: group 1 is the core, each part outside it has its own.

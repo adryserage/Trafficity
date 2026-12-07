@@ -19,11 +19,13 @@ export interface AssignKernel {
   setCosts(which: CostSet, costs: ArrayLike<number>): void
   /** Seconds added per movement, indexed like `Graph.moveStart`. */
   setExtras(extras: ArrayLike<number>): void
+  /** The nodes the next trees must reach, duplicates allowed. With none, as in a new kernel, the trees are complete. */
+  setTargets(nodes: ArrayLike<number>): void
   /** Zeroes the loads and flows of a new iteration. */
   begin(): void
   /**
-   * The shortest-path tree from `origin`. Only the costs of zone nodes (the kernel's `targets`) are defined: the
-   * WebAssembly kernel stops once it has reached them all, so other nodes may stay at Infinity. Callers read zone nodes only.
+   * The shortest-path tree from `origin`. Only the costs of the targets (`setTargets`) are defined: the WebAssembly
+   * kernel stops once it has reached them all, so other nodes may stay at Infinity. Callers read and load targets only.
    */
   run(origin: number, which: CostSet): ShortestPathTree
   /** Pushes `nodeFlow` (or `throughNodeFlow` for kind 0) up the last tree and adds it to the matching load. */
@@ -94,6 +96,9 @@ export class TsKernel implements AssignKernel {
     this.extras = extras
   }
 
+  /** `Router` builds complete trees: they hold every target. */
+  setTargets() {}
+
   begin() {
     for (const v of [this.nodeFlow, this.throughNodeFlow, this.linkFlow, this.throughLinkFlow, this.aux, this.throughAux, this.truckAux, this.moveAux]) v.fill(0)
   }
@@ -122,7 +127,8 @@ interface KernelExports {
   memory: WebAssembly.Memory
   alloc(bytes: number): number
   init(...args: number[]): void
-  set_targets(nodes: number, n: number): void
+  clear_targets(): void
+  add_target(node: number): void
   run_tree(origin: number, which: number): void
   load_tree(kind: number): void
   clear_loads(): void
@@ -163,7 +169,7 @@ export class WasmKernel implements AssignKernel {
     tree: ShortestPathTree
   }
 
-  constructor(g: Graph, targets: ArrayLike<number>) {
+  constructor(g: Graph) {
     const x = new WebAssembly.Instance(wasmModule(), {}).exports as unknown as KernelExports
     this.x = x
     this.nNodes = g.nNodes
@@ -176,7 +182,6 @@ export class WasmKernel implements AssignKernel {
     }
     // One banned turn is `inLink * nLinks + outLink`; it stays exact in a double.
     x.init(g.nNodes, g.nLinks, this.nMoves, put(g.from), put(g.to), put(g.slot), put(g.outStart), put(g.outLinks), put(g.moveStart), put(g.outPos), put(Float64Array.from(g.banned)), g.banned.size)
-    x.set_targets(put(Int32Array.from(targets)), targets.length)
     this.buffer = x.memory.buffer
     this.bind()
   }
@@ -237,6 +242,12 @@ export class WasmKernel implements AssignKernel {
     this.x.use_extras(1)
   }
 
+  // One call per node: `alloc` never frees, so a list copied for each origin would grow the memory.
+  setTargets(nodes: ArrayLike<number>) {
+    this.x.clear_targets()
+    for (let k = 0; k < nodes.length; k++) this.x.add_target(nodes[k])
+  }
+
   begin() {
     this.x.clear_loads()
   }
@@ -261,14 +272,11 @@ export class WasmKernel implements AssignKernel {
   }
 }
 
-/**
- * The WebAssembly kernel, or the TypeScript one when the module does not load. `targets` are the nodes every tree must
- * reach: the WebAssembly kernel stops a search once it has them all.
- */
-export function createKernel(g: Graph, targets: ArrayLike<number>, wasm = true): AssignKernel {
+/** The WebAssembly kernel, or the TypeScript one when the module does not load. */
+export function createKernel(g: Graph, wasm = true): AssignKernel {
   if (wasm) {
     try {
-      return new WasmKernel(g, targets)
+      return new WasmKernel(g)
     } catch {
       // WebAssembly forbidden or unavailable: same results, slower.
     }

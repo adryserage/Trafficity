@@ -343,3 +343,61 @@ describe('project file with a group of sectors', () => {
     )
   })
 })
+
+describe('count sites of a project file', () => {
+  const tiles = [{ x: 1, y: 2 }, { x: 2, y: 2 }]
+  // A small pool of ids, so that lists repeat them, within a unit and from one unit to another.
+  const site = fc.record({ id: fc.constantFrom('communaute:x', 'mtmd:1', 'csv:a'), name: fc.string({ maxLength: 10 }), daily: fc.option(fc.nat()) })
+  const sites = fc.array(site, { maxLength: 8 })
+  const uniqueSites = fc.uniqueArray(site, { maxLength: 3, selector: (s) => s.id })
+  /** A project of two sectors and their group, with these count sites in each of the three. */
+  const withSites = (a: unknown, b: unknown, g: unknown) =>
+    ({
+      ...project,
+      sectors: [{ ...sectorAt(tiles[0]), sites: a }, { ...sectorAt(tiles[1]), sites: b }],
+      groups: [groupOf(tiles, { sites: g as SectorGroup['sites'] })],
+      activeId: '1:2',
+    }) as unknown as Project
+  const sitesOf = (p: Project) => [...p.sectors, ...(p.groups ?? [])].map((unit) => unit.sites)
+  const firstOfEachId = <T extends { id: string }>(list: T[]) => list.filter((s, i) => list.findIndex((o) => o.id === s.id) === i)
+
+  it('propriété : un id répété dans un secteur ou un groupe ne ressort qu’une fois, avec la première copie', () => {
+    fc.assert(
+      fc.property(sites, sites, sites, (a, b, g) => {
+        expect(sitesOf(parseProject(serializeProject(withSites(a, b, g))))).toEqual([a, b, g].map(firstOfEachId))
+      }),
+    )
+  })
+
+  it('propriété : des id uniques par unité ressortent identiques et dans l’ordre, et relire ne change plus rien', () => {
+    fc.assert(
+      fc.property(uniqueSites, uniqueSites, uniqueSites, (a, b, g) => {
+        // The first site is also in the other sector and in the group: ids are unique per unit only.
+        const shared = (list: typeof a) => [...a.slice(0, 1), ...list.filter((s) => s.id !== a[0]?.id)]
+        const saved = withSites(a, shared(b), shared(g))
+        const read = parseProject(serializeProject(saved))
+        expect(read).toEqual(saved)
+        expect(parseProject(serializeProject(read))).toEqual(read)
+      }),
+    )
+  })
+
+  it('propriété : un site illisible est refusé avec un message qui nomme le secteur ou le groupe', () => {
+    const notAnId = fc.oneof(fc.integer(), fc.boolean(), fc.constant(null), fc.array(fc.string()), fc.object())
+    const unreadable = fc.oneof(
+      fc.constantFrom<unknown>(null, {}),
+      fc.integer(),
+      fc.string(),
+      fc.boolean(),
+      fc.array(site),
+      fc.record({ id: notAnId }),
+    )
+    fc.assert(
+      fc.property(uniqueSites, unreadable, fc.nat(), fc.constantFrom('Secteur 1', 'Secteur 2', 'Groupe 1'), (list, bad, at, label) => {
+        const broken = list.toSpliced(at % (list.length + 1), 0, bad as (typeof list)[number])
+        const saved = withSites(...(['Secteur 1', 'Secteur 2', 'Groupe 1'].map((l) => (l === label ? broken : list)) as [unknown, unknown, unknown]))
+        expect(() => parseProject(serializeProject(saved))).toThrow(`${label} : sites de comptage illisibles.`)
+      }),
+    )
+  })
+})

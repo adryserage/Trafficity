@@ -14,6 +14,7 @@ import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
 import { applyTraffic, BUILDING_COLORS, colorExpression, metersExpression, offsetExpression, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
 import { approachPoint, controlHandles, stopOnApproach } from './controlHandles'
+import { framePadding, mapPanels } from './framePadding'
 import { crossingFeatures } from './crossingLayer'
 import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, SIGNAL_COLORS } from './pointLayers'
 import { siteQuality, siteTipHtml } from './siteQuality'
@@ -488,8 +489,9 @@ export function MapView() {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady || !sector) return
+    const box = map.getContainer()
     const [w, s, e, n] = sector.network.bbox
-    map.fitBounds([w, s, e, n], { padding: 40, duration: 500 })
+    map.fitBounds([w, s, e, n], { padding: framePadding(box.clientWidth, box.clientHeight, mapPanels(box)), duration: 500 })
   }, [sector?.id, mapReady]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Streets, buildings and signals of the active sector, with the scenario's edits applied.

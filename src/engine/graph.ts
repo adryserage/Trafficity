@@ -12,6 +12,8 @@ export interface ScenarioSegment extends Segment {
   status: SegmentStatus
   lengthM: number
   added: boolean
+  /** `id` of the imported segment this piece comes from, kept through every cut. Absent on a road the scenario adds. */
+  importedId?: number
   /** Stable reference edits use to name this segment (see `Edit`). */
   ref: number
 }
@@ -82,7 +84,7 @@ export function applyEdits(network: Network, edits: Edit[]): ScenarioNetwork {
   const createdNodes = new Map<number, number>()
   const nodeAt = (ref: number) => (Number.isInteger(ref) && ref >= 0 && ref < network.nodes.length ? ref : (createdNodes.get(ref) ?? -1))
 
-  const segments: ScenarioSegment[] = network.segments.map((sg) => ({ ...sg, status: 'open', lengthM: 0, added: false, ref: sg.id }))
+  const segments: ScenarioSegment[] = network.segments.map((sg) => ({ ...sg, status: 'open', lengthM: 0, added: false, ref: sg.id, importedId: sg.id }))
   const createdSegs = new Map<number, number>()
   const segAt = (ref: number) => (Number.isInteger(ref) && ref >= 0 && ref < network.segments.length ? ref : (createdSegs.get(ref) ?? -1))
 
