@@ -1,0 +1,54 @@
+# Overpass (extrait du Québec) et osm-proxy, son proxy public.
+# overpass n'a ni domaine ni port publié : seul osm-proxy le joint, par le réseau interne du déploiement.
+# osm-proxy est le seul service à porter un domaine (port 8080), réglé chez l'hébergeur.
+services:
+  overpass:
+    image: wiktorn/overpass-api:v0.7.62.11
+    restart: unless-stopped
+    environment:
+      OVERPASS_MODE: init
+      OVERPASS_META: 'no'
+      OVERPASS_COMPRESSION: gz
+      OVERPASS_USE_AREAS: 'false'
+      # Geofabrik redirige toute adresse « latest » vers le fichier du jour en HTTP (301 puis 307) :
+      # l'extrait initial passe donc en clair, seulement à l'import ou à une reconstruction de la base.
+      OVERPASS_PLANET_URL: https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf
+      # Geofabrik ne publie que du PBF ; l'import attend du .osm.bz2.
+      OVERPASS_PLANET_PREPROCESS: mv /db/planet.osm.bz2 /db/planet.osm.pbf && osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf
+      # Adresse finale des diffs, sans redirection : ils restent en HTTPS.
+      OVERPASS_DIFF_URL: https://download.geofabrik.de/north-america/canada/quebec/updates/
+      OVERPASS_UPDATE_SLEEP: '86400'
+      OVERPASS_STOP_AFTER_INIT: 'false'
+      OVERPASS_MAX_TIMEOUT: '120'
+      # Toutes les requêtes viennent du proxy, une seule adresse : il limite lui-même le débit et la concurrence.
+      OVERPASS_RATE_LIMIT: '64'
+      OVERPASS_ALLOW_DUPLICATE_QUERIES: 'yes'
+    volumes:
+      - overpass-db:/db
+    # Mesuré à l'import du Québec : 5,3 Go de mémoire et 1,6 cœur au plus, 108 Mo au repos.
+    mem_limit: 8g
+    cpus: 2
+
+  osm-proxy:
+    build:
+      # L'hébergeur lance Compose depuis la racine du dépôt (répertoire de base /), pas depuis ce dossier.
+      # En local : docker compose --project-directory . -f services/osm-proxy/docker-compose.yml up
+      context: .
+      dockerfile: services/osm-proxy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - overpass
+    environment:
+      OVERPASS_URL: http://overpass
+      # Origine de la démo web, plusieurs séparées par des virgules.
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-30}
+      MAX_CONCURRENT: ${MAX_CONCURRENT:-2}
+      CACHE_HOURS: ${CACHE_HOURS:-6}
+      CACHE_MAX_MB: ${CACHE_MAX_MB:-256}
+    # Cache de 256 Mo en mémoire au plus.
+    mem_limit: 512m
+    cpus: 1
+
+volumes:
+  overpass-db:

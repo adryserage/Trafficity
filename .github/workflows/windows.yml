@@ -1,0 +1,152 @@
+name: Installateur Windows
+
+# Build complet : sur main quand l'application de bureau change, et sur les étiquettes v* (les chemins ne filtrent pas les étiquettes).
+# Les PR passent par verification.yml.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'src-tauri/**'
+      - 'engine-wasm/**'
+      - package-lock.json
+      - '.github/workflows/windows.yml'
+
+jobs:
+  build:
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            engine-wasm
+      - run: npm ci
+      - name: Noyau WebAssembly à jour
+        shell: bash
+        run: |
+          npm run build:wasm
+          git diff --exit-code src/engine/kernelWasm.ts || { echo "src/engine/kernelWasm.ts diffère du module construit : lancer npm run build:wasm et commiter."; exit 1; }
+      - run: npx vitest run src/engine src/state
+      - run: npx tauri build --no-sign -- --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trafficity-windows
+          path: src-tauri/target/release/bundle/nsis/*.exe
+
+  # Release : un brouillon créé une fois, trois builds signés qui y déposent leurs fichiers et fusionnent latest.json,
+  # puis la publication seulement si latest.json a les trois plateformes.
+  create-release:
+    if: ${{ github.event.repository.private && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier que l'étiquette suit la version
+        run: |
+          # tauri.conf.json peut renvoyer à un fichier (« ../package.json ») au lieu de donner la version.
+          version=$(node -p "const v = require('./src-tauri/tauri.conf.json').version; v.endsWith('.json') ? require('./src-tauri/' + v).version : v")
+          pkg=$(node -p "require('./package.json').version")
+          [ "v$version" = "${GITHUB_REF_NAME}" ] && [ "$pkg" = "$version" ] || { echo "Étiquette ${GITHUB_REF_NAME}, tauri.conf.json $version, package.json $pkg : à aligner."; exit 1; }
+      - name: Refuser la clé publique de test
+        run: |
+          # L'identifiant se lit dans les octets 2 à 9 de la clé (petit-boutiste) : le commentaire « untrusted » ne compte pas.
+          node <<'JS'
+          const fs = require("node:fs");
+          const pubkey = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).plugins.updater.pubkey;
+          const ligne = (Buffer.from(pubkey, "base64").toString().split("\n")[1] ?? "").trim();
+          const octets = /^[A-Za-z0-9+/]+={0,2}$/.test(ligne) ? Buffer.from(ligne, "base64") : Buffer.alloc(0);
+          if (octets.length !== 42 || octets.toString("latin1", 0, 2) !== "Ed") {
+            console.log("plugins.updater.pubkey n'est pas une clé publique minisign Ed25519 (deux lignes, 42 octets). Générez-la avec npx tauri signer generate.");
+            process.exit(2);
+          }
+          if (octets.readBigUInt64LE(2) === 0xEC34D8405023CEC5n) {
+            console.log("plugins.updater.pubkey est la clé de test : les installations publiées ne pourraient jamais se mettre à jour. Générez la vraie clé (npx tauri signer generate) et remplacez-la.");
+            process.exit(1);
+          }
+          JS
+      - name: Créer la release en brouillon
+        id: draft
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          id=$(gh api repos/adryserage/Trafficity/releases -f tag_name="$GITHUB_REF_NAME" -f name="Trafficity $GITHUB_REF_NAME" -f target_commitish=main -F draft=true --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: -- --locked
+          - os: ubuntu-latest
+            args: --bundles appimage -- --locked
+          - os: macos-latest
+            args: --bundles app,dmg -- --locked
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Dépendances système
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          owner: adryserage
+          repo: Trafficity
+          releaseId: ${{ needs.create-release.outputs.id }}
+          tagName: ${{ github.ref_name }}
+          includeUpdaterJson: true
+          args: ${{ matrix.args }}
+
+  publish-release:
+    needs: [create-release, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Seule la copie du code (pousser.sh) pose l'étiquette publique : publier sans elle la ferait créer par GitHub sur la tête de main.
+      - name: Vérifier l'étiquette publique
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/etiquette-publique.mjs adryserage/Trafficity "$GITHUB_REF_NAME"
+      - name: Vérifier latest.json puis publier
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          ID: ${{ needs.create-release.outputs.id }}
+        run: |
+          asset=$(gh api "repos/adryserage/Trafficity/releases/$ID/assets" --jq '.[] | select(.name == "latest.json") | .id')
+          [ -n "$asset" ] || { echo "latest.json absent de la release."; exit 1; }
+          gh api -H "Accept: application/octet-stream" "repos/adryserage/Trafficity/releases/assets/$asset" > latest.json
+          for p in windows-x86_64 linux-x86_64 darwin-aarch64; do
+            jq -e --arg p "$p" '.platforms[$p] | (.url | length > 0) and (.signature | length > 0)' latest.json > /dev/null || { echo "latest.json : entrée $p absente ou incomplète."; exit 1; }
+          done
+          gh api -X PATCH "repos/adryserage/Trafficity/releases/$ID" -F draft=false -f make_latest=true > /dev/null

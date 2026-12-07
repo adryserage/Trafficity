@@ -1,0 +1,67 @@
+name: Bug / Bogue
+description: A crash, a wrong display or a simulation result that does not hold up. (Un plantage, un affichage faux ou un résultat de simulation qui ne tient pas la route.)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or French.
+
+        ### Français
+
+        Vous pouvez écrire en français ou en anglais. Chaque champ porte son nom en anglais, puis en français.
+  - type: textarea
+    id: probleme
+    attributes:
+      label: What is wrong / Ce qui ne va pas
+      description: |
+        Describe what you see and what you expected.
+        Français : décrivez ce que vous voyez et ce que vous attendiez.
+    validations:
+      required: true
+  - type: textarea
+    id: etapes
+    attributes:
+      label: To reproduce / Pour reproduire
+      description: |
+        The steps, in order, from opening the application.
+        Français : les étapes, dans l'ordre, depuis l'ouverture de l'application.
+      placeholder: |
+        1. Import the area around… / Importer le secteur autour de…
+        2. Close the street… / Fermer la rue…
+        3. Read the result of… / Lire le résultat de…
+    validations:
+      required: true
+  - type: dropdown
+    id: version
+    attributes:
+      label: Where did you see it? / Où l'avez-vous vu ?
+      options:
+        - Desktop application / Application de bureau
+        - Browser / Navigateur
+        - I don't know / Je ne sais pas
+    validations:
+      required: true
+  - type: input
+    id: numero
+    attributes:
+      label: Version
+      description: |
+        The number shown in "À propos" (About).
+        Français : le numéro affiché dans « À propos ».
+  - type: input
+    id: systeme
+    attributes:
+      label: System and browser / Système et navigateur
+      placeholder: Windows 11, Firefox 130
+  - type: textarea
+    id: secteur
+    attributes:
+      label: Area concerned / Secteur concerné
+      description: |
+        An address or an intersection, and the `.trafficity` file if you can attach it. Do not attach personal data.
+        Français : une adresse ou une intersection, et le fichier `.trafficity` si vous pouvez le joindre. Ne joignez pas de données personnelles.
+  - type: textarea
+    id: complement
+    attributes:
+      label: Screenshots, error messages / Captures d'écran, messages d'erreur

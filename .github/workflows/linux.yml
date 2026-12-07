@@ -1,0 +1,53 @@
+name: Paquets Linux
+
+# Build complet : sur main quand l'application de bureau change. Les builds des versions passent par la matrice de windows.yml.
+# Les PR passent par verification.yml.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src-tauri/**'
+      - 'engine-wasm/**'
+      - package-lock.json
+      - '.github/workflows/linux.yml'
+
+jobs:
+  build:
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            engine-wasm
+      - name: Dépendances système
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - name: Noyau WebAssembly à jour
+        shell: bash
+        run: |
+          npm run build:wasm
+          git diff --exit-code src/engine/kernelWasm.ts || { echo "src/engine/kernelWasm.ts diffère du module construit : lancer npm run build:wasm et commiter."; exit 1; }
+      - run: npx vitest run src/engine src/state
+      - run: npx tauri build --no-sign --bundles appimage,deb -- --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trafficity-linux-appimage
+          path: src-tauri/target/release/bundle/appimage/*.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trafficity-linux-deb
+          path: src-tauri/target/release/bundle/deb/*.deb

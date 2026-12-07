@@ -1,0 +1,8 @@
+*
+!package.json
+!src/engine/overpassQueries.ts
+!src/engine/queryHash.ts
+!src/engine/studyArea.ts
+!src/state/tiles.ts
+!services/osm-proxy/proxy.ts
+!services/osm-proxy/server.ts

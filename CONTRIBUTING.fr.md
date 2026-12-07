@@ -1,0 +1,55 @@
+[English version](CONTRIBUTING.md)
+
+# Contribuer à Trafficity
+
+Merci de l'intérêt que vous portez à Trafficity. Ce fichier décrit comment lancer le projet, quoi vérifier avant de proposer un changement et ce qui arrive à votre proposition. La participation suit le [code de conduite](CODE_OF_CONDUCT.fr.md). Vous pouvez écrire en français ou en anglais.
+
+## Lancer le projet
+
+Il faut Node.js 22 et npm.
+
+```sh
+npm install
+npm run dev
+```
+
+Ouvrez http://localhost:5173. Pour fabriquer la version de production : `npm run build`.
+
+## Vérifier votre changement
+
+Avant d'ouvrir une PR, lancez :
+
+```sh
+npx vitest run src/engine
+npx tsc -b
+```
+
+Un changement du moteur (`src/engine/`) garde `src/engine/engine.test.ts` vert.
+
+## Règle du modèle
+
+Toute hypothèse du modèle est visible et modifiable dans l'interface. Une valeur par défaut (vitesse, capacité, durée de cycle d'un feu, part de chaque mode, etc.) apparaît dans le panneau d'hypothèses et dans le rapport, et l'utilisateur peut la changer. Une valeur cachée dans le code ne sera pas reprise telle quelle.
+
+Quand OpenStreetMap n'a pas l'information, la valeur par défaut suit le Code de la sécurité routière du Québec.
+
+L'interface de l'application est en français : un nouveau texte d'interface s'écrit en français.
+
+## Parcours d'une PR
+
+1. Une idée commence dans les [Discussions, catégorie Ideas](https://github.com/adryserage/Trafficity/discussions/categories/ideas). Quand les mainteneurs l'acceptent, elle devient une issue, puis une PR. Un petit correctif peut venir directement en PR.
+2. Faites une copie du dépôt (fork), travaillez sur une branche et ouvrez une PR vers `main`.
+3. Signez l'accord de contribution une seule fois. Un robot (CLA Assistant) vous le demande sur votre première PR, et le texte est dans [`CLA.md`](CLA.md). Sans signature, la PR ne peut pas être reprise.
+4. Un mainteneur relit la PR et peut demander des changements.
+5. Si la PR est acceptée, un mainteneur reprend le changement dans la version suivante, en gardant votre nom comme auteur. La PR est ensuite fermée avec un commentaire qui donne le numéro de cette version.
+
+Les PR ne sont jamais fusionnées directement sur ce dépôt : il reçoit un seul commit par version. Une PR fermée avec un numéro de version a donc été reprise.
+
+## Vos données de signature
+
+CLA Assistant garde les signatures de l'accord, avec votre identifiant GitHub. Le service est hébergé en Europe. Le dépôt ne contient aucun registre de signatures.
+
+## Licence
+
+Une contribution est publiée sous la licence du projet, [AGPL-3.0-only](LICENSE), et sous les termes de l'accord de contribution. Les sources de données et les composants tiers sont décrits dans [`NOTICE`](NOTICE).
+
+Les données de la communauté, dans [`data/communaute/`](data/communaute/README.fr.md), sont publiées sous la licence ODbL 1.0, comme OpenStreetMap. Un comptage proposé y entre par une PR après vérification de sa source, de sa date et de sa méthode ; le format est décrit dans [`data/communaute/README.fr.md`](data/communaute/README.fr.md).

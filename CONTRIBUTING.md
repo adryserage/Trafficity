@@ -1,0 +1,55 @@
+[Version française](CONTRIBUTING.fr.md)
+
+# Contributing to Trafficity
+
+Thank you for your interest in Trafficity. This file explains how to run the project, what to check before proposing a change and what happens to your proposal. Participation follows the [code of conduct](CODE_OF_CONDUCT.md). You can write in English or French.
+
+## Run the project
+
+You need Node.js 22 and npm.
+
+```sh
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. To build the production version: `npm run build`.
+
+## Check your change
+
+Before opening a PR, run:
+
+```sh
+npx vitest run src/engine
+npx tsc -b
+```
+
+A change to the engine (`src/engine/`) keeps `src/engine/engine.test.ts` green.
+
+## Model rule
+
+Every assumption of the model is visible and editable in the interface. A default value (speed, capacity, signal cycle length, share of each mode, and so on) appears in the assumptions panel and in the report, and the user can change it. A value hidden in the code will not be accepted as is.
+
+When OpenStreetMap lacks the information, the default value follows the Quebec Highway Safety Code.
+
+The application's interface is in French: new interface text is written in French.
+
+## Life of a PR
+
+1. An idea starts in the [Discussions, Ideas category](https://github.com/adryserage/Trafficity/discussions/categories/ideas). Once the maintainers accept it, it becomes an issue, then a PR. A small fix can come straight as a PR.
+2. Fork the repository, work on a branch and open a PR against `main`.
+3. Sign the contributor licence agreement once. A bot (CLA Assistant) asks for it on your first PR, and the text is in [`CLA.md`](CLA.md). Without a signature, the PR cannot be taken in.
+4. A maintainer reviews the PR and may ask for changes.
+5. If the PR is accepted, a maintainer brings the change into the next version, keeping your name as the author. The PR is then closed with a comment that gives the number of that version.
+
+PRs are never merged directly into this repository: it receives one commit per version. A PR closed with a version number has therefore been taken in.
+
+## Your signature data
+
+CLA Assistant keeps the agreement signatures, with your GitHub username. The service is hosted in Europe. The repository holds no register of signatures.
+
+## Licence
+
+A contribution is published under the project licence, [AGPL-3.0-only](LICENSE), and under the terms of the contributor licence agreement. The data sources and third-party components are described in [`NOTICE`](NOTICE).
+
+Community data, in [`data/communaute/`](data/communaute/README.md), is published under the ODbL 1.0 licence, like OpenStreetMap. A proposed count enters it through a pull request once its source, date and method are verified; the format is described in [`data/communaute/README.md`](data/communaute/README.md).

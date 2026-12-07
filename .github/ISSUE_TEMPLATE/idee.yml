@@ -1,0 +1,41 @@
+name: Idea / Idée
+description: A feature to add or an improvement to make. (Une fonction à ajouter ou une amélioration à apporter.)
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or French.
+
+        ### Français
+
+        Vous pouvez écrire en français ou en anglais. Chaque champ porte son nom en anglais, puis en français.
+  - type: textarea
+    id: besoin
+    attributes:
+      label: The need / Le besoin
+      description: |
+        What study do you want to carry out, and what stops you today?
+        Français : quelle étude voulez-vous mener et qu'est-ce qui vous en empêche aujourd'hui ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposition
+    attributes:
+      label: What you would propose / Ce que vous proposeriez
+      description: |
+        How the application could meet this need. A rough idea is enough.
+        Français : comment l'application pourrait répondre à ce besoin. Une idée approximative suffit.
+  - type: textarea
+    id: hypotheses
+    attributes:
+      label: Model assumptions affected / Hypothèses du modèle touchées
+      description: |
+        If the idea adds or changes an assumption (speed, capacity, mode share…), say which one. It will have to be visible and editable in the interface.
+        Français : si l'idée ajoute ou change une hypothèse (vitesse, capacité, part des modes…), dites laquelle. Elle devra être visible et modifiable dans l'interface.
+  - type: checkboxes
+    id: aide
+    attributes:
+      label: Participation
+      options:
+        - label: I can propose the change myself. / Je peux proposer le changement moi-même.

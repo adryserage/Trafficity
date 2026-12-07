@@ -1,0 +1,44 @@
+Trafficity
+Copyright (C) 2026 Adryan Serage
+SPDX-License-Identifier: AGPL-3.0-only
+
+Ce logiciel est distribué sous la licence GNU Affero General Public License
+version 3 seulement. Le texte complet est dans le fichier LICENSE.
+
+Données et ressources utilisées par Trafficity
+
+OpenStreetMap
+  Réseau routier, immeubles, feux, arrêts et aménagements cyclables.
+  © les contributeurs d'OpenStreetMap, ODbL 1.0.
+  https://www.openstreetmap.org/copyright
+
+Ville de Montréal
+  Comptages de circulation et emplacements des feux de circulation,
+  données ouvertes de la Ville de Montréal, CC-BY 4.0.
+  https://donnees.montreal.ca
+
+Ministère des Transports et de la Mobilité durable du Québec (MTMD)
+  Débit de circulation (DJMA) par section de route, CC-BY 4.0.
+
+Trafficity community / Communauté Trafficity
+  Traffic counts proposed and verified by the community, ODbL 1.0,
+  folder data/communaute/. The original source of each count is
+  cited in its file.
+  Comptages de circulation proposés par la communauté et vérifiés,
+  dossier data/communaute/, ODbL 1.0. La source d'origine de chaque
+  comptage est citée dans son fichier.
+  https://opendatacommons.org/licenses/odbl/1-0/
+
+OpenFreeMap
+  Fond de carte, d'après les données d'OpenStreetMap.
+  https://openfreemap.org
+
+Public Sans
+  Police de caractères de l'interface (paquet @fontsource-variable/public-sans),
+  SIL Open Font License 1.1.
+  https://github.com/uswds/public-sans
+
+Certificats racines de Mozilla
+  Liste des autorités de certification de l'application de bureau
+  (crate webpki-root-certs), Community Data License Agreement Permissive 2.0.
+  https://cdla.dev/permissive-2-0/

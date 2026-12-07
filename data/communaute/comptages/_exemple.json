@@ -1,0 +1,15 @@
+{
+  "nom": "Exemple : rue Saint-Denis au nord de la rue Rachel",
+  "lat": 45.52262,
+  "lon": -73.57891,
+  "type": "segment",
+  "source": "https://example.org/rapport-de-comptage-saint-denis.pdf",
+  "licence": "CC-BY 4.0",
+  "date": "2025-05-14",
+  "methode": "manuel",
+  "auteur": "exemple",
+  "debits": {
+    "auto": [null, null, null, null, null, null, null, 412, 538, 471, null, null, null, null, null, null, 455, 562, 498, null, null, null, null, null],
+    "velo": [null, null, null, null, null, null, null, 96, 151, 104, null, null, null, null, null, null, 118, 167, 122, null, null, null, null, null]
+  }
+}

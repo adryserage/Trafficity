@@ -1,0 +1,5 @@
+# Version figée : le module généré (src/engine/kernelWasm.ts) doit être identique d'une machine à l'autre.
+[toolchain]
+channel = "1.100.1"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

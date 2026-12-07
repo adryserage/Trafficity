@@ -1,0 +1,37 @@
+name: Installateur macOS
+
+# Lancement manuel seulement : une minute macOS coûte dix minutes Linux. Le build signé des versions est dans windows.yml.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            engine-wasm
+      - run: npm ci
+      - name: Noyau WebAssembly à jour
+        shell: bash
+        run: |
+          npm run build:wasm
+          git diff --exit-code src/engine/kernelWasm.ts || { echo "src/engine/kernelWasm.ts diffère du module construit : lancer npm run build:wasm et commiter."; exit 1; }
+      - run: npx vitest run src/engine src/state
+      - run: npx tauri build --no-sign --bundles dmg -- --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trafficity-macos
+          path: src-tauri/target/release/bundle/dmg/*.dmg

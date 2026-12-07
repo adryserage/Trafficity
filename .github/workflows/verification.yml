@@ -1,0 +1,45 @@
+name: Vérification
+
+# Contrôle léger de chaque PR et de main : types, lint, noyau WebAssembly à jour et tests.
+# Les builds de bureau (windows.yml, linux.yml, macos.yml) ne tournent plus sur les PR.
+# RUNNER_LINUX (variable du dépôt) choisit un autre exécuteur Linux ; sans elle, ubuntu-latest.
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verifier:
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: engine-wasm
+      - run: npm ci
+      - name: Noyau WebAssembly à jour
+        run: |
+          npm run build:wasm
+          git diff --exit-code src/engine/kernelWasm.ts || { echo "src/engine/kernelWasm.ts diffère du module construit : lancer npm run build:wasm et commiter."; exit 1; }
+      - run: npx tsc -b
+      # La condition saute l'étape là où le dossier manque.
+      - if: hashFiles('interne/tsconfig.json') != ''
+        run: npx tsc -p interne
+      - if: hashFiles('interne/report/tsconfig.json') != ''
+        run: npx tsc -p interne/report
+      - run: npx oxlint
+      - run: npx vitest run src interne services/osm-proxy docs

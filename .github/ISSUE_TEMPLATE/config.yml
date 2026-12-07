@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Idea or improvement (Idée ou amélioration)
+    url: https://github.com/adryserage/Trafficity/discussions/categories/ideas
+    about: "Discuss an idea in Ideas first; once accepted, it becomes an issue. Français : discutez d'abord une idée dans Ideas ; une fois acceptée, elle devient une issue."
+  - name: Question
+    url: https://github.com/adryserage/Trafficity/discussions/categories/q-a
+    about: "Ask a usage question in Q&A. Français : posez une question d'usage dans Q&A."

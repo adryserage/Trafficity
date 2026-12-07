@@ -1,0 +1,33 @@
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An idea starts here. Once the maintainers accept it, it becomes an issue, then a pull request. A small fix can go straight to a pull request.
+
+        ### Français
+
+        Une idée commence ici. Quand les mainteneurs l'acceptent, elle devient une issue, puis une PR. Un petit correctif peut venir directement en PR.
+  - type: textarea
+    id: besoin
+    attributes:
+      label: The need / Le besoin
+      description: |
+        What study do you want to run, and what stops you today?
+        Quelle étude voulez-vous mener et qu'est-ce qui vous en empêche aujourd'hui ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposition
+    attributes:
+      label: Your proposal / Ce que vous proposeriez
+      description: |
+        How the app could meet this need. A rough idea is enough.
+        Comment l'application pourrait répondre à ce besoin. Une idée approximative suffit.
+  - type: textarea
+    id: hypotheses
+    attributes:
+      label: Model assumptions affected / Hypothèses du modèle touchées
+      description: |
+        If the idea adds or changes an assumption (speed, capacity, mode share…), say which one. It must stay visible and editable in the app.
+        Si l'idée ajoute ou change une hypothèse (vitesse, capacité, part des modes…), dites laquelle. Elle devra rester visible et modifiable dans l'application.

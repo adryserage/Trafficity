@@ -1,0 +1,51 @@
+title: "[Data] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share or ask about local data Trafficity could use: traffic counts, signal timings, Origin-Destination surveys, municipal rules. Say where the data comes from and under which licence it is published.
+
+        ### Français
+
+        Partagez ou demandez des données locales que Trafficity pourrait utiliser : comptages, plans de feux, enquête Origine-Destination, règles municipales. Dites d'où elles viennent et sous quelle licence elles sont publiées.
+  - type: input
+    id: lieu
+    attributes:
+      label: Area covered / Territoire couvert
+      placeholder: City, borough or region / Ville, arrondissement ou région
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Data type / Type de données
+      options:
+        - Traffic counts / Comptages de circulation
+        - Signal timings / Plans de feux
+        - Origin-Destination matrix / Matrice Origine-Destination
+        - Transit schedules (GTFS) / Horaires de transport en commun (GTFS)
+        - Municipal rules or speed limits / Règles ou limites de vitesse municipales
+        - Other / Autre
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: |
+        Who publishes this data, and at which address.
+        Qui publie ces données, et à quelle adresse.
+  - type: input
+    id: licence
+    attributes:
+      label: Licence / Licence ou conditions de réutilisation
+      description: |
+        For example CC-BY 4.0. Write "unknown" if you cannot find it.
+        Par exemple CC-BY 4.0. Écrivez « inconnue » si vous ne la trouvez pas.
+  - type: textarea
+    id: usage
+    attributes:
+      label: What this data would allow / Ce que ces données permettraient
+      description: |
+        What it would improve in a study (calibration, validation, default assumption).
+        Ce qu'elles amélioreraient dans une étude (calage, validation, hypothèse par défaut).

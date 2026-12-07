@@ -1,0 +1,44 @@
+name: Licences
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - package-lock.json
+      - src-tauri/Cargo.lock
+      - src-tauri/Cargo.toml
+      - src-tauri/deny.toml
+      - engine-wasm/Cargo.lock
+      - engine-wasm/Cargo.toml
+      - engine-wasm/deny.toml
+      - scripts/licences-npm.mjs
+      - .github/workflows/licences.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/licences-npm.mjs
+
+  cargo:
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        crate: [src-tauri, engine-wasm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+          manifest-path: ${{ matrix.crate }}/Cargo.toml

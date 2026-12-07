@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Trafficity",
+  "version": "../package.json",
+  "identifier": "app.trafficity.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "title": "Trafficity", "width": 1440, "height": 900, "minWidth": 960, "minHeight": 600 }],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
+        "worker-src": "'self' blob:",
+        "child-src": "'self' blob:",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "img-src": "'self' data: blob: https://tiles.openfreemap.org",
+        "connect-src": "'self' ipc: http://ipc.localhost https://tiles.openfreemap.org https://overpass-api.de https://maps.mail.ru https://donnees.montreal.ca https://ws.mapserver.transports.gouv.qc.ca https://api.github.com https://github.com https://objects.githubusercontent.com https://release-assets.githubusercontent.com"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "icon": ["icons/icon.ico", "icons/icon.icns", "icons/icon.png"]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2NEQ2OTUzMzQ1MjFFMTUKUldRVkhsSTBVMmxORnQ4b01NWmNraUhrQkNpQU5aaXhTcS9JWTZwZjNZbnFqM3lJNDIvc2krN2kK",
+      "endpoints": ["https://github.com/adryserage/Trafficity/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

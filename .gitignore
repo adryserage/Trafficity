@@ -1,0 +1,10 @@
+node_modules
+dist
+.audit
+todo.md
+*.local
+.env
+.DS_Store
+.vercel
+.bench
+.bench-cache

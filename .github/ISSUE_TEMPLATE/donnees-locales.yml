@@ -1,0 +1,78 @@
+name: Local data / Données locales
+description: Local data Trafficity could use (traffic counts, signal timing plans, Origin-Destination survey, municipal rules). (Des données locales que Trafficity pourrait utiliser.)
+labels: ["data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or French.
+
+        ### Français
+
+        Vous pouvez écrire en français ou en anglais. Chaque champ porte son nom en anglais, puis en français.
+  - type: input
+    id: lieu
+    attributes:
+      label: Territory covered / Territoire couvert
+      placeholder: City, borough or region / Ville, arrondissement ou région
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type of data / Type de données
+      options:
+        - Traffic counts / Comptages de circulation
+        - Signal timing plans / Plans de feux
+        - Origin-Destination matrix / Matrice Origine-Destination
+        - Transit schedules (GTFS) / Horaires de transport en commun (GTFS)
+        - Municipal rules or speed limits / Règles ou limites de vitesse municipales
+        - Other / Autre
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: |
+        Who publishes this data, and at which address.
+        Français : qui publie ces données, et à quelle adresse.
+    validations:
+      required: true
+  - type: input
+    id: licence
+    attributes:
+      label: Licence or reuse terms / Licence ou conditions de réutilisation
+      description: |
+        For example CC-BY 4.0. Write "unknown" if you cannot find it.
+        Français : par exemple CC-BY 4.0. Écrivez « inconnue » si vous ne la trouvez pas.
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: Count date / Date du comptage
+      description: "The day the data was collected, as YYYY-MM-DD; for a period, the start date. / Le jour où les données ont été recueillies, au format AAAA-MM-JJ ; pour une période, la date de début."
+      placeholder: 2025-05-14
+    validations:
+      required: true
+  - type: dropdown
+    id: methode
+    attributes:
+      label: Method / Méthode
+      description: How the data was counted. / Comment les données ont été comptées.
+      options: [Manual / Manuel, Pneumatic tube / Tube pneumatique, Camera / Caméra, Other / Autre]
+    validations:
+      required: true
+  - type: input
+    id: format
+    attributes:
+      label: Format and year / Format et année
+      placeholder: CSV, 2024
+  - type: textarea
+    id: usage
+    attributes:
+      label: What this data would enable / Ce que ces données permettraient
+      description: |
+        What it would improve in a study (calibration, validation, default assumption).
+        Français : ce qu'elles amélioreraient dans une étude (calage, validation, hypothèse par défaut).

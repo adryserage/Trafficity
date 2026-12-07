@@ -1,0 +1,8 @@
+# Audit des licences des crates : `cargo deny check licenses` depuis engine-wasm/. Le noyau n'a aucune dépendance ;
+# toute dépendance ajoutée doit avoir l'une des licences permises de src-tauri/deny.toml, à recopier ici.
+[licenses]
+confidence-threshold = 0.8
+allow = []
+
+# Le crate du noyau lui-même.
+exceptions = [{ allow = ["AGPL-3.0-only"], crate = "trafficity-engine" }]
