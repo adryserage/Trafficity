@@ -44,7 +44,7 @@ Number of vehicles a lane can carry in one hour. Trafficity gives a practical ca
 
 ### Gap
 
-Interval between two vehicles of the priority flow, long enough for a stopped vehicle to merge or turn. The critical gap is the shortest interval accepted; the follow-up time is the interval between two vehicles using the same gap. The capacity of a stop-controlled approach and of a left turn without a protected phase depends on it.
+Interval between two vehicles of the priority flow, long enough for a stopped vehicle to merge or turn. The critical gap is the shortest interval accepted; the follow-up time is the interval between two vehicles using the same gap. The capacity of a stop-controlled approach and of a left turn without a protected phase depends on it. A critical gap below half the follow-up time brings a warning ([The model](The-model)).
 
 ### AADT
 

@@ -45,11 +45,13 @@ export interface Sector {
   contextFailed?: boolean
   /** Imported Origin-Destination matrix, cut to the sector; without it the gravity model makes all the demand. */
   od?: OdMatrix
+  /** Its timetables were removed by hand: no preload puts them back. A zip imported afterwards clears it. */
+  gtfsRemoved?: true
 }
 
 /** Contiguous sectors studied as one network, with one simulation. Its id is `groupId(members)` and its tile that of its first member. */
 export interface SectorGroup extends Sector {
-  /** Ids of the member sectors, sorted, 2 to 4. */
+  /** Ids of the member sectors, sorted, 2 to 10. */
   members: string[]
   /** What the group did not take from its sectors: edits with no match, matrices and timetables to import again, the city's signals when they failed. */
   notices: string[]
@@ -69,6 +71,8 @@ export interface SectorRun {
   warning: string | null
   /** Download of buildings, shops and bus routes: share received, or null when not loading. */
   context: number | null
+  /** Wait message while the OSM servers are busy during that download, shown in place of its label; null otherwise. */
+  contextWait: string | null
   /** Streets of the neighbouring cells: cells loaded out of those to load, or null when not loading. */
   neighbors: { done: number; total: number } | null
 }
@@ -112,13 +116,13 @@ interface State extends Project {
   set: (patch: Partial<State>) => void
   updateSector: (id: string, patch: Partial<Sector>) => void
   addEdit: (edit: Edit) => void
-  addEdits: (edits: Edit[]) => void
+  addEdits: (id: string | null, edits: Edit[]) => void
   removeEdit: (index: number) => void
 }
 
-export const EMPTY_RUN: SectorRun = { base: null, scenario: null, baseInputs: '', scenarioInputs: '', running: false, progress: 0, error: null, warning: null, context: null, neighbors: null }
+export const EMPTY_RUN: SectorRun = { base: null, scenario: null, baseInputs: '', scenarioInputs: '', running: false, progress: 0, error: null, warning: null, context: null, contextWait: null, neighbors: null }
 
-export const useStore = create<State>((set) => ({
+export const useStore = create<State>((set, get) => ({
   sectors: [],
   groups: [],
   activeId: null,
@@ -144,8 +148,8 @@ export const useStore = create<State>((set) => ({
   neighborRing: true,
   set: (patch) => set(patch),
   updateSector: (id, patch) => set((s) => patchUnit(s, id, () => patch)),
-  addEdit: (edit) => set((s) => patchUnit(s, s.activeId, (u) => ({ edits: [...u.edits.filter((e) => !sameTarget(e, edit)), edit] }))),
-  addEdits: (edits) => set((s) => patchUnit(s, s.activeId, (u) => ({ edits: [...edits.reduce((list, edit) => list.filter((e) => !sameTarget(e, edit)), u.edits), ...edits] }))),
+  addEdit: (edit) => get().addEdits(get().activeId, [edit]),
+  addEdits: (id, edits) => set((s) => patchUnit(s, id, (u) => ({ edits: edits.reduce((list, edit) => [...list.filter((e) => !sameTarget(e, edit)), edit], u.edits) }))),
   removeEdit: (index) => set((s) => patchUnit(s, s.activeId, (u) => ({ edits: u.edits.filter((_, i) => i !== index) }))),
 }))
 

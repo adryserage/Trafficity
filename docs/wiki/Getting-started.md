@@ -81,6 +81,6 @@ Click "Rapport" (report) in the section of the same name. The button stays inact
 
 ## Next steps
 
-- Save your work (desktop application): the "Enregistrer sous…" (save as) menu creates a `.trafficity` file. "Ouvrir un projet" (open a project) reads it back.
+- Save your work (desktop application): the "Enregistrer sous…" (save as) menu creates a `.trafficity` file. "Ouvrir un projet" (open a project) reads it back. A file with a value outside its limits or a broken element is refused with a message that names it; an unreadable detail, such as a bus timetable, is dropped. The save kept by the browser is repaired instead: a value outside its limits goes back to its default and only the faulty element is removed.
 - Bring the model closer to reality: import counts, GTFS schedules or an Origin-Destination matrix ([Data](Data)).
 - Understand a result: [The model](The-model) explains each step of the computation, and the "Hypothèses du modèle" (model assumptions) section of the left panel shows each value.

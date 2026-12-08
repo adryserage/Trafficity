@@ -44,7 +44,7 @@ Nombre de véhicules qu'une voie peut écouler en une heure. Trafficity donne un
 
 ### Créneau
 
-Intervalle entre deux véhicules du flot prioritaire, assez long pour qu'un véhicule à l'arrêt s'insère ou tourne. Le créneau critique est le plus court intervalle accepté ; le temps de suite est l'intervalle entre deux véhicules qui profitent du même créneau. La capacité d'une approche à l'arrêt et d'un virage à gauche sans phase protégée en dépend.
+Intervalle entre deux véhicules du flot prioritaire, assez long pour qu'un véhicule à l'arrêt s'insère ou tourne. Le créneau critique est le plus court intervalle accepté ; le temps de suite est l'intervalle entre deux véhicules qui profitent du même créneau. La capacité d'une approche à l'arrêt et d'un virage à gauche sans phase protégée en dépend. Un créneau critique sous la moitié du temps de suite donne un avertissement ([Le modèle](fr-Le-modele)).
 
 ### DJMA
 

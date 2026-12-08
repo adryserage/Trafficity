@@ -1,4 +1,4 @@
-# Overpass (extrait du Québec) et osm-proxy, son proxy public.
+# Overpass (extrait du Québec), osm-proxy, son proxy public, et gtfs-decoupage, qui prépare les horaires d'autobus.
 # overpass n'a ni domaine ni port publié : seul osm-proxy le joint, par le réseau interne du déploiement.
 # osm-proxy est le seul service à porter un domaine (port 8080), réglé chez l'hébergeur.
 services:
@@ -46,9 +46,36 @@ services:
       MAX_CONCURRENT: ${MAX_CONCURRENT:-2}
       CACHE_HOURS: ${CACHE_HOURS:-6}
       CACHE_MAX_MB: ${CACHE_MAX_MB:-256}
+      # Secret partagé avec le relais Cloudflare devant le proxy : la limite par IP compte alors l'IP qu'il transmet.
+      RELAIS_SECRET: ${RELAIS_SECRET}
+      # Horaires d'autobus : « oui » sert /api/gtfs et la clé gtfs de /api/status depuis le volume gtfs-data.
+      # Sans cette valeur, /api/gtfs répond 404. La même variable met en marche gtfs-decoupage.
+      GTFS_ACTIVE: ${GTFS_ACTIVE:-}
+    volumes:
+      - gtfs-data:/data/gtfs:ro
     # Cache de 256 Mo en mémoire au plus.
     mem_limit: 512m
     cpus: 1
 
+  # Télécharge une fois par jour les GTFS des sociétés de src/engine/gtfsSources.ts, les lit un à un et écrit dans
+  # gtfs-data les lignes d'autobus découpées par case de 1 km. Ni port ni domaine. Sans GTFS_ACTIVE=oui, il attend
+  # sans rien télécharger.
+  gtfs-decoupage:
+    build:
+      context: .
+      dockerfile: services/osm-proxy/Dockerfile
+    command: ['node', 'services/osm-proxy/gtfs-worker.ts']
+    restart: unless-stopped
+    environment:
+      GTFS_ACTIVE: ${GTFS_ACTIVE:-}
+    volumes:
+      - gtfs-data:/data/gtfs
+    # Mesuré sur les 14 fichiers du 2026-12-07, téléchargements compris, avec
+    # docker run --memory=768m --memory-swap=768m --cpus=1, deux passages : pic de 472 Mio au plus (61 % de la limite,
+    # memory.peak du cgroup ; 430 Mio au second passage), 68 à 69 s pour les 14 sociétés.
+    mem_limit: 768m
+    cpus: 1
+
 volumes:
   overpass-db:
+  gtfs-data:

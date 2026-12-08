@@ -1,7 +1,7 @@
 interface ZipEntry {
   name: string
   method: number
-  data: Uint8Array
+  data: Uint8Array<ArrayBuffer>
 }
 
 /** Lists the entries of a zip archive (central directory), without decompressing anything. */
@@ -37,8 +37,8 @@ function zipEntries(buffer: ArrayBuffer): ZipEntry[] {
 }
 
 function decompressed(entry: ZipEntry): ReadableStream<Uint8Array> {
-  if (entry.method === 0) return new Blob([entry.data as BlobPart]).stream()
-  if (entry.method === 8) return new Blob([entry.data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+  if (entry.method === 0) return new Blob([entry.data]).stream()
+  if (entry.method === 8) return new Blob([entry.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
   throw new Error(`Compression zip non prise en charge (${entry.method}).`)
 }
 
@@ -51,12 +51,16 @@ export function zipTextStream(buffer: ArrayBuffer, name: string): ReadableStream
   return entry ? decompressed(entry).pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>) : null
 }
 
-/** Reads the text files of a zip archive with the platform's own `DecompressionStream`; no dependency. */
+/**
+ * Reads the text files of a zip archive with the platform's own `DecompressionStream`; no dependency. Files are keyed by base
+ * name: when two folders hold the same one, the first entry wins, as in `zipTextStream`. The result has no prototype, so
+ * `__proto__` is a key like any other and a name the archive lacks reads as undefined, `constructor` included.
+ */
 export async function readZipText(buffer: ArrayBuffer, wanted: (name: string) => boolean): Promise<Record<string, string>> {
-  const out: Record<string, string> = {}
+  const out: Record<string, string> = Object.create(null)
   const decoder = new TextDecoder()
   for (const entry of zipEntries(buffer)) {
-    if (!wanted(entry.name)) continue
+    if (Object.hasOwn(out, entry.name) || !wanted(entry.name)) continue
     out[entry.name] = decoder.decode(await new Response(decompressed(entry)).arrayBuffer())
   }
   return out

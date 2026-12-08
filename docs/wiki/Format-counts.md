@@ -32,6 +32,8 @@ Column names are case-insensitive. The separator is a comma or a semicolon.
 
 - Rows with the same location (same coordinates to 5 decimal places), the same hour and the same mode are added together.
 - A row whose latitude, longitude, hour or count cannot be read is ignored.
+- A row with a latitude outside -90 to 90 or a longitude outside -180 to 180 is ignored. The limits themselves are accepted.
+- A row with a vehicle count that is negative or above 9007199254740991 is ignored.
 - If a required column is missing, the file is refused with the list of expected columns.
 - Each location is attached to the nearest node or link, within 60 m. A location farther away is not compared.
 

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
 
 // Geofabrik publie les diffs du Québec une fois par jour : un intervalle plus court
 // fait échouer les téléchargements et remplit les journaux d'Overpass.
@@ -59,5 +60,51 @@ describe('docker-compose.yml du proxy OSM', () => {
         expect(updateSleep(variant)).toBe(expected)
       }),
     )
+  })
+})
+
+describe('service de découpage des GTFS', () => {
+  interface Service {
+    build?: { context: string; dockerfile: string }
+    command?: string[]
+    environment?: Record<string, string>
+    volumes?: string[]
+    ports?: unknown
+    labels?: unknown
+    mem_limit?: string
+    cpus?: number
+  }
+  const { services, volumes } = parse(compose) as { services: Record<string, Service>; volumes: Record<string, unknown> }
+  const decoupage = services['gtfs-decoupage']
+  const proxy = services['osm-proxy']
+  const mebi = (limit: string) => Number(/^(\d+)m$/.exec(limit)?.[1] ?? NaN)
+
+  it('tourne dans son propre service, même image, sa commande et sa limite de mémoire, sans port ni domaine', () => {
+    expect(decoupage.build).toEqual(proxy.build)
+    expect(decoupage.command).toEqual(['node', 'services/osm-proxy/gtfs-worker.ts'])
+    expect(decoupage.ports).toBeUndefined()
+    expect(decoupage.labels).toBeUndefined()
+    expect(mebi(decoupage.mem_limit!)).toBeGreaterThan(0)
+    expect(decoupage.cpus).toBe(1)
+    expect(decoupage.volumes).toEqual(['gtfs-data:/data/gtfs'])
+    expect(volumes).toHaveProperty('gtfs-data')
+  })
+
+  it('laisse au proxy sa limite de 512 Mo et son cache de 256 Mo, et ne lui donne le volume qu’en lecture', () => {
+    expect(proxy.mem_limit).toBe('512m')
+    expect(proxy.environment!.CACHE_MAX_MB).toBe('${CACHE_MAX_MB:-256}')
+    expect(proxy.volumes).toEqual(['gtfs-data:/data/gtfs:ro'])
+  })
+
+  it('met les deux services en marche par la même variable GTFS_ACTIVE, vide par défaut', () => {
+    expect(decoupage.environment!.GTFS_ACTIVE).toBe('${GTFS_ACTIVE:-}')
+    expect(proxy.environment!.GTFS_ACTIVE).toBe('${GTFS_ACTIVE:-}')
+  })
+
+  it('note la mesure de mémoire du découpage, avec un pic sous 80 % de la limite', () => {
+    const block = /^ {2}gtfs-decoupage:\n((?: {4}.*\n|\s*\n)*)/m.exec(compose)![1]
+    const peak = /pic de (\d+) Mio/.exec(block)
+    expect(peak, 'mesure absente du commentaire').not.toBeNull()
+    expect(Number(peak![1]) / mebi(decoupage.mem_limit!)).toBeLessThan(0.8)
   })
 })

@@ -10,8 +10,8 @@ vi.stubGlobal('window', { setTimeout, clearTimeout, matchMedia: () => ({ matches
 const { useStore } = await import('../state/store')
 const { toggleGroupTile } = await import('../state/actions')
 
-// Cells of Terrebonne: four in one row, side by side, a fifth after them, and one far away.
-const row: Tile[] = [-5739, -5738, -5737, -5736, -5735].map((x) => ({ x, y: 5086 }))
+// Cells of Terrebonne: ten in one row, side by side, an eleventh after them, and one far away.
+const row: Tile[] = Array.from({ length: 11 }, (_, i) => ({ x: -5739 + i, y: 5086 }))
 const FAR: Tile = { x: -5730, y: 5086 }
 const [A, B] = row
 const POOL = [...row, FAR]
@@ -131,16 +131,16 @@ describe('refus d’une sélection', () => {
     expect([s.activeId, s.groupSelection, s.groups]).toEqual([tileKey(A), [tileKey(A)], []])
   })
 
-  it('refus d’une 5e case : message affiché, groupe de 4 gardé', async () => {
+  it('refus d’une 11e case : message affiché, groupe de 10 gardé', async () => {
     vi.stubEnv('VITE_SECTOR_GROUPS', '1')
-    const four = row.slice(0, 4)
-    const members = four.map(tileKey).sort()
+    const ten = row.slice(0, 10)
+    const members = ten.map(tileKey).sort()
     const id = `groupe:${members.join('+')}`
     const group = { ...sectors[0], id, members, notices: [] } as SectorGroup
     useStore.setState({ sectors, groups: [group], activeId: id, groupSelection: members })
-    await ctrlClick(row[4], four)
+    await ctrlClick(row[10], ten)
     const s = useStore.getState()
-    expect(s.job).toEqual({ kind: 'failed', message: expect.stringContaining('4 cases au plus') })
+    expect(s.job).toEqual({ kind: 'failed', message: expect.stringContaining('10 cases au plus') })
     expect([s.activeId, s.groupSelection, s.groups]).toEqual([id, members, [group]])
   })
 })

@@ -80,7 +80,7 @@ describe("cases voisines", () => {
       "2027-05-04",
       "8",
       "0",
-      "1",
+      "0",
       String(lon),
       String(lat),
       ...new Array(12).fill("5"),

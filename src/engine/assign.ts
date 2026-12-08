@@ -1,8 +1,9 @@
-import { activityAtHour, CAR_OCCUPANCY, hourShare, type Demand, type Zone } from './demand'
+import { MONTREAL_GRID_ROTATION_DEG } from './counts'
+import { CAR_OCCUPANCY, halfGravityPersons, hourShare, type Demand, type Zone } from './demand'
 import { haversineM } from './geo'
 import { copyTree, Router, type Graph } from './graph'
 import { createKernel, loadTree, type AssignKernel } from './kernel'
-import type { CalibrationFactors, DemandParams, HourStats, PersonMode, TurnResult } from './types'
+import { TURN_SUFFIX, type CalibrationFactors, type DemandParams, type HourStats, type PersonMode, type TurnResult } from './types'
 import { carRouteCosts, treeSeconds } from './valueOfTime'
 
 /** A bus line as the assignment sees it: the car slots it runs on and, with a GTFS import, its own timetable. */
@@ -14,6 +15,10 @@ export interface BusLine {
   minPerKm?: number | null
   /** Feed route the timetable comes from; lines sharing it are counted once on a street. */
   timetable?: string
+  /** Number of that feed route, or the group of a lettered pair (`timetableGroups`); routes sharing it on a street give it their mean. */
+  group?: string
+  /** Agency and number of an OSM line without timetable; relations sharing them are counted once on a street. */
+  osmLine?: string
 }
 
 /** Road distance over straight-line distance, for a bus timed by its scheduled pace. */
@@ -21,6 +26,8 @@ export const DETOUR = 1.3
 
 /** Average bus wait in minutes is this value divided by the line's passages per hour: half of a 60-minute interval. */
 export const BUS_WAIT_HALF_INTERVAL_MIN = 30
+/** A longer transit trip counts as none: with a time weight of 0 it was still taken, and the sum of its minutes became infinite. */
+const MAX_TRANSIT_MIN = 1e200
 
 /** The assignment stops iterating once no link has a volume/capacity ratio at or above this. */
 export const CONVERGENCE_VC = 0.6
@@ -36,9 +43,9 @@ export const CONVERGENCE_CHANGE = 0.01
 export const BPR_ALPHA = 0.15
 export const BPR_BETA = 4
 
-/** BPR volume-delay function with the usual coefficients. */
+/** BPR volume-delay function with the usual coefficients. The factor stays finite so that a free time of 0 gives 0, not 0 × Infinity. */
 export function bprTime(freeTime: number, volume: number, capacity: number): number {
-  return freeTime * (1 + BPR_ALPHA * (volume / capacity) ** BPR_BETA)
+  return freeTime * Math.min(Number.MAX_VALUE, 1 + BPR_ALPHA * (volume / capacity) ** BPR_BETA)
 }
 
 /** Webster's uniform delay per vehicle at a fixed-time signal, seconds. */
@@ -64,9 +71,14 @@ export const STOP_MAX_DELAY_S = 300
 /** Capacity of a stop-controlled minor approach given the flow on the main street it must cross (Harders), never below STOP_MIN_CAPACITY. */
 export function stopCapacity(conflictingPcu: number, criticalGapS = STOP_CRITICAL_GAP_S, followUpS = STOP_FOLLOW_UP_S): number {
   if (conflictingPcu < 1) return 3600 / followUpS
-  const v = conflictingPcu / 3600
-  const capacity = (conflictingPcu * Math.exp(-v * criticalGapS)) / (1 - Math.exp(-v * followUpS))
-  return Math.max(STOP_MIN_CAPACITY, capacity)
+  return Math.max(STOP_MIN_CAPACITY, gapCapacity(conflictingPcu, criticalGapS, followUpS))
+}
+
+/** Harders' formula, vehicles per hour. A sum of flows that overflowed to Infinity counts as the largest finite flow, or Infinity × 0 would give NaN. */
+function gapCapacity(flowPcu: number, criticalGapS: number, followUpS: number): number {
+  const q = Math.min(Number.MAX_VALUE, flowPcu)
+  const v = q / 3600
+  return (q * Math.exp(-v * criticalGapS)) / (1 - Math.exp(-v * followUpS))
 }
 
 /** HCM control delay at a stop sign, seconds per vehicle, including the full stop the Code de la sécurité routière requires. */
@@ -121,8 +133,7 @@ export const RIGHT_ON_RED_RED_SHARE = 0.3
 /** Vehicles per hour that can turn left across an opposing flow of `opposingPcu` per hour while it is green. */
 export function leftGapCapacity(opposingPcu: number): number {
   if (opposingPcu < 1) return 3600 / LEFT_FOLLOW_UP_S
-  const v = opposingPcu / 3600
-  return (opposingPcu * Math.exp(-v * LEFT_CRITICAL_GAP_S)) / (1 - Math.exp(-v * LEFT_FOLLOW_UP_S))
+  return gapCapacity(opposingPcu, LEFT_CRITICAL_GAP_S, LEFT_FOLLOW_UP_S)
 }
 
 /**
@@ -148,13 +159,15 @@ export function movementDelay(g: Graph, l: number, kind: number, pcu: ArrayLike<
   for (let k = g.oppStart[l]; k < g.oppStart[l + 1]; k++) opposing += pcu[g.opposing[k]]
   const protectedShare = g.leftProtected[l]
   const capacity = Math.max(1, g.leftLanes[l]) * (g.baseSaturation * protectedShare + green * Math.min(leftGapCapacity(opposing), g.baseSaturation))
-  return signalDelay(cycle, Math.min(1, protectedShare + green), Math.min(1, leftPcu / capacity))
+  // With no car turning left the ratio is 0, whatever the capacity: a huge opposing flow brings it to 0, and 0 / 0 is NaN.
+  return signalDelay(cycle, Math.min(1, protectedShare + green), leftPcu === 0 ? 0 : Math.min(1, leftPcu / capacity))
 }
 
 /**
  * Control delay of every movement at a signal, and at a minor stop whose movements have their own gaps, seconds per car.
- * Routing counts this delay on the movement, not on the link (see `routeTimes`), so every arc the router relaxes costs
- * at least its running time. Movements elsewhere are 0.
+ * Routing counts this delay on the movement, not on the link (see `routeTimes`), so no arc the router relaxes costs
+ * less than 0, nor less than its running time minus the 32-bit rounding of the link time (at most `times[l] * 2 ** -24`
+ * seconds). Movements elsewhere are 0.
  */
 export function moveExtras(g: Graph, pcu: ArrayLike<number>, leftPcu: ArrayLike<number>, out: Float32Array = new Float32Array(g.moveKind.length)): Float32Array {
   for (let l = 0; l < g.nLinks; l++) {
@@ -164,16 +177,22 @@ export function moveExtras(g: Graph, pcu: ArrayLike<number>, leftPcu: ArrayLike<
   return out
 }
 
-/** Link costs for the router: `times` without the control delay that `moveExtras` carries (see `delayOnMovements`). */
+/**
+ * Link costs for the router: `times` without the control delay that `moveExtras` carries (see `delayOnMovements`).
+ * `times` is rounded to 32 bits and can fall just under that delay when the running time is 0 or nearly so: the cost stays 0.
+ */
 export function routeTimes(g: Graph, times: ArrayLike<number>, pcu: ArrayLike<number>, out: Float64Array = new Float64Array(g.nLinks)): Float64Array {
-  for (let l = 0; l < g.nLinks; l++) out[l] = delayOnMovements(g, l) ? times[l] - controlDelay(g, l, pcu) : times[l]
+  for (let l = 0; l < g.nLinks; l++) out[l] = delayOnMovements(g, l) ? Math.max(0, times[l] - controlDelay(g, l, pcu)) : times[l]
   return out
 }
+
+/** Largest finite value of a Float32Array. A numerical guard, not a hypothesis of the model: only a time that would be stored as Infinity is cut to it. */
+const FLOAT32_MAX = 3.4028234663852886e38
 
 /** Travel time on every car link: running time from BPR, plus the control delay at its end. */
 export function carTimes(g: Graph, pcu: ArrayLike<number>): Float32Array {
   const out = new Float32Array(g.nLinks)
-  for (let l = 0; l < g.nLinks; l++) out[l] = bprTime(g.freeTime[l], pcu[l], g.capacity[l]) + controlDelay(g, l, pcu)
+  for (let l = 0; l < g.nLinks; l++) out[l] = Math.min(FLOAT32_MAX, bprTime(g.freeTime[l], pcu[l], g.capacity[l]) + controlDelay(g, l, pcu))
   return out
 }
 
@@ -191,10 +210,10 @@ export function truckFraction(params: DemandParams, from: number, to: number, ho
   return Math.min(0.5, Math.max(0, ((from + to) / 2) * params.truckHourly[hour]))
 }
 
-/** Name of a movement in Montréal's counts: the direction of travel on arrival, then `LT`, `T` or `RT`. */
+/** Name of a movement: the direction of travel on arrival, `headIn` degrees clockwise from the north of the grid read, then `LT`, `T` or `RT`. */
 export function movementCode(headIn: number, kind: 0 | 1 | 2): string {
   const dir = ['NB', 'EB', 'SB', 'WB'][Math.round(headIn / 90) % 4]
-  return dir + ['T', 'LT', 'RT'][kind]
+  return dir + TURN_SUFFIX[kind]
 }
 
 export const CONGESTED_VC = 0.9
@@ -231,12 +250,17 @@ export interface DayAssignment {
 
 /** Logit shares of car, bike and transit for one trip given each mode's minutes (Infinity = unavailable). */
 export function modeShares(params: DemandParams, minutes: Record<PersonMode, number>): Record<PersonMode, number> {
-  const u = (m: PersonMode) => (Number.isFinite(minutes[m]) ? Math.exp(params.modeConstants[m] - params.timeWeightPerMin * minutes[m]) : 0)
+  // A time cost that overflows is held at the largest number: -Infinity minus -Infinity would be NaN.
+  const utility = (m: PersonMode) =>
+    Number.isFinite(minutes[m]) ? params.modeConstants[m] - Math.min(Number.MAX_VALUE, params.timeWeightPerMin * minutes[m]) : -Infinity
+  const best = Math.max(utility('car'), utility('bike'), utility('transit'))
+  if (best === -Infinity) return { car: 0, bike: 0, transit: 0 }
+  // Only the gaps between utilities set the shares. Counted from the best one, the exponentials neither all vanish nor overflow.
+  const u = (m: PersonMode) => Math.exp(utility(m) - best)
   const car = u('car')
   const bike = u('bike')
   const transit = u('transit')
   const total = car + bike + transit
-  if (total === 0) return { car: 0, bike: 0, transit: 0 }
   return { car: car / total, bike: bike / total, transit: transit / total }
 }
 
@@ -399,7 +423,7 @@ export class OriginLoader {
     const person = (i: number, j: number) =>
       od?.covered[i * n + j]
         ? h.local * od.person[hour][i * n + j]
-        : share * 2 * (out * demand.outbound[i * n + j] * activityAtHour(zones[j], hour) + (1 - out) * demand.inbound[i * n + j] * activityAtHour(zones[i], hour, 'from'))
+        : 2 * halfGravityPersons(zones, demand, i, j, hour, share, out)
     const externalCars = (i: number, j: number) => (od?.covered[i * n + j] ? h.local * od.external[hour][i * n + j] : share * demand.external[i * n + j])
 
     truckLinkCosts(car, routing, truckCosts)
@@ -573,6 +597,29 @@ export function* assignDaySteps(
   const slotToCar = new Map<number, number>()
   for (let l = 0; l < car.nLinks; l++) slotToCar.set(car.slot[l], l)
 
+  // One timetable, or one OSM line without timetable, can sit on several relations (one per direction): it counts once
+  // per slot. Feed routes of one group split the slot between them: one number (the STL publishes one route per direction)
+  // or the two letters of a line (`34E` and `34O`).
+  const counted = new Set<string>()
+  const sharing = new Map<string, number>()
+  const onLinks: { line: number; link: number; group?: string }[] = []
+  buses.forEach((bus, line) => {
+    for (const slot of bus.slots) {
+      const link = slotToCar.get(slot)
+      if (link === undefined) continue
+      const own = bus.timetable !== undefined ? `gtfs:${bus.timetable}` : bus.osmLine !== undefined ? `osm:${bus.osmLine}` : undefined
+      if (own !== undefined) {
+        const key = `${own}:${slot}`
+        if (counted.has(key)) continue
+        counted.add(key)
+      }
+      const group = bus.group ? `${bus.group}:${slot}` : undefined
+      if (group) sharing.set(group, (sharing.get(group) ?? 0) + 1)
+      onLinks.push({ line, link, group })
+    }
+  })
+  const busLoads = onLinks.map(({ line, link, group }) => ({ line, link, routes: group ? sharing.get(group)! : 1 }))
+
   const carLinkVolume = new Float64Array(car.nLinks)
   const throughVolume = new Float64Array(car.nLinks)
   const pcu = new Float64Array(car.nLinks)
@@ -595,20 +642,7 @@ export function* assignDaySteps(
     const out = params.outboundShare[hour]
     const lineFreq = buses.map((b) => b.passagesByHour?.[hour] ?? params.busesPerHour[hour])
     busesOnLink.fill(0)
-    // One timetable can sit on several OSM lines (a relation per direction): its buses count once per slot.
-    const counted = new Set<string>()
-    buses.forEach((bus, k) => {
-      for (const slot of bus.slots) {
-        const l = slotToCar.get(slot)
-        if (l === undefined) continue
-        if (bus.timetable !== undefined) {
-          const key = `${bus.timetable}:${slot}`
-          if (counted.has(key)) continue
-          counted.add(key)
-        }
-        busesOnLink[l] += lineFreq[k]
-      }
-    })
+    for (const { line, link, routes } of busLoads) busesOnLink[link] += lineFreq[line] / routes
     // Wait and pace come from the best line within walking distance of the origin.
     const bestLine = zones.map((z) => z.lines.reduce((best, k) => (best < 0 || lineFreq[k] > lineFreq[best] ? k : best), -1))
     const transit = new Float64Array(n * n)
@@ -621,7 +655,8 @@ export function* assignDaySteps(
         }
         const pace = buses[k].minPerKm
         const ride = pace ? (haversineM(zones[i].center, zones[j].center) / 1000) * DETOUR * pace : freeCarMin[i * n + j] * BUS_TIME_FACTOR
-        transit[i * n + j] = ride + BUS_WAIT_HALF_INTERVAL_MIN / lineFreq[k] + 2 * WALK_TO_STOP_MIN
+        const minutes = ride + BUS_WAIT_HALF_INTERVAL_MIN / lineFreq[k] + 2 * WALK_TO_STOP_MIN
+        transit[i * n + j] = minutes <= MAX_TRANSIT_MIN ? minutes : Infinity
       }
     }
     const hourContext: HourContext = { hour, share, throughShare, local: factors.local[hour], out, transit }
@@ -666,7 +701,7 @@ export function* assignDaySteps(
         let turn = turnAt.get(key)
         if (!turn) {
           const kind = car.moveKind[m] as 0 | 1 | 2
-          turn = { node, inSlot: car.slot[l], outSlot: car.slot[car.outLinks[k]], kind, code: movementCode(car.headIn[l], kind), vph: new Float32Array(24), delayS: new Float32Array(24) }
+          turn = { node, inSlot: car.slot[l], outSlot: car.slot[car.outLinks[k]], kind, code: movementCode(car.headIn[l] + (car.montrealGrid[l] ? MONTREAL_GRID_ROTATION_DEG : 0), kind), vph: new Float32Array(24), delayS: new Float32Array(24) }
           turnAt.set(key, turn)
           result.turns.push(turn)
         }

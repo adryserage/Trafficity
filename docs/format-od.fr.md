@@ -77,3 +77,45 @@ La matrice découpée est enregistrée avec le projet, dans le fichier `.traffic
 6. Quand le recalage sur les comptages est actif, son facteur horaire s'applique aussi aux déplacements de la matrice.
 
 Le panneau donne, par jour et sur le réseau de référence, les déplacements que ce calcul utilise : les personnes entre cellules et les voitures avec l'extérieur. Il donne aussi le total écarté, c'est-à-dire les déplacements qui ont un bout sur les cellules du secteur sans entrer dans le calcul : marche, autres modes, déplacements dans une même cellule, échanges avec l'extérieur autrement qu'en voiture ou sans porte ouverte, et lignes d'une zone du secteur sans immeuble.
+
+## Convertir les matrices de l'ARTM (région de Montréal)
+
+L'ARTM publie les matrices de déplacements de ses enquêtes Origine-Destination dans un classeur Excel : `pm23_matrice_2b4.xlsx` pour l'enquête 2023, `eod18_matrice_2b5b.xlsx` pour celle de 2018. Les contours de ses 168 secteurs sont dans `limgeo_epm23.gpkg` (couche `SP_EPM23`, en EPSG:32188) ; le classeur de 2018 utilise les mêmes secteurs. Le script `scripts/convertir-od-artm.ts` du code source convertit un classeur et ces contours dans le format décrit plus haut. Il ne fait aucun appel réseau : les deux fichiers se téléchargent à la main sur le catalogue de l'ARTM.
+
+```sh
+npx rolldown scripts/convertir-od-artm.ts -f esm -d .bench --platform node
+node .bench/convertir-od-artm.js pm23_matrice_2b4.xlsx limgeo_epm23.gpkg --bbox=-73.582,45.517,-73.569,45.527 --sortie od.json
+```
+
+- `--bbox=ouest,sud,est,nord` garde les secteurs dont le contour touche la boîte, avec tous leurs échanges, comme le fera l'import. Le classeur entier donne près de 800 000 lignes, plus qu'un fichier n'en accepte : donnez la boîte de votre secteur. Écrivez-la avec `=`, sinon la longitude, négative, passe pour une option. La case de 1 km de l'exemple, sur le Plateau-Mont-Royal, donne 160 zones et environ 45 000 lignes (5,4 Mo).
+- `--annee 2018` convertit le classeur de 2018 ; l'année vaut 2023 par défaut.
+- `--profil profil.json` change la répartition par heure (voir plus bas).
+
+Le script s'arrête avec un message quand le fichier dépasserait une limite du format, et dit quoi réduire. Sinon il écrit le fichier, puis affiche par mode les déplacements de la journée et ceux de 6 h à 8 h 59.
+
+La conversion refuse aussi une paire de secteurs et un mode dont la journée ou la pointe du matin, lignes additionnées, dépasse 10^12 déplacements (1 000 000 000 000). Le message nomme l'origine, la destination, le mode et cette limite. Les lignes que la conversion laisse de côté ne comptent pas.
+
+### Ce que la conversion garde
+
+- Les lignes « Tous les motifs ». Le motif n'entre pas dans le calcul, et le détail par motif multiplierait les lignes : `purpose` vaut `tous motifs`.
+- Les modes du classeur, sous le nom du format : auto-conducteur `carDriver`, auto-passager `carPassenger`, vélo `bike`, marche `walk`, transport en commun seul ou avec un autre mode `transit`, transport scolaire et autres modes `other`. Le total « Tous les modes » est laissé de côté.
+- Les paires de secteurs seulement. Les lignes de totaux (territoire de l'enquête, régions d'analyse) et les déplacements vers l'extérieur du territoire de l'enquête sont laissés de côté.
+- Le contour de chaque secteur, projeté d'EPSG:32188 (NAD83 / MTM zone 8) en WGS84 à six décimales. Le NAD83 est lu comme le WGS84, comme le fait PROJ pour cette paire : au Québec, les deux diffèrent d'environ un mètre. Un secteur en plusieurs morceaux garde le plus grand, sans ses trous.
+
+Quand les déplacements du classeur sont des nombres entiers, comme dans les classeurs publiés de 2023 et de 2018, la somme des déplacements du fichier égale exactement, pour chaque mode, celle des paires de secteurs du classeur, et la somme de 6 h à 8 h 59 égale leur pointe du matin. Avec des déplacements fractionnaires, la conversion arrondit au centième chaque paire de secteurs et mode, une fois de 6 h à 8 h 59 et une fois pour le reste de la journée : sur n paires, le total d'un mode s'écarte de la source d'au plus n × 0,005 à la pointe du matin et n × 0,01 sur la journée. Le classeur arrondit séparément sa ligne de total du territoire : sur le classeur 2023 entier, l'écart avec elle est d'au plus 67 déplacements par mode et par période, moins de 0,02 %.
+
+### Répartition par heure : une hypothèse
+
+Le classeur ne donne que deux périodes : la pointe du matin (départs de 6 h à 8 h 59) et la journée entière (de 4 h à 4 h le lendemain). Le format attend une heure par ligne. La conversion partage donc la pointe du matin entre 6 h, 7 h et 8 h, et le reste de la journée entre les 21 autres heures, chaque heure au prorata de sa part dans un profil horaire. Les départs d'après minuit, que l'enquête compte dans la journée, vont aux heures 0 à 3 de la même journée type.
+
+Par défaut, le profil est celui que le modèle donne à la demande estimée d'après les immeubles : le profil de semaine (`WEEKDAY_PROFILE` dans `src/engine/demand.ts`), avec des pointes vers 7 h et vers 16 h. Les déplacements de la matrice gardent ainsi le rythme du reste de la demande ; la pointe du matin, elle, vient de l'enquête. Le champ `source` nomme l'enquête et le profil :
+
+```text
+ARTM, matrices de déplacements 2023, tous motifs ; heures : profil de semaine du modèle
+```
+
+Un autre profil se donne dans un fichier JSON : un nom de 80 caractères au plus, que `source` reprend, et 24 poids positifs ou nuls, de 0 h à 23 h, ramenés à une somme de 1. Il faut au moins un poids non nul entre 6 h et 8 h, et un autre en dehors.
+
+```json
+{ "name": "profil de l'étude", "shares": [1, 0.6, 0.4, 0.4, 0.8, 2, 5, 8, 7.5, 5, 4.6, 5, 5.5, 5.4, 5.8, 6.8, 7.6, 7.4, 5.6, 4.2, 3.3, 2.7, 1.9, 1.2] }
+```

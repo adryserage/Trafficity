@@ -24,7 +24,7 @@ npx vitest run src/engine
 npx tsc -b
 ```
 
-Un changement du moteur (`src/engine/`) garde `src/engine/engine.test.ts` vert.
+Un changement du moteur (`src/engine/`) garde `src/engine/engine*.test.ts` verts.
 
 ## Règle du modèle
 

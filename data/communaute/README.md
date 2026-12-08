@@ -30,7 +30,7 @@ Field names are in French, as the application reads them.
 | `date` | yes | Day of the count, as YYYY-MM-DD. |
 | `methode` | yes | `manuel` (manual), `tube` (pneumatic tube) or `camera`. |
 | `auteur` | yes | Name or GitHub username of the person who proposes the count. |
-| `debits` | yes | Vehicles per hour, by mode: `auto` (cars), `velo` (bicycles), `bus`, `camion` (trucks). Each mode has 24 values, from 0:00 to 23:00, with `null` for an hour that was not counted. At least one value is a number. |
+| `debits` | yes | Vehicles per hour, by mode: `auto` (cars), `velo` (bicycles), `bus`, `camion` (trucks). Each mode has 24 values, from 0:00 to 23:00, with `null` for an hour that was not counted. At least one value is a number. Each number is between 0 and 9007199254740991. |
 
 An unknown, empty or malformed field makes loading fail with the name of the file and of the field: a count is never skipped silently.
 

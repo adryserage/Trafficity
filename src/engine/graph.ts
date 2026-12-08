@@ -1,7 +1,7 @@
 import { DEFAULT_DEMAND } from './demand'
 import { haversineM, polylineLengthM } from './geo'
 import { saturationFlow } from './hcm'
-import { rightOnRedDefault } from './rules'
+import { onIslandOfMontreal, rightOnRedDefault } from './rules'
 import { bikeStress, capacityVph, ROAD_CLASSES } from './roadClasses'
 import { refitTurnLanes, turnLanesOf } from './turnLanes'
 import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type DemandParams, type Edit, type HcmParams, type LngLat, type Mode, type Network, type RoadNode, type Segment, type SignalPlan, type TurnBan } from './types'
@@ -115,6 +115,8 @@ export function applyEdits(network: Network, edits: Edit[]): ScenarioNetwork {
           ref: edit.ref + 1,
           from: index,
           coords: [cut.point, ...sg.coords.slice(cut.after + 1)],
+          // Crossings have no recorded position: the first half keeps the whole count, so the delay is paid once.
+          levelCrossings: undefined,
         }
         const farEnd = sg.to
         sg.to = index
@@ -122,7 +124,7 @@ export function applyEdits(network: Network, edits: Edit[]): ScenarioNetwork {
         createdSegs.set(second.ref, second.id)
         segments.push(second)
         // Stops and turn rules at the far end now concern the second half.
-        for (const set of stops.values()) if (set.has(sg.id)) set.add(second.id)
+        for (const approaches of [stops, yieldApproaches]) for (const set of approaches.values()) if (set.has(sg.id)) set.add(second.id)
         for (const [key, ban] of [...bans]) {
           if (ban.node !== farEnd || (ban.fromSeg !== sg.id && ban.toSeg !== sg.id)) continue
           bans.delete(key)
@@ -218,6 +220,8 @@ export function applyEdits(network: Network, edits: Edit[]): ScenarioNetwork {
             sg.status = 'deleted'
             break
           case 'direction': {
+            // A project file may ask for a direction on a cycle path, which has no car lane to give.
+            if (!ROAD_CLASSES[sg.roadClass].cars) break
             const lanes = Math.max(1, sg.lanesForward, sg.lanesBackward)
             const [was, wasBack] = [sg.lanesForward, sg.lanesBackward]
             sg.lanesForward = edit.direction === 'backward' ? 0 : lanes
@@ -329,6 +333,8 @@ export interface Graph {
   leftProtected: Float32Array
   /** 1 where a right turn on red is allowed at the end of the link. */
   rightOnRed: Uint8Array
+  /** 1 where a car link with a signal or a stop ends in the agglomeration of Montréal: its movements are named on the street grid of the counts. */
+  montrealGrid: Uint8Array
   /** Links arriving at the same signal from the opposite direction, which a permitted left turn yields to (CSR). */
   oppStart: Int32Array
   opposing: Int32Array
@@ -413,6 +419,17 @@ interface Arc {
 }
 
 /**
+ * Fewest and most lanes the car graph counts for an open direction. A file or an OpenStreetMap tag can hold any finite
+ * count: a tiny one rounds to a capacity of 0 in a Float32, a huge one goes past what it holds. The network keeps its
+ * own value.
+ */
+const MIN_GRAPH_LANES = 0.001
+const MAX_GRAPH_LANES = 1000
+
+/** Lanes of one direction in the car graph: 0 means no link. */
+const graphLanes = (lanes: number) => (lanes > 0 ? Math.min(Math.max(lanes, MIN_GRAPH_LANES), MAX_GRAPH_LANES) : 0)
+
+/**
  * Lanes that carry the left turn of one direction. The Highway Code default lets every lane turn left, which says
  * nothing about a lane reserved for it, so a default counts one shared lane. A count read from OpenStreetMap or edited
  * counts as given, at least one.
@@ -441,15 +458,19 @@ export type SlowingParams = Pick<DemandParams, 'calmingSpeedKmh' | 'levelCrossin
 function carArcs(sg: ScenarioSegment, slowing?: SlowingParams): Arc[] {
   if (sg.status !== 'open' || !ROAD_CLASSES[sg.roadClass].cars) return []
   const speedKmh = slowing && sg.calming ? Math.min(sg.speedKmh, slowing.calmingSpeedKmh[sg.calming]) : sg.speedKmh
-  const time = sg.lengthM / (speedKmh / 3.6) + (slowing ? (sg.levelCrossings ?? 0) * slowing.levelCrossingDelayS : 0)
+  // A project file may hold any value here. A safe integer times the bounded delay stays finite in `freeTime`.
+  const crossings = Number.isSafeInteger(sg.levelCrossings) ? Math.max(0, sg.levelCrossings!) : 0
+  const time = sg.lengthM / (speedKmh / 3.6) + (slowing ? crossings * slowing.levelCrossingDelayS : 0)
   const truck = TRUCK_CODE[sg.trucks ?? 'allowed']
   const arcs: Arc[] = []
   const c = sg.coords
   const n = c.length
-  if (sg.lanesForward > 0)
-    arcs.push({ from: sg.from, to: sg.to, slot: sg.id * 2, lengthM: sg.lengthM, cost: time, capacity: capacityVph(sg.roadClass, sg.lanesForward, sg.ramp), lanes: sg.lanesForward, leftLanes: leftLanesOf(sg, true), truck, headIn: bearingDeg(c[n - 2], c[n - 1]), headOut: bearingDeg(c[0], c[1]), laneWidthM: sg.laneWidthM, curbParking: curbParking(sg, true) })
-  if (sg.lanesBackward > 0)
-    arcs.push({ from: sg.to, to: sg.from, slot: sg.id * 2 + 1, lengthM: sg.lengthM, cost: time, capacity: capacityVph(sg.roadClass, sg.lanesBackward, sg.ramp), lanes: sg.lanesBackward, leftLanes: leftLanesOf(sg, false), truck, headIn: bearingDeg(c[1], c[0]), headOut: bearingDeg(c[n - 1], c[n - 2]), laneWidthM: sg.laneWidthM, curbParking: curbParking(sg, false) })
+  const forward = graphLanes(sg.lanesForward)
+  const backward = graphLanes(sg.lanesBackward)
+  if (forward > 0)
+    arcs.push({ from: sg.from, to: sg.to, slot: sg.id * 2, lengthM: sg.lengthM, cost: time, capacity: capacityVph(sg.roadClass, forward, sg.ramp), lanes: forward, leftLanes: Math.min(leftLanesOf(sg, true), MAX_GRAPH_LANES), truck, headIn: bearingDeg(c[n - 2], c[n - 1]), headOut: bearingDeg(c[0], c[1]), laneWidthM: sg.laneWidthM, curbParking: curbParking(sg, true) })
+  if (backward > 0)
+    arcs.push({ from: sg.to, to: sg.from, slot: sg.id * 2 + 1, lengthM: sg.lengthM, cost: time, capacity: capacityVph(sg.roadClass, backward, sg.ramp), lanes: backward, leftLanes: Math.min(leftLanesOf(sg, false), MAX_GRAPH_LANES), truck, headIn: bearingDeg(c[1], c[0]), headOut: bearingDeg(c[n - 1], c[n - 2]), laneWidthM: sg.laneWidthM, curbParking: curbParking(sg, false) })
   return arcs
 }
 
@@ -496,6 +517,7 @@ export function buildGraph(net: ScenarioNetwork, mode: 'car' | 'bike', bikeSpeed
     headOut: new Float32Array(nLinks),
     leftProtected: new Float32Array(nLinks),
     rightOnRed: new Uint8Array(nLinks),
+    montrealGrid: new Uint8Array(nLinks),
     oppStart: new Int32Array(nLinks + 1),
     opposing: new Int32Array(0),
     moveStart: new Int32Array(nLinks + 1),
@@ -538,6 +560,8 @@ export function buildGraph(net: ScenarioNetwork, mode: 'car' | 'bike', bikeSpeed
   }
   if (mode === 'car') {
     applyStopsAndBans(net, g, hcm)
+    // Only controlled approaches have named movements, and the boundary test is too slow to run on every link.
+    for (let l = 0; l < nLinks; l++) if (g.cycle[l] > 0 || g.stop[l]) g.montrealGrid[l] = onIslandOfMontreal(net.nodes[g.to[l]].lon, net.nodes[g.to[l]].lat) ? 1 : 0
     applyMovements(g)
   }
   return g

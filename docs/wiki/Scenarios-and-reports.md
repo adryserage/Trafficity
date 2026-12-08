@@ -58,6 +58,16 @@ The values of the "Hypothèses du modèle" (model assumptions) section apply to 
 
 Read a difference with care. A few trips more or less over one hour are within the model's margin. Compare car delay and saturated links over the whole day instead, in the report, and check that the streets gaining traffic are plausible.
 
+## Watch the vehicles
+
+The play button under the map, "Animer les véhicules" (animate the vehicles), moves cars and buses on the streets for the hour shown. The trips are drawn from that hour's computed traffic, mode by mode, through traffic and count calibration included. "Vitesse" (speed) runs the clock from ×0.5 to ×30; ×1 is real time.
+
+By default each vehicle keeps the speed the calculation gives its street, stops at red lights and stop signs, and queues behind the vehicle ahead. In "Conduite des véhicules animés" (driving of animated vehicles), the box "Accélérer et freiner selon le modèle IDM" (accelerate and brake with the IDM model) makes each vehicle speed up and slow down behind the one ahead. Its five values (desired time headway, maximum acceleration, comfortable deceleration, minimum gap when stopped, acceleration exponent) start from Treiber, Hennecke and Helbing (2000). The animation never changes the computed volumes or times.
+
+## Off-street car parks
+
+"Stationnement hors rue" (off-street parking) lists the sector's car parks from OpenStreetMap, largest first (the 50 largest are shown), with their type and access. A car park without a `capacity` tag gets an estimate, marked "estimée" (estimated): its area divided by 25 m² per space, over 2 levels for a multi-storey car park without `parking:levels`, and 0 for a car park mapped as a point. Type a capacity to correct it: the car park is then marked "modifiée" (changed), and the correction is saved with the project and carried into a sector group. The calculation does not use these capacities yet.
+
 ## Undo
 
 Each change in the "Scénario" list can be removed on its own. "Revenir au réseau actuel" (back to the current network) removes them all.

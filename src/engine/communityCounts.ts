@@ -34,7 +34,7 @@ export interface CommunityEntry {
 const FIELDS = ['nom', 'lat', 'lon', 'type', 'source', 'licence', 'date', 'methode', 'auteur', 'debits']
 
 /** A real calendar day written AAAA-MM-JJ. */
-function isDay(value: string): boolean {
+export function isDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const d = new Date(`${value}T00:00:00Z`)
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value
@@ -81,11 +81,11 @@ export function parseCommunityEntry(file: string, text: string): CountSite {
   const hourly: CountSite['hourly'] = {}
   let counted = 0
   for (const [key, series] of Object.entries(debits as Record<string, unknown>)) {
-    if (!(key in MODE_KEYS)) fail(`debits.${key}`, `inconnu (modes : ${Object.keys(MODE_KEYS).join(', ')})`)
+    if (!Object.hasOwn(MODE_KEYS, key)) fail(`debits.${key}`, `inconnu (modes : ${Object.keys(MODE_KEYS).join(', ')})`)
     if (!Array.isArray(series) || series.length !== 24) fail(`debits.${key}`, 'doit avoir 24 valeurs, de 0 h à 23 h')
     for (const v of series as unknown[]) {
       if (v === null) continue
-      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) fail(`debits.${key}`, 'doit contenir des nombres positifs ou null')
+      if (typeof v !== 'number' || !(v >= 0 && v <= Number.MAX_SAFE_INTEGER)) fail(`debits.${key}`, `doit contenir des nombres de 0 à ${Number.MAX_SAFE_INTEGER}, ou null`)
       counted++
     }
     hourly[MODE_KEYS[key as ModeKey]] = series as (number | null)[]

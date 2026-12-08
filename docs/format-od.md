@@ -77,3 +77,45 @@ At each simulation:
 6. When calibration to counts is active, its hourly factor also applies to the matrix trips.
 
 The panel gives, per day and on the reference network, the trips this calculation uses: people between cells and cars with the outside. It also gives the discarded total, that is the trips that have one end on the area's cells without entering the calculation: walking, other modes, trips within a single cell, exchanges with the outside other than by car or without an open gate, and rows of a zone in the area without buildings.
+
+## Converting the ARTM matrices (Montréal region)
+
+The ARTM publishes the travel matrices of its Origin-Destination surveys in an Excel workbook: `pm23_matrice_2b4.xlsx` for the 2023 survey, `eod18_matrice_2b5b.xlsx` for the 2018 one. The outlines of its 168 sectors are in `limgeo_epm23.gpkg` (layer `SP_EPM23`, in EPSG:32188); the 2018 workbook uses the same sectors. The script `scripts/convertir-od-artm.ts` of the source code converts a workbook and these outlines to the format described above. It makes no network call: download both files by hand from the ARTM catalogue.
+
+```sh
+npx rolldown scripts/convertir-od-artm.ts -f esm -d .bench --platform node
+node .bench/convertir-od-artm.js pm23_matrice_2b4.xlsx limgeo_epm23.gpkg --bbox=-73.582,45.517,-73.569,45.527 --sortie od.json
+```
+
+- `--bbox=west,south,east,north` keeps the sectors whose outline touches the box, with all their exchanges, as the import will. The whole workbook gives nearly 800,000 rows, more than a file accepts: give the box of your area. Write it with `=`, otherwise the negative longitude passes for an option. The 1 km square of the example, in the Plateau-Mont-Royal, gives 160 zones and about 45,000 rows (5.4 MB).
+- `--annee 2018` converts the 2018 workbook; the year is 2023 by default.
+- `--profil profil.json` changes the split by hour (see below).
+
+The script stops with a message when the file would exceed a limit of the format, and says what to reduce. Otherwise it writes the file, then prints, per mode, the trips of the day and those from 6:00 to 8:59.
+
+The conversion also refuses a pair of sectors and mode whose day or morning peak, its rows added up, exceeds 10^12 trips (1,000,000,000,000). The message names the origin, the destination, the mode and this limit. Rows the conversion leaves out do not count.
+
+### What the conversion keeps
+
+- The "Tous les motifs" (all purposes) rows. The purpose does not enter the calculation, and a split by purpose would multiply the rows: `purpose` is `tous motifs`.
+- The modes of the workbook, under the names of the format: car driver `carDriver`, car passenger `carPassenger`, bicycle `bike`, walking `walk`, transit alone or with another mode `transit`, school transport and other modes `other`. The "Tous les modes" (all modes) total is left out.
+- Pairs of sectors only. The total rows (survey territory, analysis regions) and trips to the outside of the survey territory are left out.
+- The outline of each sector, projected from EPSG:32188 (NAD83 / MTM zone 8) to WGS84 with six decimals. NAD83 is read as WGS84, as PROJ does for this pair: in Quebec the two differ by about a metre. A sector in several pieces keeps the largest, without its holes.
+
+When the trips of the workbook are whole numbers, as in the published 2023 and 2018 workbooks, the trips of the file add up exactly, for each mode, to those of the workbook's sector pairs, and the trips from 6:00 to 8:59 add up to their morning peak. With fractional trips, the conversion rounds to the hundredth each pair of sectors and mode, once from 6:00 to 8:59 and once for the rest of the day: over n pairs, the total of a mode differs from the source by at most n × 0.005 in the morning peak and n × 0.01 on the day. The workbook rounds its survey territory total row on its own: on the whole 2023 workbook, the gap with it is at most 67 trips per mode and period, under 0.02%.
+
+### Split by hour: an assumption
+
+The workbook gives two periods only: the morning peak (departures from 6:00 to 8:59) and the whole day (from 4:00 to 4:00 the next day). The format expects one hour per row. The conversion therefore shares the morning peak among 6:00, 7:00 and 8:00, and the rest of the day among the 21 other hours, each hour in proportion to its share in an hourly profile. Departures after midnight, which the survey counts in the day, go to hours 0 to 3 of the same typical day.
+
+By default, the profile is the one the model gives the demand estimated from buildings: the weekday profile (`WEEKDAY_PROFILE` in `src/engine/demand.ts`), with peaks around 7:00 and 16:00. The matrix trips thus keep the rhythm of the rest of the demand; the morning peak itself comes from the survey. The `source` field names the survey and the profile:
+
+```text
+ARTM, matrices de déplacements 2023, tous motifs ; heures : profil de semaine du modèle
+```
+
+Another profile is given in a JSON file: a name of at most 80 characters, which `source` repeats, and 24 weights zero or greater, from 0:00 to 23:00, scaled to add up to 1. At least one weight between 6:00 and 8:00 must be above zero, and another one outside these hours.
+
+```json
+{ "name": "profil de l'étude", "shares": [1, 0.6, 0.4, 0.4, 0.8, 2, 5, 8, 7.5, 5, 4.6, 5, 5.5, 5.4, 5.8, 6.8, 7.6, 7.4, 5.6, 4.2, 3.3, 2.7, 1.9, 1.2] }
+```

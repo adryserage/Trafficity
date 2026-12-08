@@ -16,9 +16,9 @@ Streets come from OpenStreetMap. Each street gets a class (motorway, arterial, c
 | Residential street | 50 km/h | 450 veh/h |
 | Living street | 20 km/h | 200 veh/h |
 
-Capacity per lane is a practical capacity: it accounts for the effect of intersections. The default speed follows Quebec's Highway Safety Code (50 km/h in built-up areas, 20 km/h on a living street). Right turn on red is allowed everywhere in Quebec except on the island of Montreal; a sign forbidding it elsewhere is added as a rule on the intersection.
+Capacity per lane is a practical capacity: it accounts for the effect of intersections. The default speed follows Quebec's Highway Safety Code (50 km/h in built-up areas, 20 km/h on a living street). Right turn on red is allowed everywhere in Quebec except in the Montreal agglomeration; a sign forbidding it elsewhere is added as a rule on the intersection.
 
-A traffic-calmed street (speed bump, table, cushion, chicane), read from OpenStreetMap, runs at 25 km/h for a speed bump and 30 km/h for the others, as in a school zone. A level crossing adds an average wait of 30 s.
+A traffic-calmed street (speed bump, table, cushion, chicane), read from OpenStreetMap, runs at 25 km/h for a speed bump and 30 km/h for the others, as in a school zone. A level crossing adds an average wait of 30 s, adjustable from 0 to 3,600 s.
 
 ## Trip demand
 
@@ -27,6 +27,7 @@ Without an imported Origin-Destination matrix, demand comes from the sector's bu
 - The sector is divided into demand zones 250 m by 250 m.
 - Each zone generates trips from the floor area of its dwellings: 3 trips per day per 100 m² of housing.
 - Each zone attracts trips from its land uses: per 100 m², 0.3 for a dwelling, 4 for a shop, 1.2 for an industry. A school, a CEGEP, a university or a hospital also has its own hourly pattern.
+- For both generation and attraction, a building counts at most 10,000,000 m² of floor area. This maximum can be changed under "Hypothèses du modèle" (model assumptions).
 - Between two zones, demand falls with distance: factor e^(−0.095 × distance in km). This default is calibrated on the 2021 census median commute distance (Statistics Canada, table 98-10-0461-01) over a 16 km square centred on Montréal.
 - The day's trips are spread over the hours along a typical weekday profile, with peaks around 7 a.m. and 4 p.m. The share of departures leaving homes also changes during the day: people go out in the morning and come back in the evening.
 
@@ -41,9 +42,9 @@ An imported matrix replaces the gravity model between the zones it covers, hour 
 Each person trip chooses between car, bicycle and bus with a logit model: the probability of a mode rises with its preference and falls with travel time.
 
 - Preference: 0 for the car, −1 for the bicycle, −0.8 for the bus.
-- Weight of one minute of travel: 0.08.
-- Cycling speed: 16 km/h. A street without cycling infrastructure feels longer by bicycle depending on its class; a bike lane or path reduces this effort.
-- Bus: walk to the stop of 400 m at most, average wait equal to 30 minutes divided by the number of buses per hour.
+- Weight of one minute of travel: 0.08. It goes from 0 to 100, and each preference goes from −1,000 to 1,000.
+- Cycling speed: 16 km/h. It goes from 1 to 100 km/h. A street without cycling infrastructure feels longer by bicycle depending on its class; a bike lane or path reduces this effort.
+- Bus: walk to the stop of 400 m at most, average wait equal to 30 minutes divided by the number of buses per hour. An hour holds at most 1,000,000 buses, in the settings as in the timetable of a line. A line of an opened project above that loses its timetable and takes the default frequency. A transit trip of more than 10²⁰⁰ minutes counts as no bus.
 
 A car carries 1.2 people on average. Preferences can be calibrated on the region's Origin-Destination survey ("Caler les préférences vélo et autobus sur l'enquête" button, calibrate bicycle and bus preferences on the survey):
 
@@ -69,7 +70,8 @@ Cars look for the fastest path. With a cost per kilometre above 0, they also avo
 - A signal without a known plan has a 90 s cycle, with 60% of effective green for the main road. Each cycle loses 8 s to yellow and all-red. Signal delay follows Webster's formula.
 - The base saturation flow at signals is 1,800 pcu/h per lane. The Highway Capacity Manual 2000 (HCM) gives 1,900; Trafficity keeps 1,800.
 - At stops, a movement's capacity comes from gaps in the priority traffic.
-- HCM adjustments (lane width, on-street parking, gap per movement at stops) are off by default, because they change the results. A box in the assumptions turns them on.
+- HCM adjustments (lane width, on-street parking, gap per movement at stops) are off by default, because they change the results. A box in the assumptions turns them on. The reference lane width goes from 2.4 to 4.8 m, a critical gap from 1 to 15 s and a follow-up time from 1 to 10 s.
+- A warning appears under a movement whose critical gap is less than half its follow-up time: stop capacity then rises with the traffic to cross. The values and the results stay as entered.
 
 ## Level of service
 

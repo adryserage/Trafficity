@@ -7,14 +7,48 @@ import { CALIBRATION_FACTOR_MAX, CALIBRATION_FACTOR_MIN } from './counts'
 import { SHARE_NEAR_STOPS, STOP_SNAP_M } from './gtfs'
 import { BIKE_INFRA, RAMP_CAPACITY_FACTOR, ROAD_CLASSES } from './roadClasses'
 import { localDateOf } from './localDate'
-import { buildReport, CSV_SEPARATOR, csvFileName, csvField, dayTotals, decimalComma, relativeChange, streetsAt, toCsv, type Cell, type ReportInput } from './report'
+import { buildReport, CSV_SEPARATOR, csvFileName, csvField, dayTotals, decimalComma, describeEdit, relativeChange, streetsAt, toCsv, type Cell, type ReportInput } from './report'
 import { clipOdMatrix, odTotals, parseOdFile, type OdMatrix } from './od'
 import { buildNetwork, type OverpassResponse } from './osm'
 import { referenceZones } from './simulate'
-import type { BuildingKind, CountSite, DemandParams, HourStats, Network, RunResult } from './types'
+import type { BikeInfra, BuildingKind, CountSite, DemandParams, HourStats, Network, RunResult } from './types'
 
 // The report date is the local date: pin the zone so evening hours in Quebec are tested on any machine.
 vi.stubEnv('TZ', 'America/Toronto')
+
+// Splits a CSV file into records of fields, honouring double-quoted fields.
+const csvRecords = (csv: string): string[][] => {
+  const records: string[][] = []
+  let record: string[] = []
+  let field = ''
+  let quoted = false
+  const text = csv.replace(/^\uFEFF/, '')
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quoted && c === '"' && text[i + 1] === '"') {
+      field += '"'
+      i++
+    } else if (c === '"') {
+      quoted = !quoted
+    } else if (!quoted && c === CSV_SEPARATOR) {
+      record.push(field)
+      field = ''
+    } else if (!quoted && c === '\r' && text[i + 1] === '\n') {
+      record.push(field)
+      records.push(record)
+      record = []
+      field = ''
+      i++
+    } else {
+      field += c
+    }
+  }
+  return records
+}
+
+// Characters that make Excel read a cell as a formula (OWASP, CSV injection).
+const FORMULA_STARTS = ['=', '+', '-', '@', '\t', '\r', '\n']
+const asExported = (text: string) => (FORMULA_STARTS.includes(text.charAt(0)) ? `'${text}` : text)
 
 const network: Network = {
   nodes: [
@@ -112,6 +146,32 @@ const input = (over: Partial<ReportInput> = {}): ReportInput => ({
   ...over,
 })
 
+describe('describeEdit, texte vélo', () => {
+  const TEXTS: Record<BikeInfra, string> = { none: 'sans aménagement cyclable', lane: 'bande cyclable', track: 'piste séparée', path: 'piste hors rue' }
+  const bikes = Object.keys(BIKE_INFRA) as BikeInfra[]
+  const describeBike = (name: string, segId: number, bike: BikeInfra) => describeEdit({ kind: 'bike', segId, bike }, { ...network, segments: [{ ...network.segments[0]!, name }] })
+
+  it.each(Object.entries(TEXTS) as [BikeInfra, string][])('%s', (bike, text) => {
+    expect(describeBike('Rue Principale', 0, bike)).toBe(`Rue Principale : ${text}`)
+  })
+
+  it('names the street and the facility for any value, name and segment', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...bikes), fc.string(), fc.oneof(fc.constant(0), fc.integer()), (bike, name, segId) => {
+        expect(describeBike(name, segId, bike)).toBe(`${(segId === 0 && name) || 'rue sans nom'} : ${TEXTS[bike]}`)
+      }),
+    )
+  })
+
+  it('writes two different facilities differently', () => {
+    fc.assert(
+      fc.property(fc.uniqueArray(fc.constantFrom(...bikes), { minLength: 2, maxLength: 2 }), fc.string(), fc.oneof(fc.constant(0), fc.integer()), ([a, b], name, segId) => {
+        expect(describeBike(name, segId, a!)).not.toBe(describeBike(name, segId, b!))
+      }),
+    )
+  })
+})
+
 describe('buildReport report date', () => {
   // Instants from year 1000 to 9999, with extra weight on 19 h to midnight in Toronto, where UTC is already the next day.
   const anyInstant = fc.date({ min: new Date('1000-01-01T12:00:00Z'), max: new Date('9999-12-30T12:00:00Z'), noInvalidDate: true })
@@ -200,6 +260,19 @@ describe('buildReport', () => {
   it('credits the OpenStreetMap contributors in the assumptions', () => {
     const rows = buildReport(input()).assumptions.rows
     expect(rows).toContainEqual(['Sources', 'Réseau, immeubles et feux', '© les contributeurs d’OpenStreetMap', 'ODbL 1.0, openstreetmap.org/copyright'])
+  })
+
+  it('cites each agency of the preloaded timetables with the date of its file, and none for a zip', () => {
+    const agency = (id: string, name: string, fileDate: string) => ({ id, name, attribution: `Données de ${name}, CC BY 4.0.`, fileDate, serviceDate: '2026-11-03', matched: 2, created: 0 })
+    const gtfs = { source: 'Préchargé', importedAt: '2026-12-07T00:00:00Z', serviceDate: '2026-11-03', matched: 4, created: 0, unmatched: [], origin: 'preload' as const }
+    const agencies = [agency('stm', 'STM', '2026-11-03'), agency('rtl', 'RTL', '2026-11-02')]
+    const sources = (n: Network) => buildReport(input({ sector: { ...input().sector, network: n } })).assumptions.rows.filter((r) => r[0] === 'Sources')
+    expect(sources({ ...network, gtfs: { ...gtfs, agencies } })).toEqual([
+      ['Sources', 'Réseau, immeubles et feux', '© les contributeurs d’OpenStreetMap', 'ODbL 1.0, openstreetmap.org/copyright'],
+      ['Sources', 'Horaires d’autobus : STM', 'fichier du 2026-11-03, jour de service 2026-11-03', 'Données de STM, CC BY 4.0.'],
+      ['Sources', 'Horaires d’autobus : RTL', 'fichier du 2026-11-02, jour de service 2026-11-03', 'Données de RTL, CC BY 4.0.'],
+    ])
+    expect(sources({ ...network, gtfs: { ...gtfs, source: 'stm.zip', origin: undefined } })).toHaveLength(1)
   })
 
   it('gives the source of the default distance decay', () => {
@@ -387,6 +460,7 @@ describe('buildReport', () => {
     const rotation = rows.find((row) => row[1] === 'Rotation de la grille de rues (°)')!
     expect(rotation[2]).toBe(57)
     expect(rotation[3]).toContain('Montréal')
+    expect(rotation[3]).toContain('codes de mouvement dans l’agglomération')
     expect(rows.find((row) => row[0] === 'Feux' && row[1] !== 'Valeurs par défaut')![3]).toContain('source : OpenStreetMap')
     expect(rows.find((row) => row[1] === 'Autoroute (motorway)')![2]).toContain('vélo interdit')
   })
@@ -490,36 +564,6 @@ describe('node labels in the assumptions', () => {
   const report = (n: Network) => buildReport(input({ sector: { ...input().sector, network: n } }))
   const signalRows = (n: Network) => report(n).assumptions.rows.filter((r) => r[0] === 'Feux' && r[1] !== 'Valeurs par défaut')
 
-  // Splits a CSV file into records of fields, honouring double-quoted fields.
-  const csvRecords = (csv: string): string[][] => {
-    const records: string[][] = []
-    let record: string[] = []
-    let field = ''
-    let quoted = false
-    const text = csv.replace(/^\uFEFF/, '')
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i]
-      if (quoted && c === '"' && text[i + 1] === '"') {
-        field += '"'
-        i++
-      } else if (c === '"') {
-        quoted = !quoted
-      } else if (!quoted && c === CSV_SEPARATOR) {
-        record.push(field)
-        field = ''
-      } else if (!quoted && c === '\r' && text[i + 1] === '\n') {
-        record.push(field)
-        records.push(record)
-        record = []
-        field = ''
-        i++
-      } else {
-        field += c
-      }
-    }
-    return records
-  }
-
   it('names a signal at a crossing "Rue A / Rue B (lat, lon)" with a decimal point, on screen and in the CSV', () => {
     const n = labelled(45.5, -73.6)
     expect(signalRows(n)[0][1]).toBe('Rue A / Rue B (45.50000, -73.60000)')
@@ -555,7 +599,7 @@ describe('node labels in the assumptions', () => {
       fc.property(fc.string({ minLength: 1 }), fc.string({ minLength: 1 }), (a, b) => {
         const table = report(labelled(45.5, -73.6, a, b)).assumptions
         const label = String(table.rows.find((r) => r[0] === 'Feux' && r[1] !== 'Valeurs par défaut')![1])
-        const row = csvRecords(toCsv(table)).find((r) => r[0] === 'Feux' && r[1] === label)
+        const row = csvRecords(toCsv(table)).find((r) => r[0] === 'Feux' && r[1] === asExported(label))
         expect(row).toBeDefined()
         expect(row).toHaveLength(table.columns.length)
       }),
@@ -585,6 +629,61 @@ describe('CSV', () => {
     const csv = toCsv({ id: 't', title: 't', columns: [{ label: 'Durée', format: 'text' }, { label: 'Note', format: 'text' }], rows: [['é;à', 2.5]] })
     expect(csv.charCodeAt(0)).toBe(0xfeff)
     expect(csv.slice(1)).toBe('Durée;Note\r\n"é;à";2,5\r\n')
+  })
+
+  // Any text, with the characters that matter to a CSV file or to Excel drawn often.
+  const text = fc.string({
+    unit: fc.oneof(fc.constantFrom(...FORMULA_STARTS, ';', '"', "'", ' ', 'a', 'é'), fc.string({ unit: 'binary', minLength: 1, maxLength: 1 })),
+  })
+  const formula = fc.tuple(fc.constantFrom(...FORMULA_STARTS), text).map(([start, rest]) => start + rest)
+  const readBack = (cell: Cell) => csvRecords(`\uFEFF${csvField(cell)}\r\n`)[0][0]
+
+  it('puts an apostrophe before a text that Excel would read as a formula, inside the quotes', () => {
+    for (const start of FORMULA_STARTS) expect(readBack(`${start}1`)).toBe(`'${start}1`)
+    expect(csvField('=1+1')).toBe("'=1+1")
+    expect(csvField('=A1;B1')).toBe('"\'=A1;B1"')
+    expect(csvField('-"x"')).toBe('"\'-""x"""')
+  })
+
+  it('starts every field read back from a formula-like text with an apostrophe', () => {
+    fc.assert(fc.property(formula, (t) => readBack(t).startsWith("'")))
+  })
+
+  it('reads back any text unchanged, or after one apostrophe when it starts like a formula', () => {
+    fc.assert(
+      fc.property(fc.oneof(text, formula), (t) => {
+        expect(csvRecords(`\uFEFF${csvField(t)}\r\n`)).toEqual([[asExported(t)]])
+      }),
+    )
+  })
+
+  it('writes numbers without an apostrophe, and an empty field for a missing or infinite one', () => {
+    expect(csvField(-1.5)).toBe('-1,5')
+    for (const empty of [null, NaN, Infinity, -Infinity]) expect(csvField(empty)).toBe('')
+    fc.assert(
+      fc.property(fc.double(), (n) => {
+        expect(csvField(n)).toBe(Number.isFinite(n) ? decimalComma(n) : '')
+      }),
+    )
+  })
+
+  it('keeps the rows and columns of any table, with no text cell left starting like a formula', () => {
+    const cell: fc.Arbitrary<Cell> = fc.oneof(text, formula, fc.constantFrom('a;=1', '"=1', 'a\r\n=1'), fc.double(), fc.constant(null))
+    const table = fc.integer({ min: 1, max: 5 }).chain((width) =>
+      fc.record({
+        labels: fc.array(fc.oneof(text, formula), { minLength: width, maxLength: width }),
+        rows: fc.array(fc.array(cell, { minLength: width, maxLength: width }), { maxLength: 5 }),
+      }),
+    )
+    fc.assert(
+      fc.property(table, ({ labels, rows }) => {
+        const records = csvRecords(toCsv({ id: 't', title: 't', columns: labels.map((label) => ({ label, format: 'text' })), rows }))
+        const written = (c: Cell) => (typeof c === 'string' ? asExported(c) : csvField(c))
+        expect(records).toEqual([labels, ...rows].map((r) => r.map(written)))
+        const texts = [labels, ...rows].flatMap((r, i) => r.flatMap((c, j) => (typeof c === 'string' ? [records[i][j]] : [])))
+        for (const t of texts) expect(FORMULA_STARTS).not.toContain(t.charAt(0))
+      }),
+    )
   })
 
   it('names files <secteur>-<tableau>-<date>.csv without accents or spaces', () => {

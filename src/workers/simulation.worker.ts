@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { AssignPool, PoolError, type PoolWorker } from '../engine/assignPool'
+import { messageOf } from '../engine/messageOf'
 import { sampleTrips, simulate, simulateWith, type AnimationSample, type Simulation, type SimulationInput } from '../engine/simulate'
 import { readGtfsZip, type GtfsFeed } from '../engine/gtfs'
 import type { RunResult } from '../engine/types'
@@ -80,6 +81,6 @@ async function handle(request: WorkerRequest) {
       post({ type: 'paths', requestId: request.requestId, paths })
     }
   } catch (error) {
-    post({ type: 'error', requestId: request.requestId, message: error instanceof Error ? error.message : String(error) })
+    post({ type: 'error', requestId: request.requestId, message: messageOf(error) })
   }
 }

@@ -120,12 +120,12 @@ describe('réseau d’un groupe de cases', () => {
     )
   })
 
-  it('groupe : refuse aucune case, plus de 4 cases, ou une réponse qui manque', () => {
+  it('groupe : refuse aucune case, plus de 10 cases, ou une réponse qui manque', () => {
     const r: OverpassResponse = { elements: [] }
-    expect(() => buildGroupNetwork([], [])).toThrow('de 1 à 4 cases')
-    const five = [WEST, MID, EAST, SOUTH, T(-5739, 5085)]
-    expect(five.length).toBeGreaterThan(MAX_GROUP_CELLS)
-    expect(() => buildGroupNetwork(five.map(() => r), five)).toThrow('de 1 à 4 cases')
+    expect(() => buildGroupNetwork([], [])).toThrow('de 1 à 10 cases')
+    const eleven = Array.from({ length: 11 }, (_, i) => T(-5739 + i, 5086))
+    expect(eleven.length).toBeGreaterThan(MAX_GROUP_CELLS)
+    expect(() => buildGroupNetwork(eleven.map(() => r), eleven)).toThrow('de 1 à 10 cases')
     expect(() => buildGroupNetwork([r], [MID, EAST])).toThrow('une réponse')
   })
 
@@ -270,8 +270,7 @@ describe('propriétés du réseau d’un groupe', () => {
         for (const g of net.nodes.filter((n) => n.gateway)) expect(onOuterEdge(cells, g.lon, g.lat), JSON.stringify([g.lon, g.lat])).toBe(true)
         // Every piece of every segment lies in the union, even when the union is not convex.
         for (const sg of net.segments) for (let i = 1; i < sg.coords.length; i++) expect(lengthIn([sg.coords[i - 1], sg.coords[i]], cells)).toBeCloseTo(polylineLengthM([sg.coords[i - 1], sg.coords[i]]), 2)
-        // Short pieces (under 0.5 m) between two OSM nodes are dropped, as for one sector: allow that much per point.
-        for (const w of elements) if (w.type === 'way') expect(Math.abs(lengthOf(net, w.id) - lengthIn(coordsOf(w), cells))).toBeLessThan(0.5 * (w.nodes.length + 2))
+        for (const w of elements) if (w.type === 'way') expect(Math.abs(lengthOf(net, w.id) - lengthIn(coordsOf(w), cells))).toBeLessThan(0.5)
       }),
       { numRuns: 200 },
     )

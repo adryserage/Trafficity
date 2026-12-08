@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { communitySites } from '../state/communityData'
 import { siteQuality } from '../ui/siteQuality'
 import { COUNT_METHODS, communityEntry, communitySitesIn, parseCommunityEntry, parseCommunityFiles, type CommunityEntry } from './communityCounts'
-import { keepRingSites, replaceSourceSites } from './counts'
+import { fitSites, keepRingSites, replaceSourceSites } from './counts'
 import { applyEdits } from './graph'
 import { buildNetwork, type OverpassResponse } from './osm'
 import type { CountSite, SiteFit } from './types'
@@ -16,7 +16,13 @@ const DATA = Object.fromEntries(
 const text = fc.string({ minLength: 1, maxLength: 30 }).filter((s) => s.trim() !== '')
 const coord = (max: number) => fc.double({ min: -max, max, noNaN: true }).map((v) => (v === 0 ? 0 : v))
 const day = fc.date({ min: new Date('1990-01-01'), max: new Date('2099-12-31'), noInvalidDate: true }).map((d) => d.toISOString().slice(0, 10))
-const series = fc.array(fc.option(fc.nat(5000), { nil: null }), { minLength: 24, maxLength: 24 })
+/** An accepted value: usual counts, and some up to the bound. */
+const value = fc.oneof(
+  { weight: 8, arbitrary: fc.nat(5000) },
+  { weight: 1, arbitrary: fc.constant(Number.MAX_SAFE_INTEGER) },
+  { weight: 1, arbitrary: fc.nat(Number.MAX_SAFE_INTEGER) },
+)
+const series = fc.array(fc.option(value, { nil: null }), { minLength: 24, maxLength: 24 })
 const debits = fc
   .record({ auto: series, velo: series, bus: series, camion: series }, { requiredKeys: [] })
   .filter((d) => Object.values(d).some((s) => s.some((v) => v !== null)))
@@ -87,6 +93,43 @@ describe('comptages de la communauté', () => {
     for (const [file, json] of Object.entries(DATA)) check(parseCommunityEntry(file, json))
   })
 
+  it.each([
+    [Number.MAX_SAFE_INTEGER, true],
+    [Number.MAX_SAFE_INTEGER + 1, false],
+    [1e308, false],
+    [-1, false],
+  ])('borne : %d dans debits, acceptée : %s', (count, accepted) => {
+    const written = JSON.stringify({ ...JSON.parse(DATA['_exemple.json']), debits: { auto: Array(24).fill(count) } })
+    const read = () => parseCommunityEntry('lieu.json', written)
+    if (accepted) expect(read().hourly.car).toEqual(Array(24).fill(count))
+    else expect(read).toThrow(`lieu.json : champ « debits.auto » doit contenir des nombres de 0 à ${Number.MAX_SAFE_INTEGER}, ou null.`)
+  })
+
+  it('propriété : une entrée est refusée au-delà de la borne, sinon chacun de ses GEH est null ou fini, positif ou nul', () => {
+    const drawn = fc.oneof(
+      { weight: 20, arbitrary: fc.option(value, { nil: null }) },
+      { weight: 1, arbitrary: fc.constantFrom(Number.MAX_SAFE_INTEGER + 1, 1e300, 1e308) },
+    )
+    const day = fc.array(drawn, { minLength: 24, maxLength: 24 })
+    const volume = fc.oneof(fc.constant(0), fc.float({ min: 0, max: 100_000, noNaN: true })).map((v) => Array.from({ length: 24 }, () => Float32Array.of(v)))
+    const volumes = fc.record({ car: volume, bike: volume, transit: volume, truck: volume, through: volume })
+    fc.assert(
+      fc.property(entry, day, day, volumes, (e, auto, camion, modelled) => {
+        const read = () => parseCommunityEntry('lieu.json', JSON.stringify({ ...e, debits: { auto, camion } }))
+        const over = (list: (number | null)[]) => list.some((v) => v !== null && v > Number.MAX_SAFE_INTEGER)
+        const refused = over(auto) ? 'debits.auto' : over(camion) ? 'debits.camion' : [...auto, ...camion].every((v) => v === null) ? 'debits' : null
+        if (refused) {
+          expect(read).toThrow(`lieu.json : champ « ${refused} »`)
+          return
+        }
+        const site = read()
+        const [fit] = fitSites([site], [{ siteId: site.id, slots: [0], distanceM: 0 }], modelled)
+        for (const g of [...fit.geh!, ...fit.gehTruck!]) expect(g === null || (Number.isFinite(g) && g >= 0)).toBe(true)
+      }),
+      { numRuns: 500 },
+    )
+  })
+
   it('aller-retour : an entry read then written back is unchanged, and so is the site', () => {
     fc.assert(
       fc.property(entry, (e) => {
@@ -120,8 +163,8 @@ describe('comptages de la communauté', () => {
     const sources: CountSite['source'][] = ['montreal', 'mtmd', 'csv', 'communaute']
     const sites = fc.array(fc.tuple(fc.constantFrom(...sources), fc.nat(99)).map(([s, i]) => site(s, i)), { maxLength: 12 })
     fc.assert(
-      fc.property(sites, fc.constantFrom(...sources), sites, (current, source, incoming) => {
-        const merged = replaceSourceSites(current, source, incoming.map((x) => ({ ...x, source })))
+      fc.property(sites, fc.constantFrom(...sources), fc.array(fc.nat(99), { maxLength: 12 }), (current, source, incoming) => {
+        const merged = replaceSourceSites(current, source, incoming.map((i) => site(source, i)))
         expect(merged.filter((x) => x.source !== source)).toEqual(current.filter((x) => x.source !== source))
         expect(merged.filter((x) => x.source === source)).toHaveLength(incoming.length)
       }),
@@ -206,5 +249,39 @@ describe('comptages de la communauté', () => {
     const { text } = siteQuality(site, fit, 8)
     expect(text).toMatch(/^Communauté 2025, 8 h : 538 véh\. comptés, 500 dans le modèle\./)
     expect(text).toContain('Source : https://example.org/rapport-de-comptage-saint-denis.pdf (CC-BY 4.0), comptage manuel du 2025-05-14, proposé par exemple.')
+  })
+})
+
+describe('comptages de la communauté : modes de debits', () => {
+  const INHERITED = Object.getOwnPropertyNames(Object.prototype)
+  const MODES_BY_KEY: Record<string, string> = { auto: 'car', velo: 'bike', bus: 'transit', camion: 'truck' }
+  /** `fromEntries` creates `__proto__` as a key of its own, which an object literal does not. */
+  const written = (pairs: [string, unknown][]) => JSON.stringify({ ...JSON.parse(DATA['_exemple.json']), debits: Object.fromEntries(pairs) })
+
+  it('refuse chaque nom hérité d’Object.prototype', () => {
+    expect(written([['__proto__', []]])).toContain('"__proto__":')
+    for (const name of INHERITED) {
+      expect(() => parseCommunityEntry('lieu.json', written([[name, Array(24).fill(1)]])), name).toThrow(`lieu.json : champ « debits.${name} » inconnu`)
+    }
+  })
+
+  it('propriété : un site accepté n’a que des modes connus et au moins un comptage, et s’écrit avec les mêmes debits', () => {
+    const key = fc.oneof({ weight: 6, arbitrary: fc.constantFrom(...Object.keys(MODES_BY_KEY)) }, { weight: 1, arbitrary: fc.constantFrom(...INHERITED) }, { weight: 1, arbitrary: fc.string() })
+    const pairs = fc.uniqueArray(fc.tuple(key, series), { selector: ([k]) => k, maxLength: 4 })
+    fc.assert(
+      fc.property(pairs, (drawn) => {
+        const read = () => parseCommunityEntry('lieu.json', written(drawn))
+        const known = drawn.every(([k]) => Object.hasOwn(MODES_BY_KEY, k))
+        if (!known || drawn.every(([, s]) => s.every((v) => v === null))) {
+          expect(read).toThrow('lieu.json : champ « debits')
+          return
+        }
+        const site = read()
+        expect(Object.keys(site.hourly).sort()).toEqual(drawn.map(([k]) => MODES_BY_KEY[k]).sort())
+        expect(Object.values(site.hourly).some((s) => s!.some((v) => v !== null))).toBe(true)
+        expect(communityEntry(site).debits).toEqual(Object.fromEntries(drawn))
+      }),
+      { examples: INHERITED.map((name): [[string, (number | null)[]][]] => [[[name, Array(24).fill(1)]]]), numRuns: 300 },
+    )
   })
 })

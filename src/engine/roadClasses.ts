@@ -1,4 +1,4 @@
-import type { BikeInfra, RoadClass, TruckAccess } from './types'
+import type { BikeInfra, RoadClass, TruckAccess } from './types.ts'
 
 export interface RoadClassSpec {
   label: string
@@ -33,6 +33,12 @@ export const ROAD_CLASSES: Record<RoadClass, RoadClassSpec> = {
   cycleway: { label: 'Piste cyclable', speedKmh: 20, lanesPerDirection: 0, capacityPerLane: 0, cars: false, maxLanes: 0, bikeAllowed: true, edgeDailyPerLane: 0, bikeStress: 0.85, rank: 0 },
 }
 
+/** Speed of a street with no usable posted speed: that of its class, a ramp at 60 km/h at most. */
+export function defaultSpeedKmh(roadClass: RoadClass, ramp: boolean): number {
+  const { speedKmh } = ROAD_CLASSES[roadClass]
+  return ramp ? Math.min(speedKmh, 60) : speedKmh
+}
+
 export const BIKE_INFRA: Record<BikeInfra, { label: string; stress: number | null }> = {
   none: { label: 'Aucun aménagement', stress: null },
   lane: { label: 'Bande cyclable', stress: 1 },
@@ -54,7 +60,7 @@ export function parseHighway(value: string | undefined, tags: Record<string, str
   }
   const ramp = value.endsWith('_link')
   const base = ramp ? value.slice(0, -5) : value
-  return base in ROAD_CLASSES && base !== 'cycleway' ? { roadClass: base as RoadClass, ramp } : null
+  return Object.hasOwn(ROAD_CLASSES, base) && base !== 'cycleway' ? { roadClass: base as RoadClass, ramp } : null
 }
 
 /** Capacity of a ramp (`_link`) compared with a regular road of the same class. */

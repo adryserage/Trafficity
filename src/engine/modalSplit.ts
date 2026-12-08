@@ -1,3 +1,4 @@
+import { PARAM_LIMITS } from './paramLimits'
 import type { DemandParams, HourStats, PersonMode } from './types'
 
 /**
@@ -86,7 +87,7 @@ function gap(a: ModeShares, b: ModeShares) {
 /**
  * Moves the bike and transit constants until the simulated shares meet the target. The car constant stays at its
  * starting value as the reference. Each step adds ln(target / simulated), relative to the car gap, to a constant: the exact fix for a logit
- * whose utilities are only shifted. `simulate` returns the shares for a set of constants.
+ * whose utilities are only shifted. A moved constant stays within the limits the project loader accepts. `simulate` returns the shares for a set of constants.
  */
 export async function calibrateModeConstants(
   target: ModeShares,
@@ -99,10 +100,14 @@ export async function calibrateModeConstants(
   let shares = await simulate(constants)
   let iterations = 0
   while (gap(shares, target) > toleranceShare && iterations < maxIterations) {
-    const carGap = target.car > 0 && shares.car > 0 ? Math.log(target.car / shares.car) : 0
+    // Two logarithms: the ratio to a share near 0 overflows, and Infinity minus Infinity would make a constant NaN.
+    const logRatio = (mode: PersonMode) => (target[mode] > 0 && shares[mode] > 0 ? Math.log(target[mode]) - Math.log(shares[mode]) : 0)
+    const carGap = logRatio('car')
     const step = (mode: 'bike' | 'transit') =>
-      target[mode] > 0 && shares[mode] > 0 ? Math.max(-MAX_STEP, Math.min(MAX_STEP, Math.log(target[mode] / shares[mode]) - carGap)) : 0
-    constants = { ...constants, bike: constants.bike + step('bike'), transit: constants.transit + step('transit') }
+      target[mode] > 0 && shares[mode] > 0 ? Math.max(-MAX_STEP, Math.min(MAX_STEP, logRatio(mode) - carGap)) : 0
+    const { min, max } = PARAM_LIMITS.modeConstants
+    const moved = (mode: 'bike' | 'transit') => Math.min(max, Math.max(min, constants[mode] + step(mode)))
+    constants = { ...constants, bike: moved('bike'), transit: moved('transit') }
     shares = await simulate(constants)
     iterations++
   }

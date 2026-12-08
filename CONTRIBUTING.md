@@ -24,7 +24,7 @@ npx vitest run src/engine
 npx tsc -b
 ```
 
-A change to the engine (`src/engine/`) keeps `src/engine/engine.test.ts` green.
+A change to the engine (`src/engine/`) keeps `src/engine/engine*.test.ts` green.
 
 ## Model rule
 

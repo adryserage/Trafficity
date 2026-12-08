@@ -13,7 +13,7 @@ import { activeRun, activeSector, useStore, type Anchor, type Sector } from '../
 import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
 import { applyTraffic, BUILDING_COLORS, colorExpression, metersExpression, offsetExpression, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
-import { approachPoint, controlHandles, stopOnApproach } from './controlHandles'
+import { approachPoint, controlHandles, nodeUnder, shownSignals, stopOnApproach } from './controlHandles'
 import { framePadding, mapPanels } from './framePadding'
 import { crossingFeatures } from './crossingLayer'
 import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, SIGNAL_COLORS } from './pointLayers'
@@ -546,7 +546,7 @@ export function MapView() {
     source(map, 'crossings')?.setData({ type: 'FeatureCollection', features: showCrossings ? crossingFeatures(net.crossings, net.segments) : [] })
     source(map, 'signals')?.setData({
       type: 'FeatureCollection',
-      features: net.signals.map((sp) => {
+      features: shownSignals(net).map((sp) => {
         const n = net.nodes[sp.node]
         const green = Math.round(sp.mainGreenShare * 100)
         return {
@@ -698,16 +698,7 @@ function roadTip(slot: number): string {
 
 /** What a click lands on, for drawing: an intersection within 10 px, a street within 8 px, or empty ground. */
 function anchorAt(map: maplibregl.Map, net: ScenarioNetwork, px: { x: number; y: number }, point: LngLat): Anchor {
-  let best = -1
-  let bestPx = 10
-  net.nodes.forEach((n, i) => {
-    const p = map.project([n.lon, n.lat])
-    const d = Math.hypot(p.x - px.x, p.y - px.y)
-    if (d < bestPx) {
-      bestPx = d
-      best = i
-    }
-  })
+  const best = nodeUnder(net, (at) => map.project(at), px)
   if (best !== -1) return { kind: 'node', ref: net.nodeRefs[best], at: [net.nodes[best].lon, net.nodes[best].lat] }
   const road = map.queryRenderedFeatures(
     [

@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyEdits, CREATED_REF, type ScenarioNetwork } from '../engine/graph'
 import { addContext, buildGroupNetwork, buildNetwork, mergeResponses, type OverpassResponse } from '../engine/osm'
 import type { Bbox } from '../engine/overpassQueries'
+import { describeEdit } from '../engine/report'
 import { clipToBox, inStudyArea } from '../engine/studyArea'
-import type { CountSite, Edit, EdgeSection, LngLat, Network, ParkingSide } from '../engine/types'
-import { checkSelection, contiguous, groupId, MAX_GROUP_TILES, remapEdits } from './group'
+import type { GtfsCell } from '../engine/gtfsCell'
+import type { CountSite, Edit, EdgeSection, LngLat, Network, ParkingLot, ParkingSide } from '../engine/types'
+import { carryParking, checkSelection, contiguous, groupId, MAX_GROUP_TILES, MAX_NOTICE_LENGTH, remapEdits } from './group'
 import type { Sector, SectorGroup } from './store'
 import { tileBbox, tileKey, type Tile } from './tiles'
 
@@ -21,9 +23,10 @@ vi.mock('../sim/client', () => ({ simulationClient: { simulate: vi.fn(async () =
 vi.stubGlobal('window', { setTimeout, clearTimeout, matchMedia: () => ({ matches: true }) })
 
 const { useStore } = await import('./store')
-const { loadCommunityCounts, loadCsvCounts, loadSignalPlans, removeGroup, removeSector, startApp, toggleGroupTile } = await import('./actions')
+const { loadCommunityCounts, loadCsvCounts, loadGtfsFile, loadSignalPlans, removeGroup, removeGtfs, removeSector, startApp, toggleGroupTile } = await import('./actions')
 const { simulationClient } = await import('../sim/client')
-const { parseProject, serializeProject } = await import('./projectFile')
+const { parseProject, repairSavedSpeeds, serializeProject } = await import('./projectFile')
+const { setGtfsSource } = await import('./gtfsPreload')
 
 type Element = OverpassResponse['elements'][number]
 type Way = Extract<Element, { type: 'way' }>
@@ -85,6 +88,24 @@ const same = (p: LngLat, q: LngLat) => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(
 /** Index of the segment of `wayId` that starts at `from`. */
 const segFrom = (net: Network, wayId: number, from: LngLat) => net.segments.findIndex((s) => s.wayId === wayId && same(s.coords[0], from))
 const nodeAt = (net: Network, p: LngLat) => net.nodes.findIndex((n) => same([n.lon, n.lat], p))
+
+/** The network with `lanes[wayId]` lanes on every street of that way, in each direction it runs. */
+const widened = (net: Network, lanes: Record<number, number>): Network => ({
+  ...net,
+  segments: net.segments.map((s) => {
+    const n = lanes[s.wayId]
+    return n === undefined ? s : { ...s, lanesForward: s.lanesForward && n, lanesBackward: s.lanesBackward && n }
+  }),
+})
+
+/** The edits that need an element `applyEdits` does not have yet; stops and a new intersection act without a segment. */
+const idleIn = (net: Network, edits: Edit[]) =>
+  edits.filter((e, i) => {
+    const before = applyEdits(net, edits.slice(0, i))
+    const nodes = e.kind === 'add' ? [e.from, e.to] : 'node' in e ? [e.node] : []
+    const segments = e.kind === 'turn' ? [e.fromSeg, e.toSeg] : e.kind !== 'add' && 'segId' in e ? [e.segId] : []
+    return nodes.some((r) => !before.nodeRefs.includes(r)) || segments.some((r) => !before.segments.some((sg) => sg.ref === r))
+  })
 
 /** The boulevard of the two cells, mapped in OpenStreetMap from west to east or from east to west. */
 const boulevard = (reversed: boolean): Way => (reversed ? street(1, [5, 4, 3, 2, 1], [OUT, D, C, B, A], 'Boulevard des Seigneurs') : BOULEVARD)
@@ -149,8 +170,112 @@ function checkBoulevard(group: Network, sides: BoulevardEdits[], moved: { edits:
   return between
 }
 
+/** A notice as its fixed words and, between them, the names it holds. */
+type Parts = (string | { name: string })[]
+
+/**
+ * The notice is the whole text when that fits. Otherwise it fits, keeps every fixed word, holds each name whole or as its
+ * start followed by « … » (40 characters at least), wastes next to no room and splits no character in two.
+ */
+function expectNotice(notice: string, parts: Parts) {
+  const whole = parts.map((p) => (typeof p === 'string' ? p : p.name)).join('')
+  expect(notice.length).toBeLessThanOrEqual(MAX_NOTICE_LENGTH)
+  if (whole.length <= MAX_NOTICE_LENGTH) return expect(notice).toBe(whole)
+  const names = parts.filter((p) => typeof p !== 'string')
+  expect(notice.length).toBeGreaterThanOrEqual(MAX_NOTICE_LENGTH - 2 * names.length)
+  if (names.every((p) => !/\p{Surrogate}/u.test(p.name))) expect(notice).not.toMatch(/\p{Surrogate}/u)
+  let rest = notice
+  parts.forEach((part, i) => {
+    if (typeof part === 'string') {
+      expect(rest.slice(0, part.length)).toBe(part)
+      rest = rest.slice(part.length)
+      return
+    }
+    const next = parts[i + 1] as string
+    const end = rest.indexOf(next)
+    expect(end).toBeGreaterThanOrEqual(0)
+    const shown = rest.slice(0, end)
+    if (shown !== part.name) {
+      expect(shown.endsWith('…')).toBe(true)
+      expect(part.name.startsWith(shown.slice(0, -1))).toBe(true)
+      expect(shown.length).toBeGreaterThanOrEqual(40)
+    }
+    rest = rest.slice(end)
+  })
+  expect(rest).toBe('')
+}
+
+/** A name that starts with `tag`, short or long, with characters outside the basic plane; no fixed word of a notice can come out of it. */
+const longName = (tag: string) =>
+  fc
+    .oneof(fc.string({ unit: fc.constantFrom('a', 'é', '😀', '𠀋'), maxLength: 20 }), fc.string({ unit: fc.constantFrom('a', 'é', '😀', '𠀋'), minLength: 100, maxLength: 700 }))
+    .map((filler) => `${tag}${filler}`)
+
+describe('avis aux noms très longs', () => {
+  it('propriété avis : chaque modification non reportée donne un avis, dans l’ordre, qui la nomme avec sa raison', () => {
+    fc.assert(
+      fc.property(longName('M'), longName('E'), longName('B'), longName('R'), longName('N'), (midName, eastName, boulevardName, moulinName, newName) => {
+        const elements: Element[] = [{ ...BOULEVARD, tags: { highway: 'tertiary', name: boulevardName } }, { ...MOULIN, tags: { highway: 'tertiary', name: moulinName } }, ERABLES]
+        const mid = sectorOf(MID, midName, elements)
+        const east = sectorOf(EAST, eastName, [...elements, GONE])
+        const piece = borderPiece(mid.network)
+        east.edits = [
+          { kind: 'speed', segId: borderPiece(east.network), speedKmh: 30 },
+          { kind: 'close', segId: segFrom(east.network, 10, [box(EAST)[0], GONE.geometry![0].lat]) },
+        ]
+        mid.edits = [
+          { kind: 'speed', segId: piece, speedKmh: 40 },
+          { kind: 'node', ref: 1_000_000, lon: (B[0] + LIMIT) / 2, lat: A[1], onSeg: piece },
+        ]
+        // A group without the street of the middle cell: its turn, signal and renaming have nowhere to go.
+        const alone = remapEdits(
+          [{ ...mid, edits: [{ kind: 'turn', node: nodeAt(mid.network, B), fromSeg: piece, toSeg: segFrom(mid.network, 2, B), allowed: false }, { kind: 'removeSignal', node: nodeAt(mid.network, B) }, { kind: 'rename', segId: piece, name: newName }] }],
+          groupNetwork([WEST]),
+        )
+        const m = { name: midName }
+        const e = { name: eastName }
+        const b = { name: boulevardName }
+        const r = { name: moulinName }
+        const expected: Parts[] = [
+          ['Secteur ', m, ' : « Interdire un virage de ', b, ' vers ', r, ' » non reportée dans le groupe.'],
+          ['Secteur ', m, ' : « Retirer un feu (', b, ' / ', r, ') » non reportée dans le groupe.'],
+          ['Secteur ', m, ' : « Renommer une rue : ', { name: newName }, ' » non reportée dans le groupe.'],
+        ]
+        expect(alone.unmapped).toHaveLength(expected.length)
+        alone.unmapped.forEach((notice, i) => expectNotice(notice, expected[i]))
+
+        const { unmapped } = remapEdits([east, mid], groupNetwork([MID, EAST], elements))
+        const both: Parts[] = [
+          ['Secteur ', e, ' : « Fermer Rue disparue » non reportée dans le groupe.'],
+          ['Secteur ', m, ' : « ', b, ' : 40 km/h » non reportée dans le groupe : le secteur ', e, ' donne une autre valeur à ce tronçon.'],
+          ['Secteur ', m, ' : « Nouvelle intersection sur ', b, ' » non reportée dans le groupe : ce tronçon porte une modification du secteur ', e, '.'],
+        ]
+        expect(unmapped).toHaveLength(both.length)
+        unmapped.forEach((notice, i) => expectNotice(notice, both[i]))
+      }),
+      { numRuns: 100 },
+    )
+  })
+
+  it('propriété avis : un stationnement de rue non reporté est nommé, avec le secteur qui donne l’autre valeur', () => {
+    const coords: LngLat[] = [A, B]
+    const piece = (name: string, left: ParkingSide) => ({ wayId: 1, name, coords, parking: { left, right: 'none', source: 'edited' } })
+    const unit = (name: string, segments: unknown[]) => ({ name, network: { segments } }) as unknown as Sector
+    fc.assert(
+      fc.property(longName('M'), longName('E'), longName('B'), fc.boolean(), (midName, eastName, streetName, conflict) => {
+        const sectors = [...(conflict ? [unit(eastName, [piece(streetName, 'none')])] : []), unit(midName, [piece(streetName, 'diagonal')])]
+        const group = { segments: conflict ? [{ wayId: 1, coords }] : [] } as unknown as Network
+        const { unmapped } = carryParking(sectors, group)
+        expect(unmapped).toHaveLength(1)
+        const lost: Parts = ['Secteur ', { name: midName }, ' : « Stationnement sur ', { name: streetName }, ' » non reportée dans le groupe']
+        expectNotice(unmapped[0], conflict ? [...lost, ' : le secteur ', { name: eastName }, ' donne une autre valeur à ce tronçon.'] : [...lost, '.'])
+      }),
+    )
+  })
+})
+
 describe('règle de formation', () => {
-  it('refuse deux cases sans bord commun et une 5e case, accepte deux rangées décalées qui partagent une partie de bord', () => {
+  it('refuse deux cases sans bord commun et une 11e case, accepte deux rangées décalées qui partagent une partie de bord', () => {
     const far: Tile = { x: -5736, y: 5085 }
     expect(Math.min(box(MID)[2], box(far)[2]) - Math.max(box(MID)[0], box(far)[0])).toBeLessThan(0)
     expect(checkSelection([MID, far])).toMatch(/se toucher par un bord/)
@@ -158,20 +283,22 @@ describe('règle de formation', () => {
 
     expect(checkSelection([{ x: -5738, y: 5086 }, { x: -5738, y: 5085 }])).toBeNull()
     expect(checkSelection([WEST, MID, EAST, SOUTH])).toBeNull()
-    expect(checkSelection([WEST, MID, EAST, SOUTH, { x: -5736, y: 5086 }])).toBe(`Un groupe compte ${MAX_GROUP_TILES} cases au plus.`)
+    const row = (n: number): Tile[] => Array.from({ length: n }, (_, i) => ({ x: WEST.x + i, y: WEST.y }))
+    expect(checkSelection(row(MAX_GROUP_TILES))).toBeNull()
+    expect(checkSelection(row(MAX_GROUP_TILES + 1))).toBe(`Un groupe compte ${MAX_GROUP_TILES} cases au plus.`)
     expect(checkSelection([MID, MID])).toMatch(/qu’une fois/)
     expect(checkSelection([MID])).toBeNull()
   })
 
   it('une sélection refusée rend un message et laisse la sélection précédente', async () => {
     vi.stubEnv('VITE_SECTOR_GROUPS', '1')
-    const tiles = [WEST, MID, EAST, SOUTH, { x: -5736, y: 5086 }]
+    const tiles: Tile[] = Array.from({ length: MAX_GROUP_TILES + 1 }, (_, i) => ({ x: WEST.x + i, y: WEST.y }))
     const sectors = tiles.map((t, i) => sectorOf(t, `S${i}`))
-    const four = sectors.slice(0, 4).map((s) => s.id).sort()
-    useStore.setState({ sectors, groups: [], groupSelection: four, activeId: groupId(four), job: { kind: 'idle' } })
-    const message = await toggleGroupTile(sectors[4].id)
+    const full = sectors.slice(0, MAX_GROUP_TILES).map((s) => s.id).sort()
+    useStore.setState({ sectors, groups: [], groupSelection: full, activeId: groupId(full), job: { kind: 'idle' } })
+    const message = await toggleGroupTile(sectors[MAX_GROUP_TILES].id)
     expect(message).toBe(`Un groupe compte ${MAX_GROUP_TILES} cases au plus.`)
-    expect(useStore.getState()).toMatchObject({ groupSelection: four, activeId: groupId(four), groups: [], job: { kind: 'failed', message } })
+    expect(useStore.getState()).toMatchObject({ groupSelection: full, activeId: groupId(full), groups: [], job: { kind: 'failed', message } })
     vi.unstubAllEnvs()
   })
 })
@@ -478,6 +605,39 @@ describe('formation du groupe', () => {
     expect(useStore.getState().sectors).toEqual([west, mid, east, south])
   })
 
+  it('propriété données : les avis de matrice et d’horaires disent ce qui ne suit pas, quel que soit le nom du secteur', async () => {
+    await fc.assert(
+      fc.asyncProperty(longName('M'), async (name) => {
+        const drawn = sectors()
+        drawn[1] = { ...drawn[1], name, od: { source: 'Essai', year: 2023, importedAt: '2026-12-07T00:00:00.000Z', zones: [], rows: [] } as never, network: { ...drawn[1].network, gtfs: { source: 'essai.zip', importedAt: '2026-12-07T00:00:00.000Z' } as never } }
+        useStore.setState({ sectors: drawn, groups: [], groupSelection: three, activeId: groupId(three) })
+        expect(await toggleGroupTile(tileKey(SOUTH))).toBeNull()
+        const { notices } = useStore.getState().groups[0]
+        expect(notices).toHaveLength(2)
+        expectNotice(notices[0], ['Secteur ', { name }, ' : sa matrice Origine-Destination ne suit pas dans le groupe, importez-la pour le groupe.'])
+        expectNotice(notices[1], ['Secteur ', { name }, ' : ses horaires GTFS ne suivent pas dans le groupe, importez-les pour le groupe.'])
+      }),
+      { numRuns: 25, examples: [['M'.repeat(500)]] },
+    )
+  })
+
+  it('voies : une rue élargie dans les secteurs et pas dans le groupe donne un groupe qui se rouvre, avec un avis par modification, comptés au-delà de 50', async () => {
+    for (const count of [1, 60]) {
+      const wide = sectors().map((s) => (s.id === tileKey(MID) ? { ...s, network: widened(s.network, { 1: 8 }) } : s))
+      const mid = wide.find((s) => s.id === tileKey(MID))!
+      mid.edits = Array.from({ length: count }, (): Edit => ({ kind: 'lanes', segId: segFrom(mid.network, 1, B), lanes: 7 }))
+      useStore.setState({ sectors: wide, groups: [], groupSelection: three, activeId: groupId(three), job: { kind: 'idle' } })
+      expect(await toggleGroupTile(tileKey(SOUTH))).toBeNull()
+      const group = useStore.getState().groups[0]
+      expect(group.edits).toEqual([])
+      expect(group.notices[0]).toBe('Secteur Milieu : « Boulevard des Seigneurs : 7 voies par sens » non reportée dans le groupe : aucune rue du groupe n’a autant de voies.')
+      expect(group.notices).toHaveLength(Math.min(count, 50))
+      if (count > 50) expect(group.notices.at(-1)).toBe('11 autres avis non affichés.')
+      expect(parseProject(serializeProject(useStore.getState())).groups[0].edits).toEqual([])
+      removeGroup(group.id)
+    }
+  })
+
   it('retrait : retirer un secteur membre retire le groupe, avec un avis', async () => {
     await toggleGroupTile(tileKey(SOUTH))
     const group = useStore.getState().groups[0]
@@ -560,7 +720,7 @@ describe('propriétés de la règle de contiguïté', () => {
   it('propriété : les références créées de chaque secteur restent dans leur bloc, au-dessus des indices importés du groupe', () => {
     const group = groupNetwork([MID, EAST])
     const mid = sectorOf(MID, 'Milieu')
-    const created = fc.integer({ min: 1_000_000, max: 1_000_050 })
+    const created = fc.integer({ min: 1_000_000, max: 1_000_006 })
     const edits = fc.array(
       fc.oneof(
         created.map((ref): Edit => ({ kind: 'node', ref, lon: B[0], lat: B[1], onSeg: null })),
@@ -572,19 +732,454 @@ describe('propriétés de la règle de contiguïté', () => {
     fc.assert(
       fc.property(fc.array(edits, { minLength: 1, maxLength: 4 }), (lists) => {
         const moved = remapEdits(lists.map((list, k) => ({ ...mid, id: `m${k}`, name: `M${k}`, edits: list })), group)
-        expect(moved.unmapped).toEqual([])
+        const kept = lists.map((list) => list.length - idleIn(mid.network, list).length)
         // No cut of a street here: the edits come out sector by sector, in their order.
-        expect(moved.edits).toHaveLength(lists.flat().length)
+        expect(moved.edits).toHaveLength(kept.reduce((a, b) => a + b, 0))
+        expect(moved.unmapped).toHaveLength(lists.flat().length - moved.edits.length)
         let floor = Math.max(group.nodes.length, group.segments.length)
         let from = 0
-        for (const list of lists) {
-          const mine = moved.edits.slice(from, from + list.length)
-          from += list.length
+        for (const length of kept) {
+          const mine = moved.edits.slice(from, from + length)
+          from += length
           const refs = mine.flatMap((e) => (e.kind === 'node' ? [e.ref, e.ref + 1] : e.kind === 'add' ? [e.segId, e.from, e.to] : e.kind === 'close' && e.segId >= group.segments.length ? [e.segId] : []))
           for (const r of refs) expect(r).toBeGreaterThanOrEqual(floor)
           if (refs.length) floor = Math.max(...refs) + 1
         }
         expect(floor).toBeLessThan(CREATED_REF)
+      }),
+      { numRuns: 200 },
+    )
+  })
+})
+
+describe('report des champs facultatifs et des arrêts', () => {
+  const group = groupNetwork([MID, EAST])
+  const mid = sectorOf(MID, 'Milieu', [...ELEMENTS, GONE])
+  const net = mid.network
+  const crossing = nodeAt(net, B)
+  const approaches = net.segments.flatMap((s, i) => (s.from === crossing || s.to === crossing ? [i] : []))
+  const gone = segFrom(net, 10, at(MID, 0.5, 0.3))
+  /** A node on the limit of the cell: no street of the group ends there. */
+  const edge = net.nodes.findIndex((n) => n.gateway && Math.abs(n.lon - LIMIT) < 1e-12 && Math.abs(n.lat - A[1]) < 1e-12)
+  const FREE = at(MID, 0.6, 0.9)
+  const free: Edit = { kind: 'node', ref: 1_000_000, lon: FREE[0], lat: FREE[1], onSeg: null }
+
+  it('propriété : un champ facultatif à null est reporté comme un champ absent', () => {
+    const optionals = ['via', 'leftPhaseShare', 'yield', 'yieldSegIds'] as const
+    /** The edits with each of `fields` set to null, or removed, wherever an edit has it. */
+    const without = (edits: Edit[], fields: readonly string[], asNull: boolean) =>
+      edits.map((e) => Object.fromEntries(Object.entries(e).flatMap(([k, v]) => (!fields.includes(k) ? [[k, v]] : asNull ? [[k, null]] : []))) as unknown as Edit)
+    const drawn = fc.record({
+      node: fc.constantFrom(crossing, edge),
+      top: fc.constantFrom(nodeAt(net, MID_TOP), edge),
+      via: fc.constantFrom<LngLat[]>([], [at(MID, 0.7, 0.85)]),
+      leftPhaseShare: fc.constantFrom(0, 0.2),
+      segIds: fc.subarray([...approaches, gone]),
+      yield: fc.boolean(),
+      yieldSegIds: fc.subarray(approaches),
+      nulled: fc.subarray([...optionals], { minLength: 1 }),
+    })
+    fc.assert(
+      fc.property(drawn, (d) => {
+        const edits: Edit[] = [
+          free,
+          { kind: 'add', segId: 1_000_002, from: d.top, to: 1_000_000, via: d.via, roadClass: 'residential', lanes: 1, speedKmh: 40 },
+          { kind: 'signal', node: d.node, cycleS: 90, mainGreenShare: 0.6, leftPhaseShare: d.leftPhaseShare },
+          { kind: 'stops', node: d.node, segIds: d.segIds, yield: d.yield, yieldSegIds: d.yieldSegIds },
+        ]
+        const withNull = remapEdits([{ ...mid, edits: without(edits, d.nulled, true) }], group)
+        const absent = remapEdits([{ ...mid, edits: without(edits, d.nulled, false) }], group)
+        expect(withNull.unmapped).toEqual(absent.unmapped)
+        expect(without(withNull.edits, d.nulled, false)).toEqual(absent.edits)
+        expect(applyEdits(group, withNull.edits)).toEqual(applyEdits(group, absent.edits))
+      }),
+      { numRuns: 200 },
+    )
+  })
+
+  it('propriété : des arrêts sont reportés en entier ou pas du tout, les cédez le passage restant parmi les approches', () => {
+    // Approaches with no match in the group: a street gone since, and the far half of a cut that is left out with it.
+    const lost = [gone, 1_000_001]
+    const cut: Edit = { kind: 'node', ref: 1_000_000, lon: at(MID, 0.6, 0.3)[0], lat: at(MID, 0.6, 0.3)[1], onSeg: gone }
+    const refs = fc.oneof(fc.subarray(approaches), fc.subarray([...approaches, ...lost]))
+    const drawn = refs.chain((segIds) => fc.record({ segIds: fc.constant(segIds), yieldSegIds: fc.option(fc.oneof(fc.subarray(segIds), refs), { nil: undefined }) }))
+    fc.assert(
+      fc.property(drawn, ({ segIds, yieldSegIds }) => {
+        const stops: Edit = { kind: 'stops', node: crossing, segIds, ...(yieldSegIds ? { yieldSegIds } : {}) }
+        const moved = remapEdits([{ ...mid, edits: [cut, stops] }], group)
+        const matched = ![...segIds, ...(yieldSegIds ?? [])].some((r) => lost.includes(r))
+        // The cut of the street gone is always left out, with its own notice.
+        expect(moved.unmapped).toHaveLength(matched ? 1 : 2)
+        expect(moved.edits).toHaveLength(matched ? 1 : 0)
+        const [out] = moved.edits
+        if (out?.kind !== 'stops') return
+        const ways = (n: Network, list: number[]) => list.map((i) => n.segments[i].wayId)
+        expect(ways(group, out.segIds)).toEqual(ways(net, segIds))
+        expect(out.yieldSegIds === undefined).toBe(yieldSegIds === undefined)
+        if (!yieldSegIds) return
+        expect(ways(group, out.yieldSegIds!)).toEqual(ways(net, yieldSegIds))
+        if (yieldSegIds.every((r) => segIds.includes(r))) for (const r of out.yieldSegIds!) expect(out.segIds).toContain(r)
+      }),
+      { numRuns: 200 },
+    )
+  })
+})
+
+describe('références que rien ne crée avant la modification', () => {
+  const mid = sectorOf(MID, 'Milieu')
+  const net = mid.network
+  const crossing = nodeAt(net, B)
+  const approaches = net.segments.flatMap((s, i) => (s.from === crossing || s.to === crossing ? [i] : []))
+  const top = nodeAt(net, MID_TOP)
+  /** Even references, as `nextRef` hands them out; a cut of a street also creates `ref + 1`. The last is never created. */
+  const REFS = [1_000_000, 1_000_002, 1_000_004]
+  const UNKNOWN = 1_000_010
+  const nodeRef = fc.constantFrom(crossing, top, nodeAt(net, A), ...REFS, UNKNOWN)
+  const segRef = fc.constantFrom(...approaches, ...REFS, ...REFS.map((r) => r + 1), UNKNOWN, net.segments.length + 3)
+  const newRef = fc.constantFrom(...REFS)
+  const cutOf = (ref: number, onSeg: number | null, share: number): Edit => {
+    const line = net.segments[onSeg ?? -1]?.coords ?? [at(MID, 0.3, 0.8), at(MID, 0.45, 0.9)]
+    const [[ax, ay], [bx, by]] = line
+    return { kind: 'node', ref, lon: ax + share * (bx - ax), lat: ay + share * (by - ay), onSeg }
+  }
+  /** Every kind of edit that names a node or a segment, and those that create them. */
+  const anyEdit: fc.Arbitrary<Edit> = fc.oneof(
+    { weight: 4, arbitrary: fc.tuple(newRef, fc.option(segRef), fc.constantFrom(0.25, 0.5, 0.75)).map(([r, s, share]) => cutOf(r, s, share)) },
+    { weight: 3, arbitrary: fc.tuple(newRef, nodeRef, nodeRef).map(([segId, from, to]): Edit => ({ kind: 'add', segId, from, to, via: [], roadClass: 'residential', lanes: 1, speedKmh: 40 })) },
+    { weight: 2, arbitrary: fc.record({ node: nodeRef, segIds: fc.uniqueArray(segRef, { maxLength: 4 }), yield: fc.boolean(), yieldSegIds: fc.uniqueArray(segRef, { maxLength: 2 }) }).map((d): Edit => ({ kind: 'stops', ...d })) },
+    fc.record({ node: nodeRef, fromSeg: segRef, toSeg: segRef }).map((d): Edit => ({ kind: 'turn', ...d, allowed: false })),
+    nodeRef.map((node): Edit => ({ kind: 'signal', node, cycleS: 90, mainGreenShare: 0.6 })),
+    nodeRef.map((node): Edit => ({ kind: 'removeSignal', node })),
+    fc.tuple(nodeRef, fc.boolean()).map(([node, allowed]): Edit => ({ kind: 'rightOnRed', node, allowed })),
+    nodeRef.map((node): Edit => ({ kind: 'moveNode', node, lon: at(MID, 0.55, 0.55)[0], lat: at(MID, 0.55, 0.55)[1] })),
+    nodeRef.map((node): Edit => ({ kind: 'deleteNode', node })),
+    segRef.chain((segId) =>
+      fc.constantFrom<Edit>(
+        { kind: 'close', segId },
+        { kind: 'delete', segId },
+        { kind: 'direction', segId, direction: 'forward' },
+        { kind: 'lanes', segId, lanes: 2 },
+        { kind: 'turnLanes', segId, forward: true, left: 1, through: 1, right: 0 },
+        { kind: 'speed', segId, speedKmh: 30 },
+        { kind: 'bike', segId, bike: 'lane' },
+        { kind: 'rename', segId, name: 'Rue Neuve' },
+        { kind: 'reshape', segId, via: [at(MID, 0.6, 0.6)] },
+      ),
+    ),
+  )
+  const createdBy = (e: Edit) => (e.kind === 'node' ? e.ref : e.kind === 'add' ? e.segId : null)
+  /** No reference is created twice: `nextRef` stays above every creation left in the list. It may be named before. */
+  const history = fc
+    .array(anyEdit, { maxLength: 10 })
+    .map((edits) => edits.filter((e, i) => createdBy(e) === null || edits.findIndex((o) => createdBy(o) === createdBy(e)) === i))
+
+  /** What `applyEdits` gives, each element told by positions rather than by index. */
+  const effect = (s: ScenarioNetwork) => {
+    const point = (i: number) => `${s.nodes[i].lon},${s.nodes[i].lat}`
+    const street = (i: number) => JSON.stringify({ ...s.segments[i], id: 0, ref: 0, importedId: 0, from: point(s.segments[i].from), to: point(s.segments[i].to) })
+    const streets = (ids: number[] | undefined) => ids?.map(street).sort()
+    const sorted = <T,>(items: T[], tell: (item: T) => unknown) => items.map((item) => JSON.stringify(tell(item))).sort()
+    return {
+      segments: sorted(s.segments, (sg) => street(sg.id)),
+      signals: sorted(s.signals, (p) => ({ ...p, node: point(p.node) })),
+      stops: sorted(s.stops ?? [], (p) => ({ ...p, node: point(p.node), segIds: streets(p.segIds), yieldSegIds: streets(p.yieldSegIds) })),
+      turnBans: sorted(s.turnBans ?? [], (b) => [point(b.node), street(b.fromSeg), street(b.toSeg)]),
+      rightOnRed: sorted(s.rightOnRed ?? [], (r) => [point(r.node), r.allowed]),
+    }
+  }
+  const sameEffect = (edits: Edit[]) => {
+    const moved = remapEdits([{ ...mid, edits }], net)
+    expect(effect(applyEdits(net, moved.edits))).toEqual(effect(applyEdits(net, edits)))
+    return moved
+  }
+
+  const isPoint = (line: LngLat[]) => line.every((p) => same(p, line[0]))
+  /** Two pieces of one street have no length at the same point: nothing tells which one a reference names. */
+  const twins = (edits: Edit[]) => {
+    // Cuts alone, as the report reads the pieces: a new shape or a moved node does not tell them apart.
+    const points = applyEdits(net, edits.filter((e) => e.kind === 'node')).segments.filter((sg) => !sg.added && isPoint(sg.coords))
+    return points.some((a, i) => points.slice(i + 1).some((b) => a.wayId === b.wayId && same(a.coords[0], b.coords[0])))
+  }
+
+  it('propriété : sur le même réseau, le groupe a l’effet du secteur et ne laisse de côté que les modifications sans effet', () => {
+    fc.assert(
+      fc.property(history, (edits) => {
+        const idle = idleIn(net, edits)
+        // Twins add notices: each edit is still carried over or named, the idle ones among those named.
+        if (twins(edits)) {
+          const { edits: carried, unmapped } = remapEdits([{ ...mid, edits }], net)
+          expect(carried.length + unmapped.length).toBe(edits.length)
+          expect(unmapped.length).toBeGreaterThanOrEqual(idle.length)
+          return
+        }
+        const moved = sameEffect(edits)
+        expect(moved.edits).toHaveLength(edits.length - idle.length)
+        expect(moved.unmapped).toHaveLength(idle.length)
+        idle.forEach((e, i) => expect(moved.unmapped[i]).toContain(`« ${describeEdit(e, net)}`))
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  /**
+   * Cuts of one approach, then of the pieces they give, at their ends too: past the end of a piece, or twice at one
+   * point, a cut leaves a piece of no length. `refs` are the approach and the halves the cuts create.
+   */
+  const cutting = fc
+    .tuple(fc.constantFrom(...approaches), fc.array(fc.tuple(fc.nat(), fc.constantFrom(0, 0.25, 0.5, 0.75, 1)), { minLength: 1, maxLength: 4 }))
+    .map(([approach, drawn]) => {
+      const refs = [approach]
+      const cuts = drawn.map(([pick, share], k): Edit => {
+        const ref = 1_000_000 + 2 * k
+        const onSeg = refs[pick % refs.length]
+        refs.push(ref + 1)
+        return { ...cutOf(ref, approach, share), onSeg } as Edit
+      })
+      return { cuts, refs }
+    })
+  const aimed = cutting.chain(({ cuts, refs }) => fc.record({ cuts: fc.constant(cuts), target: fc.constantFrom(...refs) }))
+  const naming = (segId: number, other: number): Edit[] => [
+    { kind: 'stops', node: crossing, segIds: [segId] },
+    { kind: 'stops', node: crossing, segIds: [other], yieldSegIds: [segId] },
+    { kind: 'turn', node: crossing, fromSeg: segId, toSeg: other, allowed: false },
+    { kind: 'turn', node: crossing, fromSeg: other, toSeg: segId, allowed: false },
+    { kind: 'close', segId },
+    { kind: 'speed', segId, speedKmh: 30 },
+    { kind: 'reshape', segId, via: [at(MID, 0.6, 0.6)] },
+  ]
+
+  it('propriété : une modification d’un morceau de longueur nulle a dans le groupe l’effet du secteur, ou laisse un avis', () => {
+    fc.assert(
+      fc.property(aimed, fc.nat(6), ({ cuts, target }, kind) => {
+        const edit = naming(target, approaches.find((r) => r !== (cuts[0] as { onSeg: number }).onSeg)!)[kind]
+        const edits = [...cuts, edit]
+        if (!twins(edits)) {
+          expect(sameEffect(edits).unmapped).toEqual([])
+          return
+        }
+        const moved = remapEdits([{ ...mid, edits }], net)
+        expect(moved.edits.length + moved.unmapped.length).toBe(edits.length)
+        if (!moved.unmapped.length) expect(effect(applyEdits(net, moved.edits))).toEqual(effect(applyEdits(net, edits)))
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  it('propriété : la référence d’un morceau se traduit par elle-même ou laisse un avis, jamais par un autre', () => {
+    fc.assert(
+      fc.property(aimed, fc.boolean(), ({ cuts, target }, samePoints) => {
+        const edit: Edit = samePoints ? { kind: 'reshape', segId: target, via: [] } : { kind: 'rename', segId: target, name: 'Visée' }
+        const moved = remapEdits([{ ...mid, edits: [...cuts, edit] }], net)
+        const out = moved.edits.find((e) => e.kind === edit.kind)
+        if (!out || !('segId' in out)) {
+          expect(moved.unmapped.at(-1)).toContain(`« ${describeEdit(edit, net)}`)
+          return
+        }
+        // The first cut is always carried over: it gives where the block of created references of the sector starts.
+        const offset = (moved.edits[0] as { ref: number }).ref - 1_000_000
+        expect(out.segId).toBe(target < net.segments.length ? target : target + offset)
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  it('propriété : dans un groupe à la rue plus longue, un morceau de longueur non nulle va sur un morceau qui passe par ses points, dans l’ordre', () => {
+    const group = groupNetwork([MID, EAST])
+    // The boulevard from B to the east limit of the cell, where the sector cut it. It runs straight east.
+    const clipped = segFrom(net, 1, B)
+    const [from, to] = [net.segments[clipped].coords[0], net.segments[clipped].coords.at(-1)!]
+    expect(group.segments.some((sg) => sg.wayId === 1 && same(sg.coords[0], B) && sg.coords.at(-1)![0] > to[0])).toBe(true)
+    const drawn = fc.array(fc.tuple(fc.nat(), fc.constantFrom(0, 0.25, 0.5, 0.75, 1)), { maxLength: 4 })
+    fc.assert(
+      fc.property(drawn, fc.nat(), (list, pick) => {
+        const refs = [clipped]
+        const cuts = list.map(([on, share], k): Edit => {
+          const onSeg = refs[on % refs.length]
+          refs.push(1_000_001 + 2 * k)
+          return { kind: 'node', ref: 1_000_000 + 2 * k, lon: from[0] + share * (to[0] - from[0]), lat: from[1], onSeg }
+        })
+        const own = applyEdits(net, cuts).segments
+        const long = refs.filter((r) => !isPoint(own.find((sg) => sg.ref === r)!.coords))
+        const target = long[pick % long.length]
+        const close: Edit = { kind: 'close', segId: target }
+        const moved = remapEdits([{ ...mid, edits: [...cuts, close] }], group)
+        // A piece of no length cut again may be left out, never the piece of some length.
+        for (const line of moved.unmapped) expect(line).not.toContain(`« ${describeEdit(close, net)}`)
+        const out = moved.edits.find((e) => e.kind === 'close')
+        expect(out).toBeDefined()
+        const piece = own.find((sg) => sg.ref === target)!.coords
+        const held = applyEdits(group, moved.edits).segments.find((sg) => sg.ref === (out as { segId: number }).segId)!
+        expect(held.wayId).toBe(1)
+        const lons = held.coords.map((p) => p[0])
+        expect(lons).toEqual([...lons].sort((a, b) => a - b))
+        for (const [lon, lat] of piece) {
+          expect(lat).toBeCloseTo(from[1], 9)
+          expect(lon).toBeGreaterThanOrEqual(lons[0] - 1e-9)
+          expect(lon).toBeLessThanOrEqual(lons.at(-1)! + 1e-9)
+        }
+        expect(piece[0][0]).toBeLessThan(piece.at(-1)![0])
+      }),
+      { numRuns: 500 },
+    )
+  })
+
+  it('un feu posé sur une coupe annulée ne revient pas avec la coupe suivante', () => {
+    const cut = cutOf(1_000_000, approaches[0], 0.5)
+    const signal: Edit = { kind: 'signal', node: 1_000_000, cycleS: 90, mainGreenShare: 0.6 }
+    // Cut, signal, cut undone, cut again: the new cut takes the same reference.
+    const moved = sameEffect([signal, cut])
+    expect(moved.edits.map((e) => e.kind)).toEqual(['node'])
+    expect(applyEdits(net, moved.edits).signals).toEqual(net.signals)
+    expect(moved.unmapped).toEqual([expect.stringContaining('non reportée dans le groupe : sans effet dans le secteur')])
+  })
+
+  it('une nouvelle rue sans effet ne retient pas sa référence', () => {
+    const road = (from: number): Edit => ({ kind: 'add', segId: 1_000_004, from, to: top, via: [], roadClass: 'residential', lanes: 1, speedKmh: 40 })
+    const moved = sameEffect([road(UNKNOWN), road(crossing), { kind: 'close', segId: 1_000_004 }])
+    expect(moved.edits.map((e) => e.kind)).toEqual(['add', 'close'])
+    expect(moved.unmapped).toHaveLength(1)
+  })
+
+  it('propriété : des arrêts et une intersection à rue introuvable gardent leur effet, rues raccordées comprises', () => {
+    // 1_000_001 is only created later, by a cut that goes first in the group.
+    const orphan = fc.constantFrom(1_000_001, UNKNOWN, net.segments.length + 3)
+    const refs = fc.uniqueArray(fc.oneof(fc.constantFrom(...approaches), orphan), { maxLength: 4 })
+    fc.assert(
+      fc.property(refs, refs, orphan, fc.constantFrom(...approaches), (segIds, yieldSegIds, onSeg, later) => {
+        const edits: Edit[] = [
+          { kind: 'stops', node: crossing, segIds, yieldSegIds },
+          cutOf(1_000_002, onSeg, 0.5),
+          { kind: 'add', segId: 1_000_004, from: top, to: 1_000_002, via: [], roadClass: 'residential', lanes: 1, speedKmh: 40 },
+          cutOf(1_000_000, later, 0.5),
+        ]
+        const moved = sameEffect(edits)
+        expect(moved.unmapped).toEqual([])
+        expect(moved.edits).toHaveLength(edits.length)
+      }),
+      { numRuns: 200 },
+    )
+  })
+
+  it('un groupe qui garde une rue introuvable s’enregistre et se rouvre', () => {
+    const [west, east] = [mid, sectorOf(EAST, 'Est')]
+    const members = [west.id, east.id].sort()
+    const network = groupNetwork([MID, EAST])
+    const { edits } = remapEdits([{ ...west, edits: [{ kind: 'stops', node: crossing, segIds: [UNKNOWN], yieldSegIds: [UNKNOWN] }, cutOf(1_000_000, UNKNOWN, 0.5)] }], network)
+    expect(edits).toMatchObject([{ segIds: [-1], yieldSegIds: [-1] }, { onSeg: -1 }])
+    const group: SectorGroup = { ...sectorOf(MID, 'Groupe'), id: groupId(members), members, notices: [], network, edits }
+    const opened = parseProject(serializeProject({ sectors: [west, east], groups: [group], activeId: group.id, params: useStore.getState().params, calibrate: true }))
+    expect(opened.groups[0].edits).toEqual(edits)
+  })
+
+  it('propriété : une modification sans effet et une rue introuvable ne changent rien à l’ordre ni au contenu du report', () => {
+    /** The list without its idle edits, each other missing segment replaced by one nothing ever creates. */
+    const cleaned = (edits: Edit[]) => {
+      const idle = new Set(idleIn(net, edits))
+      return edits.flatMap((e, i): Edit[] => {
+        // An idle new road still holds its place in the block of references.
+        if (idle.has(e) && e.kind !== 'add') return []
+        const before = applyEdits(net, edits.slice(0, i)).segments
+        const known = (r: number) => (before.some((sg) => sg.ref === r) ? r : UNKNOWN)
+        if (e.kind === 'stops') return [{ ...e, segIds: e.segIds.map(known), yieldSegIds: e.yieldSegIds?.map(known) }]
+        return [e.kind === 'node' && e.onSeg !== null ? { ...e, onSeg: known(e.onSeg) } : e]
+      })
+    }
+    const sectorsOf = (lists: Edit[][]) => lists.map((edits, k) => ({ ...mid, id: `m${k}`, name: `M${k}`, edits }))
+    // Before a cut of a street: an idle edit that names it, an idle deletion, then stops and an intersection that name the
+    // half the cut creates.
+    const before = fc.subarray<Edit>([
+      { kind: 'turn', node: UNKNOWN, fromSeg: approaches[0], toSeg: approaches[1], allowed: false },
+      { kind: 'deleteNode', node: UNKNOWN },
+      { kind: 'stops', node: crossing, segIds: [1_000_001] },
+      { kind: 'signal', node: crossing, cycleS: 90, mainGreenShare: 0.6 },
+      cutOf(1_000_002, 1_000_001, 0.5),
+    ])
+    const cutting = before.map((edits): Edit[] => [...edits, cutOf(1_000_000, approaches[0], 0.5)])
+    const speeding: Edit[] = [{ kind: 'speed', segId: approaches[0], speedKmh: 30 }]
+    fc.assert(
+      fc.property(fc.array(fc.oneof(history, cutting, fc.constant(speeding)), { minLength: 1, maxLength: 3 }), (lists) => {
+        expect(remapEdits(sectorsOf(lists), net).edits).toEqual(remapEdits(sectorsOf(lists.map(cleaned)), net).edits)
+      }),
+      { numRuns: 300 },
+    )
+  })
+
+  it('propriété : chaque modification est reportée ou signalée une fois, dans l’ordre des secteurs', () => {
+    const group = groupNetwork([MID, EAST])
+    fc.assert(
+      fc.property(fc.array(history, { minLength: 1, maxLength: 3 }), (lists) => {
+        const moved = remapEdits(lists.map((edits, k) => ({ ...mid, id: `m${k}`, name: `M${k}`, edits })), group)
+        expect(moved.edits.length + moved.unmapped.length).toBe(lists.flat().length)
+        const order = moved.unmapped.map((line) => Number(/^Secteur M(\d+)/.exec(line)![1]))
+        expect(order).toEqual([...order].sort((a, b) => a - b))
+      }),
+      { numRuns: 200 },
+    )
+  })
+
+  it('propriété : les références créées de deux secteurs restent distinctes, la seconde moitié d’une coupe à ref + 1', () => {
+    const group = groupNetwork([MID, EAST])
+    const sectors = fc.array(fc.tuple(newRef, fc.constantFrom(...approaches), fc.boolean()), { minLength: 1, maxLength: 3 })
+    fc.assert(
+      fc.property(sectors, (drawn) => {
+        const moved = remapEdits(
+          drawn.map(([ref, onSeg, stray], k) => ({
+            ...mid,
+            id: `m${k}`,
+            name: `M${k}`,
+            // A reference nothing creates, far from the others, takes no room in the block.
+            edits: [cutOf(ref, onSeg, 0.5), { kind: 'rename', segId: ref + 1, name: `Moitié ${k}` }, ...(stray ? [{ kind: 'signal', node: UNKNOWN, cycleS: 90, mainGreenShare: 0.6 } as Edit] : [])] as Edit[],
+          })),
+          group,
+        )
+        const created: number[] = []
+        for (const e of moved.edits) {
+          if (e.kind !== 'node') continue
+          created.push(e.ref, e.ref + 1)
+        }
+        expect(new Set(created).size).toBe(created.length)
+        for (const r of created) expect(r).toBeGreaterThanOrEqual(Math.max(group.nodes.length, group.segments.length))
+        for (const e of moved.edits) {
+          if (e.kind !== 'rename') continue
+          const k = Number(e.name.split(' ')[1])
+          expect(created).toContain(e.segId)
+          expect(applyEdits(group, moved.edits).segments.find((sg) => sg.ref === e.segId)!.name).toBe(`Moitié ${k}`)
+          expect(moved.edits.some((c) => c.kind === 'node' && c.ref + 1 === e.segId)).toBe(true)
+        }
+      }),
+      { numRuns: 200 },
+    )
+  })
+})
+
+describe('report sur un nœud importé', () => {
+  it('propriété : le nœud retrouvé par sa position a au moins un segment', () => {
+    // Streets of no length or under 0.5 m, on a node of the streets or alone, and streets that only touch the south edge,
+    // which leave a node with no segment. Their ids are read before or after those of the real streets, so their nodes
+    // come first or last at a shared position.
+    const EDGE = at(MID, 0.5, 0)
+    const slivers = fc.uniqueArray(
+      fc.record({ id: fc.constantFrom(0, 40, 41, 42), place: fc.constantFrom(A, B, C, MID_TOP, at(MID, 0.5, 0.9), EDGE), shift: fc.constantFrom(0, 1e-6), fromOutside: fc.boolean() }),
+      { selector: (s) => s.id, maxLength: 4 },
+    )
+    fc.assert(
+      fc.property(slivers, (drawn) => {
+        const bouts = drawn.map(({ id, place, shift, fromOutside }) =>
+          street(id, [900 + id * 2, 901 + id * 2], fromOutside ? [[EDGE[0], EDGE[1] - 0.001], EDGE] : [place, [place[0] + shift, place[1]]], 'Bout'),
+        )
+        const elements = [...ELEMENTS, ...bouts]
+        const mid = sectorOf(MID, 'Milieu', elements)
+        const group = groupNetwork([MID, EAST], elements)
+        const ends = (net: Network) => new Set(net.segments.flatMap((s) => [s.from, s.to]))
+        for (let node = 0; node < mid.network.nodes.length; node++) {
+          const moved = remapEdits([{ ...mid, edits: [{ kind: 'removeSignal', node }] }], group)
+          const here: LngLat = [mid.network.nodes[node].lon, mid.network.nodes[node].lat]
+          const twin = [...ends(group)].some((i) => group.nodes[i].lon === here[0] && group.nodes[i].lat === here[1])
+          // Found when a street of the group ends there, told to the user otherwise.
+          expect(moved.edits).toHaveLength(twin ? 1 : 0)
+          expect(moved.unmapped).toHaveLength(twin ? 0 : 1)
+          for (const edit of moved.edits) if (edit.kind === 'removeSignal') expect(ends(group).has(edit.node)).toBe(true)
+        }
       }),
       { numRuns: 200 },
     )
@@ -729,12 +1324,154 @@ describe('report des stationnements corrigés à la main', () => {
     expect(group.notices.at(-1)).toBe('11 autres avis non affichés.')
   })
 
+  const AMBIGUOUS = 'plusieurs stationnements ont le même identifiant et le même centre'
+
+  /** A way and a node of one id at the same center, the sector holding `inSector` and the group `inGroup`. */
+  const twins = (inSector: string[], inGroup: string[]) => {
+    const way = { ...lotWay(100, MID, 0.6, 0.6), tags: { amenity: 'parking', capacity: '9' } }
+    const mean = (k: 'lon' | 'lat') => way.geometry!.reduce((a, p) => a + p[k], 0) / way.geometry!.length
+    const elements: Record<string, Element> = { node: { ...lotNode(100, [mean('lon'), mean('lat')]), tags: { amenity: 'parking', capacity: '5' } } as Element, way }
+    const bare = sectorOf(MID, 'Milieu', THEN)
+    const withLots = (kinds: string[]) => addContext(bare.network, answerFor(box(MID), kinds.map((k) => elements[k])))
+    const sector = { ...bare, network: withLots(inSector) }
+    expect(sector.network.parkingLots).toHaveLength(inSector.length)
+    correctLot(sector, sector.network.parkingLots!.findIndex((l) => l.osmType === 'way'), 42)
+    const notice = `Secteur Milieu : « Capacité de 42 places du stationnement hors rue ${mean('lat').toFixed(5)}, ${mean('lon').toFixed(5)} » non reportée dans le groupe`
+    return { sector, group: withLots(inGroup), notice }
+  }
+
+  it.each([
+    ['au secteur et au groupe', ['node', 'way'], ['node', 'way']],
+    ['au secteur seulement', ['node', 'way'], ['node']],
+    ['au groupe seulement', ['way'], ['node', 'way']],
+    ['du chemin au secteur et du nœud au groupe', ['way'], ['node']],
+  ])('stationnement : même identifiant et même centre %s, la correction du chemin ne va pas au nœud', (_, inSector, inGroup) => {
+    const { sector, group, notice } = twins(inSector, inGroup)
+
+    const { network, unmapped } = carryParking([sector], group)
+
+    const carried = inGroup.includes('way')
+    expect(network.parkingLots).toEqual(group.parkingLots!.map((l) => (l.osmType === 'way' ? { ...l, capacity: 42, capacityEstimated: false, edited: true } : l)))
+    expect(network.parkingLots!.find((l) => l.osmType === 'node')!.capacity).toBe(5)
+    expect(unmapped).toEqual(carried ? [] : [`${notice}.`])
+  })
+
+  it.each([
+    ['au secteur et au groupe', ['node', 'way'], ['node', 'way']],
+    ['au secteur seulement', ['node', 'way'], ['node']],
+    ['au groupe seulement', ['way'], ['node', 'way']],
+  ])('stationnement : sans type, même identifiant et même centre %s, la correction n’est pas reportée', (_, inSector, inGroup) => {
+    const typed = twins(inSector, inGroup)
+    const untyped = (network: Network): Network => ({ ...network, parkingLots: network.parkingLots!.map((lot) => ({ ...lot, osmType: undefined })) })
+    const sector = { ...typed.sector, network: untyped(typed.sector.network) }
+    const group = untyped(typed.group)
+
+    const { network, unmapped } = carryParking([sector], group)
+
+    expect(network.parkingLots).toEqual(group.parkingLots)
+    expect(unmapped).toEqual([`${typed.notice} : ${AMBIGUOUS}.`])
+
+    const [long] = carryParking([{ ...sector, name: 'x'.repeat(600) }], group).unmapped
+    expect(long.length).toBeLessThanOrEqual(MAX_NOTICE_LENGTH)
+    expect(long.endsWith(`non reportée dans le groupe : ${AMBIGUOUS}.`)).toBe(true)
+  })
+
+  it('propriété stationnement : nœuds et chemins de même identifiant et même centre, avec et sans type', () => {
+    // `access` names the car park behind an entry, type included, even in a network that did not keep it.
+    const park = fc.record({ pair: fc.nat(1), osmType: fc.constantFrom('node' as const, 'way' as const) })
+    const entry = ({ pair, osmType }: { pair: number; osmType: 'node' | 'way' }, typed: boolean): ParkingLot => ({ id: 100, center: [-73.6 + pair * 1e-3, 45.5], kind: 'other', capacity: 5, capacityEstimated: false, access: `${pair}-${osmType}`, ...(typed ? { osmType } : {}) })
+    const network = fc.record({ typed: fc.boolean(), lots: fc.array(fc.record({ park, correction: fc.option(capacity) }), { maxLength: 4 }) })
+    const matches = (a: ParkingLot, b: ParkingLot) => a.id === b.id && a.center[0] === b.center[0] && (!a.osmType || !b.osmType || a.osmType === b.osmType)
+    fc.assert(
+      fc.property(network, fc.array(network, { minLength: 1, maxLength: 3 }), (inGroup, inSectors) => {
+        const groupLots = inGroup.lots.map((l) => entry(l.park, inGroup.typed))
+        const sectors = inSectors.map(({ typed, lots }, k) => ({
+          name: `S${k}`,
+          network: { segments: [], parkingLots: lots.map((l) => ({ ...entry(l.park, typed), ...(l.correction === null ? {} : { capacity: l.correction, edited: true }) })) },
+        })) as unknown as Sector[]
+        const group = { segments: [], parkingLots: groupLots } as unknown as Network
+
+        const { network: carried, unmapped } = carryParking(sectors, group)
+
+        const first = new Map<ParkingLot, number>()
+        const lost: string[] = []
+        for (const sector of sectors) {
+          for (const lot of sector.network.parkingLots!.filter((l) => l.edited)) {
+            const own = sector.network.parkingLots!.filter((l) => matches(l, lot))
+            const there = groupLots.filter((l) => matches(l, lot))
+            const target = own.length === 1 && there.length === 1 ? there[0] : undefined
+            // Both types known: never another car park than the corrected one.
+            if (target?.osmType && lot.osmType) expect(target.access).toBe(lot.access)
+            if (target && !first.has(target)) first.set(target, lot.capacity)
+            if (!target || first.get(target) !== lot.capacity) lost.push(`Secteur ${sector.name} : « Capacité de ${spaces(lot.capacity)} du stationnement`)
+          }
+        }
+        expect(unmapped.map((n) => n.slice(0, n.indexOf(' hors rue'))).sort()).toEqual(lost.sort())
+        expect(carried.parkingLots).toEqual(groupLots.map((l) => (first.has(l) ? { ...l, capacity: first.get(l), capacityEstimated: false, edited: true } : l)))
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  it('propriété stationnement : avec des entrées de même identifiant et même centre, chaque correction arrive sur son stationnement ou est nommée', () => {
+    // `access` names the car park behind an entry: `carryParking` does not read it. Car parks of one pair share `id` and center.
+    const parks = fc.uniqueArray(fc.record({ pair: fc.nat(2), twin: fc.nat(2) }), { selector: (p) => `${p.pair}-${p.twin}`, maxLength: 6 })
+    const jitter = fc.constantFrom(0, 1e-10)
+    const entry = ({ pair, twin }: { pair: number; twin: number }, shift: number): ParkingLot => ({ id: 100 + (pair % 2), center: [-73.6 + pair * 1e-3 + shift, 45.5], kind: 'other', capacity: 5, capacityEstimated: false, access: `${pair}-${twin}` })
+    const held = fc.array(fc.record({ park: fc.nat(8), shift: jitter, correction: fc.option(capacity) }), { maxLength: 6 })
+    const samePair = (a: ParkingLot, b: ParkingLot) => a.id === b.id && Math.abs(a.center[0] - b.center[0]) < 1e-9 && a.center[1] === b.center[1]
+    fc.assert(
+      fc.property(parks, fc.array(fc.nat(5), { maxLength: 6 }), fc.array(held, { minLength: 1, maxLength: 3 }), (pool, inGroup, inSectors) => {
+        fc.pre(pool.length > 0)
+        const groupLots = inGroup.map((i) => entry(pool[i % pool.length], 0))
+        const sectors = inSectors.map((lots, k) => ({
+          name: `S${k}`,
+          network: { segments: [], parkingLots: lots.map((l) => {
+            const lot = entry(pool[l.park % pool.length], l.shift)
+            return l.correction === null ? lot : { ...lot, capacity: l.correction, edited: true }
+          }) },
+        })) as unknown as Sector[]
+        // Alone on both sides, a pair must be the same car park: `id` and center cannot tell two such sectors apart.
+        for (const sector of sectors) {
+          for (const lot of sector.network.parkingLots!) {
+            const own = sector.network.parkingLots!.filter((l) => samePair(l, lot))
+            const there = groupLots.filter((l) => samePair(l, lot))
+            fc.pre(own.length > 1 || there.length !== 1 || there[0].access === lot.access)
+          }
+        }
+        const group = { segments: [], parkingLots: groupLots } as unknown as Network
+        const before = structuredClone({ sectors, group })
+
+        const { network, unmapped } = carryParking(sectors, group)
+
+        const first = new Map<string, number>()
+        const lost: string[] = []
+        for (const sector of sectors) {
+          for (const lot of sector.network.parkingLots!.filter((l) => l.edited)) {
+            const alone = sector.network.parkingLots!.filter((l) => samePair(l, lot)).length === 1 && groupLots.filter((l) => samePair(l, lot)).length === 1
+            if (alone && !first.has(lot.access)) first.set(lot.access, lot.capacity)
+            if (!alone || first.get(lot.access) !== lot.capacity) lost.push(`Secteur ${sector.name} : « Capacité de ${spaces(lot.capacity)} du stationnement`)
+          }
+        }
+        expect(unmapped.map((n) => n.slice(0, n.indexOf(' hors rue'))).sort()).toEqual(lost.sort())
+        for (const notice of unmapped) expect(notice.length).toBeLessThanOrEqual(MAX_NOTICE_LENGTH)
+        expect(network.parkingLots).toEqual(groupLots.map((l) => (first.has(l.access) ? { ...l, capacity: first.get(l.access), capacityEstimated: false, edited: true } : l)))
+        expect({ sectors, group }).toEqual(before)
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  /** A car park capacity, often 0, 1 or 2: where the agreement of « place » changes. */
+  const capacity = fc.oneof(fc.constantFrom(0, 1, 2), fc.constantFrom(5, 9), fc.nat())
+  const spaces = (n: number) => `${n} ${n > 1 ? 'places' : 'place'}`
+
   /** Corrections drawn for each sector, over its street pieces and car parks (modulo their count). */
   const side = fc.constantFrom<ParkingSide>('none', 'diagonal')
   const corrections = fc.array(
     fc.record({
       streets: fc.array(fc.record({ index: fc.nat(30), left: side, right: side }), { maxLength: 6 }),
-      lots: fc.array(fc.record({ index: fc.nat(10), capacity: fc.constantFrom(5, 9) }), { maxLength: 4 }),
+      lots: fc.array(fc.record({ index: fc.nat(10), capacity }), { maxLength: 4 }),
     }),
     { minLength: 3, maxLength: 3 },
   )
@@ -771,7 +1508,7 @@ describe('report des stationnements corrigés à la main', () => {
           }
           for (const lot of sector.network.parkingLots!.filter((l) => l.edited)) {
             const held = group.network.parkingLots!.some((l) => l.id === lot.id && same(l.center, lot.center) && l.edited && !l.capacityEstimated && l.capacity === lot.capacity)
-            if (!held) lost.push(`Secteur ${sector.name} : « Capacité de ${lot.capacity} places du stationnement hors rue ${lot.center[1].toFixed(5)}, ${lot.center[0].toFixed(5)} »`)
+            if (!held) lost.push(`Secteur ${sector.name} : « Capacité de ${spaces(lot.capacity)} du stationnement hors rue ${lot.center[1].toFixed(5)}, ${lot.center[0].toFixed(5)} »`)
           }
         }
         expect(parkingNotices(group).map((n) => n.slice(0, n.indexOf('»') + 1)).sort()).toEqual(lost.sort())
@@ -790,6 +1527,24 @@ describe('report des stationnements corrigés à la main', () => {
         })
       }),
       { numRuns: 150 },
+    )
+  })
+
+  it('propriété stationnement : l’avis accorde « place » avec la capacité et tient en 500 caractères, quel que soit le nom du secteur', () => {
+    const lot = { id: 1, center: [-73.5, 45.5] as LngLat, capacityEstimated: false, edited: true }
+    const unit = (name: string, capacity: number) => ({ name, network: { segments: [], parkingLots: [{ ...lot, capacity }] } }) as unknown as Sector
+    const name = fc.oneof(fc.string(), fc.string({ minLength: 400, maxLength: 1000 }))
+    fc.assert(
+      fc.property(name, capacity, fc.boolean(), (sectorName, n, conflict) => {
+        // In conflict, a first sector gives the same car park another value; otherwise the group does not have it.
+        const sectors = [...(conflict ? [unit('Est', n + 1)] : []), unit(sectorName, n)]
+        const group = { segments: [], parkingLots: conflict ? [{ ...lot, capacity: 0 }] : [] } as unknown as Network
+        const reason = conflict ? ' : le secteur Est donne une autre valeur à ce stationnement' : ''
+        const { unmapped } = carryParking(sectors, group)
+        expect(unmapped).toHaveLength(1)
+        expectNotice(unmapped[0], ['Secteur ', { name: sectorName }, ` : « Capacité de ${spaces(n)} du stationnement hors rue 45.50000, -73.50000 » non reportée dans le groupe${reason}.`])
+      }),
+      { examples: [0, 1, 2].flatMap((n): [string, number, boolean][] => [['Milieu', n, false], ['Milieu', n, true]]) },
     )
   })
 
@@ -833,6 +1588,7 @@ describe('groupe intermédiaire', () => {
   })
 
   afterEach(() => {
+    setGtfsSource(null)
     vi.unstubAllEnvs()
     vi.stubGlobal('fetch', globalThis.fetch)
   })
@@ -881,7 +1637,7 @@ describe('groupe intermédiaire', () => {
       state().removeEdit(active().edits.length - 1)
     },
     'modification reportée changée': () => write({ edits: [] }),
-    'plans de feux': () => state().addEdits([{ kind: 'signal', node: 0, cycleS: 90, mainGreenShare: 0.6 }]),
+    'plans de feux': () => state().addEdits(state().activeId!, [{ kind: 'signal', node: 0, cycleS: 90, mainGreenShare: 0.6 }]),
     'plans de feux d’un fichier': () => loadSignalPlans({ text: async () => `longitude,latitude,cycle_s,vert_principal_pct\n${B[0]},${B[1]},90,60\n` } as File),
     comptages: () => loadCsvCounts({ text: async () => `lat,lon,heure,vehicules\n${B[1]},${B[0]},8,100\n` } as File),
     'comptages de la communauté': () => loadCommunityCounts(),
@@ -1037,7 +1793,7 @@ describe('groupe intermédiaire', () => {
   const apply = (kind: string, n: number) => {
     const edit: Edit = { kind: 'speed', segId: n, speedKmh: 30 }
     if (kind === 'addEdit') state().addEdit(edit)
-    else if (kind === 'addEdits') state().addEdits([edit])
+    else if (kind === 'addEdits') state().addEdits(state().activeId!, [edit])
     else if (kind === 'removeEdit') state().removeEdit(0)
     else write({ name: `Nom ${n}` })
   }
@@ -1049,7 +1805,31 @@ describe('groupe intermédiaire', () => {
     expect(state().sectors).toBe(baseSectors)
   }
 
-  it('propriété intermédiaire : après des Ctrl + clic seuls, chaque groupe présent est actif ou a été quitté pour un seul secteur', async () => {
+  /** Preloaded timetables for any cell, one exo line across its boulevard. Held: each answer waits in the list returned until let through. */
+  const preloading = (held: boolean) => {
+    const waiting: (() => void)[] = []
+    const cell = (tile: Tile): GtfsCell => ({
+      format: 1,
+      cell: tileKey(tile),
+      agencies: [{ id: 'exo-mrclm', name: 'exo Terrebonne-Mascouche', attribution: 'Données ouvertes d’exo.', fileDate: '2026-11-03', serviceDate: '2026-11-04', routes: [{ id: '25', shortName: '25', longName: '', passagesByHour: new Array(24).fill(3), minPerKm: null, stops: [at(tile, 0.3, 0.5), at(tile, 0.7, 0.5)] }] }],
+    })
+    vi.stubEnv('VITE_GTFS_PRELOAD', '1')
+    setGtfsSource({
+      label: 'source d’essai',
+      cell: async (tile) => {
+        if (held) await new Promise<void>((resolve) => waiting.push(resolve))
+        return cell(tile)
+      },
+    })
+    return waiting
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  it.each([
+    ['sans préchargement', false],
+    ['préchargement actif, horaires arrivés', true],
+  ])('propriété intermédiaire : après des Ctrl + clic seuls, chaque groupe présent est actif ou a été quitté pour un seul secteur (%s)', async (_name, preload) => {
+    if (preload) preloading(false)
     await fc.assert(
       fc.asyncProperty(fc.array(clicks, { maxLength: 8 }), async (sequence) => {
         reset()
@@ -1058,6 +1838,7 @@ describe('groupe intermédiaire', () => {
         for (const id of sequence) {
           const before = state().activeId!
           const message = await toggleGroupTile(id)
+          if (preload) await settle()
           useStore.setState({ job: { kind: 'idle' } })
           const after = state().activeId!
           if (message === null && after !== before && before.startsWith('groupe:')) {
@@ -1065,12 +1846,15 @@ describe('groupe intermédiaire', () => {
             else keptBySingle.add(before)
           }
           checkProject()
-          for (const g of state().groups) expect(g.id === after || keptBySingle.has(g.id)).toBe(true)
+          for (const g of state().groups) {
+            expect(g.id === after || keptBySingle.has(g.id)).toBe(true)
+            if (preload) expect(g.network.gtfs?.origin).toBe('preload')
+          }
         }
       }),
       { numRuns: 60 },
     )
-  }, 30_000)
+  })
 
   it('propriété intermédiaire : aucun groupe travaillé n’est perdu ni changé, et chaque écriture remplace son objet', async () => {
     const step = fc.oneof(
@@ -1105,5 +1889,348 @@ describe('groupe intermédiaire', () => {
       }),
       { numRuns: 60 },
     )
-  }, 30_000)
+  })
+
+  it('propriété intermédiaire : des horaires préchargés arrivés à tout moment ne font perdre aucun groupe travaillé ni son travail', async () => {
+    const waiting = preloading(true)
+    const step = fc.oneof(
+      { weight: 3, arbitrary: clicks.map((id) => ({ click: id })) },
+      { weight: 2, arbitrary: fc.record({ write: writes, n: fc.nat(3) }) },
+      { weight: 2, arbitrary: fc.constant({ arrive: true }) },
+    )
+    /** A group but its network, which only the timetables change. */
+    const workOf = (g: SectorGroup) => JSON.stringify({ ...g, network: undefined })
+    /** Lets every answer through, those asked meanwhile too, so no request outlives its run. */
+    const drain = async () => {
+      await settle()
+      while (waiting.length > 0) {
+        for (const go of waiting.splice(0)) go()
+        await settle()
+      }
+    }
+    await fc.assert(
+      fc.asyncProperty(fc.array(step, { maxLength: 12 }), async (sequence) => {
+        reset()
+        const worked = new Map<string, string>()
+        const check = () => {
+          for (const [id, copy] of worked) {
+            const now = state().groups.find((g) => g.id === id)
+            expect(now).toBeDefined()
+            expect(workOf(now!)).toBe(copy)
+          }
+        }
+        try {
+          for (const action of sequence) {
+            if ('click' in action) {
+              await toggleGroupTile(action.click)
+              useStore.setState({ job: { kind: 'idle' } })
+              checkProject()
+            } else if ('arrive' in action) {
+              waiting.shift()?.()
+              await settle()
+            } else {
+              if (!active()) continue
+              apply(action.write, action.n)
+              worked.set(active().id, workOf(active()))
+            }
+            check()
+          }
+        } finally {
+          await drain()
+        }
+        check()
+      }),
+      { numRuns: 60 },
+    )
+  })
+})
+
+describe('voies d’une modification reportée', () => {
+  /** Lane counts on both sides of the bounds: the widest class, and the widest street of each network. */
+  const count = fc.oneof(fc.constantFrom(1, 1.5, 5, 5.5, 6, 6.5, 7, 8), fc.integer({ min: 1, max: 20 }), fc.double({ min: 0.1, max: 20, noNaN: true }))
+  const widths = fc.record({ 1: count, 2: count, 3: count })
+  const WAYS = [MID, EAST]
+  const unit = (net: Network, name: string, k: number, edits: Edit[]): Sector => ({ ...sectorOf(WAYS[k], name), network: net, edits })
+  const asGroup = (network: Network, edits: Edit[]): SectorGroup => {
+    const members = WAYS.map(tileKey).sort()
+    return { id: groupId(members), name: 'Groupe', tile: MID, network, edits, sites: [], members, notices: [] }
+  }
+  const save = (group: SectorGroup, sectors = [sectorOf(MID, 'Milieu'), sectorOf(EAST, 'Est')]) =>
+    serializeProject({ sectors, groups: [group], activeId: group.id, params: useStore.getState().params, calibrate: true })
+  /** The reading itself says what it accepts: the test holds no copy of the rule. */
+  const accepts = (text: string) => {
+    try {
+      parseProject(text)
+      return true
+    } catch (error) {
+      expect(String(error)).toContain('modification illisible')
+      return false
+    }
+  }
+  const readable = (network: Network, edit: Edit) => accepts(save(asGroup(network, [edit])))
+  const readableAlone = (sector: Sector) => accepts(serializeProject({ sectors: [sector], groups: [], activeId: sector.id, params: useStore.getState().params, calibrate: true }))
+  const newRoad = (lanes: number, segId = 1_000_002): Edit => ({ kind: 'add', segId, from: 1_000_000, to: 1_000_001, via: [], roadClass: 'residential', lanes, speedKmh: 40 })
+  const points: Edit[] = [1_000_000, 1_000_001].map((ref, i) => ({ kind: 'node', ref, lon: B[0], lat: B[1] + (i + 1) * 1e-4, onSeg: null }))
+
+  /** A change of one sector: lanes on one of its pieces, or a new road followed by a closure of it. */
+  const change = fc.oneof(fc.record({ on: fc.nat(20), lanes: count }), fc.record({ on: fc.constant(null), lanes: count }))
+  const editsOf = (net: Network, drawn: { on: number | null; lanes: number }[]): Edit[] =>
+    drawn.flatMap(({ on, lanes }, i): Edit[] => {
+      if (on !== null) return [{ kind: 'lanes', segId: on % net.segments.length, lanes }]
+      const segId = 1_000_010 + 2 * i
+      return [newRoad(lanes, segId), { kind: 'close', segId }]
+    })
+  const side = fc.record({ widths, changes: fc.array(change, { maxLength: 5 }) })
+  /** The two sectors, with only the changes their own reading accepts. */
+  const sectorsOf = (sides: { widths: Record<number, number>; changes: { on: number | null; lanes: number }[] }[]) =>
+    sides.map(({ widths, changes }, k) => {
+      const net = widened(sectorOf(WAYS[k], '').network, widths)
+      const edits = [...points, ...editsOf(net, changes)].filter((e) => readableAlone(unit(net, 'Seul', k, [e])))
+      // A closure of a new road the sector never got goes too.
+      const added = new Set(edits.flatMap((e) => (e.kind === 'add' ? [e.segId] : [])))
+      return unit(net, ['Milieu', 'Est'][k], k, edits.filter((e) => e.kind !== 'close' || added.has(e.segId)))
+    })
+
+  it('propriété : le groupe reçu s’ouvre, et la reprise de la sauvegarde du navigateur n’y change rien', () => {
+    fc.assert(
+      fc.property(side, side, widths, (mid, east, groupWidths) => {
+        const sectors = sectorsOf([mid, east])
+        const group = asGroup(widened(groupNetwork(WAYS), groupWidths), [])
+        group.edits = remapEdits(sectors, group.network).edits
+        expect(parseProject(save(group, sectors)).groups[0].edits).toEqual(group.edits)
+        const repaired = structuredClone(group)
+        repairSavedSpeeds(repaired)
+        expect(repaired.edits).toEqual(group.edits)
+      }),
+      { numRuns: 60 },
+    )
+  })
+
+  it('propriété : une modification que la lecture du groupe accepte est reprise avec la même valeur, les autres sont décrites', () => {
+    fc.assert(
+      fc.property(widths, widths, count, fc.boolean(), (own, groupWidths, lanes, added) => {
+        const net = widened(sectorOf(MID, '').network, own)
+        const edit: Edit = added ? newRoad(lanes) : { kind: 'lanes', segId: borderPiece(net), lanes }
+        const group = widened(groupNetwork(WAYS), groupWidths)
+        const moved = remapEdits([unit(net, 'Milieu', 0, added ? [...points, edit] : [edit])], group)
+        const carried = moved.edits.filter((e) => e.kind === 'lanes' || e.kind === 'add')
+        const accepted = readable(group, edit)
+        expect(carried.map((e) => e.lanes)).toEqual(accepted ? [lanes] : [])
+        expect(moved.unmapped).toHaveLength(accepted ? 0 : 1)
+      }),
+      { numRuns: 200 },
+    )
+  })
+
+  it('propriété : chaque modification est reprise ou décrite une fois, dans l’ordre, sans toucher aux entrées', () => {
+    const lanesOnly = fc.record({ widths, changes: fc.array(fc.record({ on: fc.nat(20), lanes: count }), { maxLength: 6 }) })
+    fc.assert(
+      fc.property(lanesOnly, lanesOnly, widths, (mid, east, groupWidths) => {
+        const sectors = sectorsOf([mid, east])
+        const group = widened(groupNetwork(WAYS), groupWidths)
+        const before = JSON.stringify([sectors, group])
+        const moved = remapEdits(sectors, group)
+        expect(JSON.stringify([sectors, group])).toBe(before)
+        const all = sectors.flatMap((s) => s.edits.map((edit) => ({ sector: s.name, edit })))
+        expect(moved.edits.length + moved.unmapped.length).toBe(all.length)
+        // A value the group cannot read is always among the notices, in the order of sectors and edits.
+        const refused = all.flatMap(({ sector, edit }) => (edit.kind === 'lanes' && !readable(group, edit) ? [`${sector} ${edit.lanes}`] : []))
+        const said = moved.unmapped.flatMap((n) => {
+          const found = /^Secteur (\S+) : « .* : (\S+) voies? par sens » non reportée dans le groupe : aucune rue/.exec(n)
+          return found ? [`${found[1]} ${found[2]}`] : []
+        })
+        expect(said).toEqual(refused)
+        // Every notice, whatever its reason, comes after that of the edit before it.
+        let at = 0
+        for (const notice of moved.unmapped) {
+          at = all.findIndex(({ sector, edit }, i) => i >= at && edit.kind === 'lanes' && notice.startsWith(`Secteur ${sector} :`) && notice.includes(` : ${edit.lanes} voie`)) + 1
+          expect(at).toBeGreaterThan(0)
+        }
+      }),
+      { numRuns: 100 },
+    )
+  })
+
+  it('propriété : une modification écartée ne réserve pas son tronçon', () => {
+    fc.assert(
+      fc.property(count, count, widths, (first, second, groupWidths) => {
+        const sectors = [first, second].map((lanes, k) => {
+          const net = widened(sectorOf(WAYS[k], '').network, { 1: 20 })
+          return unit(net, ['Milieu', 'Est'][k], k, [{ kind: 'lanes', segId: borderPiece(net), lanes }])
+        })
+        const group = widened(groupNetwork(WAYS), groupWidths)
+        const [a, b] = sectors.map((s) => readable(group, s.edits[0]))
+        // Both pieces are one in the group: the second value stays out only behind a first one that was kept.
+        const expected = [...(a ? [first] : []), ...(b && (!a || second === first) ? [second] : [])]
+        expect(remapEdits(sectors, group).edits.map((e) => e.kind === 'lanes' && e.lanes)).toEqual(expected)
+      }),
+      { numRuns: 100 },
+    )
+  })
+
+  it('propriété : les rues créées restent distinctes d’un secteur à l’autre, et rien ne nomme une création écartée', () => {
+    const roads = fc.record({ widths, changes: fc.array(fc.record({ on: fc.constant(null), lanes: count }), { maxLength: 4 }) })
+    /** The first end of the sector's roads as a cut of a street the group no longer has: that intersection is left out. */
+    const onGoneStreet = (sector: Sector, k: number): Sector => {
+      const net = widened(sectorOf(WAYS[k], '', [...ELEMENTS, GONE]).network, { 1: 20 })
+      const [lon, lat] = at(MID, 0.5, 0.3)
+      const cut: Edit = { kind: 'node', ref: 1_000_000, lon: k ? box(EAST)[0] + 1e-4 : lon, lat, onSeg: net.segments.findIndex((s) => s.wayId === GONE.id) }
+      return { ...sector, network: net, edits: [cut, ...sector.edits.slice(1)] }
+    }
+    fc.assert(
+      fc.property(roads, roads, widths, fc.tuple(fc.boolean(), fc.boolean()), (mid, east, groupWidths, gone) => {
+        const sectors = sectorsOf([mid, east]).map((s, k) => (gone[k] ? onGoneStreet(s, k) : s))
+        const group = widened(groupNetwork(WAYS), groupWidths)
+        const { edits, unmapped } = remapEdits(sectors, group)
+        const nodes = edits.flatMap((e) => (e.kind === 'node' ? [e.ref] : []))
+        const added = edits.flatMap((e) => (e.kind === 'add' ? [e.segId] : []))
+        expect(new Set([...nodes, ...added]).size).toBe(nodes.length + added.length)
+        for (const e of edits) {
+          if (e.kind === 'add') for (const r of [e.from, e.to]) expect(nodes).toContain(r)
+          if (e.kind === 'close') expect(added).toContain(e.segId)
+        }
+        // A road left out takes its closure with it; an intersection left out takes every road that ends on it.
+        const lost = sectors.map((s, k) => (gone[k] ? 1 : 0) + 2 * s.edits.filter((e) => e.kind === 'add' && (gone[k] || !readable(group, e))).length)
+        expect(unmapped).toHaveLength(lost[0] + lost[1])
+      }),
+      { numRuns: 60 },
+    )
+  })
+})
+
+describe('horaires préchargés du groupe', () => {
+  const tiles = [WEST, MID, EAST, SOUTH]
+  const ids = tiles.map(tileKey).sort()
+  const three = ids.filter((id) => id !== tileKey(SOUTH))
+  // Bus 25 of exo runs on the boulevard. In its feed it has one stop in the middle cell and one in the east cell.
+  const LINE_25: Element = { type: 'relation', id: 25, members: [{ type: 'way', ref: 1, role: '' }], tags: { route: 'bus', ref: '25', network: 'exo-Terrebonne-Mascouche' } }
+  const stop25 = new Map([
+    [tileKey(MID), at(MID, 0.6, 0.5)],
+    [tileKey(EAST), at(EAST, 0.4, 0.5)],
+  ])
+  const route = (id: string, shortName: string, stops: LngLat[]) => ({ id, shortName, longName: '', passagesByHour: new Array(24).fill(3), minPerKm: null, stops })
+  /** What the source answers for a cell: the stop of bus 25 there, and in the west cell a line of two stops on no street of the group. */
+  const cellOf = (tile: Tile): GtfsCell => {
+    const key = tileKey(tile)
+    const routes = [...(stop25.has(key) ? [route('25', '25', [stop25.get(key)!])] : []), ...(key === tileKey(WEST) ? [route('8', '8', [at(WEST, 0.2, 0.9), at(WEST, 0.8, 0.9)])] : [])]
+    return { format: 1, cell: key, agencies: routes.length ? [{ id: 'exo-mrclm', name: 'exo Terrebonne-Mascouche', attribution: 'Données ouvertes d’exo.', fileDate: '2026-11-03', serviceDate: '2026-11-04', routes }] : [] }
+  }
+  const source = { label: 'source d’essai', cell: vi.fn(async (tile: Tile) => cellOf(tile)) }
+  const sectors = () => tiles.map((t, i) => sectorOf(t, ['Ouest', 'Milieu', 'Est', 'Sud'][i], [...ELEMENTS, LINE_25]))
+
+  beforeEach(() => {
+    vi.stubEnv('VITE_SECTOR_GROUPS', '1')
+    vi.stubEnv('VITE_GTFS_PRELOAD', '1')
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ result: { records: [] } }) })))
+    setGtfsSource(source)
+    source.cell.mockClear()
+    cache.clear()
+    fetchCell.mockReset()
+    fetchCell.mockImplementation(async (kind: string, bbox: Bbox) => (kind === 'streets' ? answerFor(bbox, ELEMENTS) : { elements: [LINE_25] }))
+    useStore.setState({ sectors: sectors(), groups: [], groupSelection: three, activeId: groupId(three), runs: {}, job: { kind: 'idle' } })
+  })
+
+  afterEach(() => {
+    setGtfsSource(null)
+    vi.unstubAllEnvs()
+    vi.stubGlobal('fetch', globalThis.fetch)
+  })
+
+  it('reçoit les horaires de toutes ses cases, chaque ligne une fois avec ses arrêts des deux cases, reliée dans le groupe', async () => {
+    expect(await toggleGroupTile(tileKey(SOUTH))).toBeNull()
+    const group = () => useStore.getState().groups[0]
+    await vi.waitFor(() => expect(group().network.gtfs?.origin).toBe('preload'))
+    expect(source.cell.mock.calls.map(([t]) => tileKey(t)).sort()).toEqual(ids)
+    const { gtfs, transitLines } = group().network
+    const line = transitLines.find((l) => l.id === 25)!
+    expect(line.gtfs?.routeId).toBe('exo-mrclm:25')
+    expect(line.gtfs?.stops).toEqual([stop25.get(tileKey(EAST)), stop25.get(tileKey(MID))])
+    expect(transitLines.filter((l) => l.gtfs?.routeId === 'exo-mrclm:25')).toHaveLength(1)
+    expect(gtfs!.agencies).toEqual([expect.objectContaining({ id: 'exo-mrclm', matched: 1, created: 0 })])
+    // The line of the west cell has no street in the group.
+    expect(gtfs!.unmatched).toEqual(['8'])
+    expect(group().notices).toEqual([])
+
+    // Alone, each cell holds one stop of bus 25: too few to link it.
+    const { applyGtfsFeeds } = await import('../engine/gtfs')
+    const mid = useStore.getState().sectors.find((s) => s.id === tileKey(MID))!
+    const alone = applyGtfsFeeds(addContext(mid.network, { elements: [LINE_25] }), cellOf(MID).agencies)
+    expect(alone.transitLines.find((l) => l.id === 25)?.gtfs).toBeUndefined()
+    expect(alone.gtfs!.unmatched).toEqual(['25'])
+  })
+
+  it('ne se précharge pas quand un membre a retiré ses horaires ; un membre à zip garde son avis', async () => {
+    const preloaded = { source: 'Préchargé', importedAt: '2026-12-07T00:00:00.000Z', serviceDate: '2026-11-04', matched: 1, created: 0, unmatched: [], origin: 'preload' as const }
+    const zip = { ...preloaded, source: 'exo.zip', origin: undefined }
+    const [west, mid, east, south] = sectors()
+    const withGtfs = (s: Sector, gtfs: typeof preloaded | typeof zip) => ({ ...s, network: { ...s.network, gtfs } })
+
+    // Preloaded member: its timetables follow through the group's own. Zip member: its notice stays.
+    useStore.setState({ sectors: [west, withGtfs(mid, preloaded), withGtfs(east, zip), south] })
+    expect(await toggleGroupTile(tileKey(SOUTH))).toBeNull()
+    await vi.waitFor(() => expect(useStore.getState().groups[0].network.gtfs?.origin).toBe('preload'))
+    expect(useStore.getState().groups[0].notices).toEqual([expect.stringContaining('Secteur Est : ses horaires GTFS ne suivent pas dans le groupe')])
+
+    removeGroup(useStore.getState().groups[0].id)
+    source.cell.mockClear()
+    useStore.setState({ sectors: [west, withGtfs(mid, preloaded), east, { ...south, gtfsRemoved: true }], groupSelection: three, activeId: groupId(three) })
+    expect(await toggleGroupTile(tileKey(SOUTH))).toBeNull()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(source.cell).not.toHaveBeenCalled()
+    expect(useStore.getState().groups[0].network.gtfs).toBeUndefined()
+    expect(useStore.getState().groups[0].notices).toEqual([expect.stringContaining('Secteur Milieu : ses horaires GTFS ne suivent pas dans le groupe')])
+  })
+
+  describe('groupe formé en passant', () => {
+    const [west, mid, east] = [WEST, MID, EAST].map(tileKey)
+    const pair = [mid, east].sort()
+    const groupIds = () => useStore.getState().groups.map((g) => g.id).sort()
+    const pairGroup = () => useStore.getState().groups.find((g) => g.id === groupId(pair))
+    const click = async (id: string) => expect(await toggleGroupTile(id)).toBeNull()
+    beforeEach(() => useStore.setState({ groupSelection: [mid], activeId: mid }))
+
+    it('un groupe qui n’a reçu que ses horaires reste formé en passant : deux Ctrl + clic de 2 puis 3 cases ne laissent que le groupe de 3', async () => {
+      await click(east)
+      await vi.waitFor(() => expect(pairGroup()?.network.gtfs?.origin).toBe('preload'))
+      await click(west)
+      expect(groupIds()).toEqual([groupId(three)])
+      await vi.waitFor(() => expect(useStore.getState().groups[0].network.gtfs?.origin).toBe('preload'))
+    })
+
+    const zip = async () => {
+      Object.assign(simulationClient, { gtfs: vi.fn(async () => ({ serviceDate: '2026-11-04', routes: [route('25', '25', [stop25.get(mid)!, stop25.get(east)!])] })) })
+      await loadGtfsFile({ name: 'exo.zip', arrayBuffer: async () => new ArrayBuffer(0) } as File)
+    }
+    it.each([
+      ['horaires retirés', async () => removeGtfs(groupId(pair))],
+      ['zip importé', zip],
+    ])('un groupe travaillé après ses horaires reste au Ctrl + clic suivant (%s)', async (_name, gesture) => {
+      await click(east)
+      await vi.waitFor(() => expect(pairGroup()?.network.gtfs?.origin).toBe('preload'))
+      await gesture()
+      const worked = pairGroup()
+      await click(west)
+      expect(groupIds()).toEqual([groupId(pair), groupId(three)].sort())
+      expect(pairGroup()).toBe(worked)
+    })
+
+    it('une modification faite avant l’arrivée des horaires garde le groupe, qui reçoit quand même ses horaires', async () => {
+      let open = () => {}
+      const gate = new Promise<void>((resolve) => (open = resolve))
+      source.cell.mockImplementationOnce(async (tile: Tile) => {
+        await gate
+        return cellOf(tile)
+      })
+      await click(east)
+      await vi.waitFor(() => expect(source.cell).toHaveBeenCalledTimes(1))
+      const edit: Edit = { kind: 'speed', segId: 0, speedKmh: 30 }
+      useStore.getState().addEdit(edit)
+      open()
+      await vi.waitFor(() => expect(pairGroup()?.network.gtfs?.origin).toBe('preload'))
+      expect(pairGroup()!.edits).toEqual([edit])
+      await click(west)
+      expect(groupIds()).toEqual([groupId(pair), groupId(three)].sort())
+      expect(pairGroup()!.edits).toEqual([edit])
+    })
+  })
 })

@@ -3,8 +3,9 @@ import { assignDaySteps, runAssignment, type AssignStep, type BusLine, type Orig
 import type { AssignPool } from './assignPool'
 import { calibrationFactors, fitSites, fitTurns, matchEdgeSection, matchSites } from './counts'
 import { workTripDistance } from './commute'
-import { activityAtHour, buildDemand, buildZones, CAR_OCCUPANCY, hourShare, type Demand, type GatewayDaily, type Zone } from './demand'
+import { buildDemand, buildZones, busSegments, CAR_OCCUPANCY, halfGravityPersons, hourShare, type Demand, type GatewayDaily, type Zone } from './demand'
 import { applyEdits, buildGraph, connectivity, hubNode, nodeDistanceM, pathTo, Router, type Graph, type ScenarioNetwork } from './graph'
+import { osmLineKeys, timetableGroups } from './gtfs'
 import { odOverride, type OdMatrix } from './od'
 import { studyCells } from './studyArea'
 import { ROAD_CLASSES } from './roadClasses'
@@ -143,21 +144,17 @@ export function gatewayAccess(net: ScenarioNetwork, g: Graph) {
 
 /** Slots each line's buses drive on: every car direction of every segment on a mapped line, once per line. */
 export function busLines(net: ScenarioNetwork): BusLine[] {
-  const byWay = new Map<number, number[]>()
-  for (const sg of net.segments) {
-    if (sg.status !== 'open') continue
-    byWay.set(sg.wayId, [...(byWay.get(sg.wayId) ?? []), sg.id])
-  }
-  return net.transitLines.map((line) => {
+  const segIds = busSegments(net)
+  const osmLines = osmLineKeys(net.transitLines)
+  const groups = timetableGroups(net.transitLines)
+  return net.transitLines.map((line, i) => {
     const slots: number[] = []
-    for (const way of new Set(line.wayIds)) {
-      for (const id of byWay.get(way) ?? []) {
-        const sg = net.segments[id]
-        if (sg.lanesForward > 0) slots.push(id * 2)
-        if (sg.lanesBackward > 0) slots.push(id * 2 + 1)
-      }
+    for (const id of segIds[i]) {
+      const sg = net.segments[id]
+      if (sg.lanesForward > 0) slots.push(id * 2)
+      if (sg.lanesBackward > 0) slots.push(id * 2 + 1)
     }
-    return { slots, passagesByHour: line.gtfs?.passagesByHour, minPerKm: line.gtfs?.minPerKm, timetable: line.gtfs?.routeId }
+    return { slots, passagesByHour: line.gtfs?.passagesByHour, minPerKm: line.gtfs?.minPerKm, timetable: line.gtfs?.routeId, group: groups[i], osmLine: osmLines[i] }
   })
 }
 
@@ -382,38 +379,141 @@ function driveSeconds(sim: Simulation, params: DemandParams, hour: number, links
   return links.map((l) => Math.max(0.5, (sim.carLinkTimes[hour][l] - controlDelay(car, l, pcu)) * speedFactor))
 }
 
-/** Each line runs end to end and back, on its own streets wherever it can. */
-function busTrips(sim: Simulation, params: DemandParams, hour: number): SampledTrip[] {
+/** Links of a line run end to end and back, on its own streets wherever it can; if its two ends are not joined, along the longest stretch its streets join. */
+function lineLoop(sim: Simulation, router: Router, segIds: Set<number>): number[] {
   const { car, net } = sim
-  const router = new Router(car)
-  const segmentsByWay = new Map<number, number[]>()
-  for (const sg of net.segments) if (sg.status === 'open') segmentsByWay.set(sg.wayId, [...(segmentsByWay.get(sg.wayId) ?? []), sg.id])
-  const trips: SampledTrip[] = []
-  for (const line of net.transitLines) {
-    const perHour = line.gtfs?.passagesByHour[hour] ?? params.busesPerHour[hour]
-    if (perHour <= 0) continue
-    const segIds = new Set(line.wayIds.flatMap((w) => segmentsByWay.get(w) ?? []))
-    if (segIds.size === 0) continue
-    const nodes = [...new Set([...segIds].flatMap((id) => [net.segments[id].from, net.segments[id].to]))]
-    let a = nodes[0]
-    let b = nodes[0]
-    let far = -1
-    for (const x of nodes) for (const y of nodes) {
+  const nodes = [...new Set([...segIds].flatMap((id) => [net.segments[id].from, net.segments[id].to]))]
+  let a = nodes[0]
+  let b = nodes[0]
+  let far = -1
+  for (const x of nodes) for (const y of nodes) {
+    const d = nodeDistanceM(net.nodes[x], net.nodes[y])
+    if (d > far) {
+      far = d
+      a = x
+      b = y
+    }
+  }
+  // Streets off the line cost 30 times more, so the route sticks to the line.
+  const costs = Float64Array.from({ length: car.nLinks }, (_, l) => car.freeTime[l] * (segIds.has(car.slot[l] >> 1) ? 1 : 30))
+  const thereAndBack = (x: number, y: number, c: Float64Array) => [...(pathTo(router.run(x, c), car, y) ?? []), ...(pathTo(router.run(y, c), car, x) ?? [])]
+  const loop = thereAndBack(a, b, costs)
+  if (loop.length > 0) return loop
+  // The car graph joins the two ends in neither direction (separate parts, facing one-way streets): stay on the line's own links.
+  const own = costs.map((c, l) => (segIds.has(car.slot[l] >> 1) ? c : Infinity))
+  let span = -1
+  for (const x of nodes) {
+    const tree = router.run(x, own)
+    for (const y of nodes) {
       const d = nodeDistanceM(net.nodes[x], net.nodes[y])
-      if (d > far) {
-        far = d
+      // A node's path to itself is empty, so `x` and `y` are always distinct here.
+      if (d > span && pathTo(tree, car, y)?.length) {
+        span = d
         a = x
         b = y
       }
     }
-    // Streets off the line cost 30 times more, so the route sticks to the line.
-    const costs = Float64Array.from({ length: car.nLinks }, (_, l) => car.freeTime[l] * (segIds.has(car.slot[l] >> 1) ? 1 : 30))
-    const loop = [...(pathTo(router.run(a, costs), car, b) ?? []), ...(pathTo(router.run(b, costs), car, a) ?? [])]
-    if (loop.length === 0) continue
-    const seconds = driveSeconds(sim, params, hour, loop, BUS_TIME_FACTOR)
-    const roundTrip = seconds.reduce((x, y) => x + y, 0)
-    const shown = Math.max(1, Math.min(12, Math.round((perHour * roundTrip) / 3600)))
-    for (let k = 0; k < shown; k++) trips.push({ mode: 'bus', slots: loop.map((l) => car.slot[l]), seconds })
+  }
+  return thereAndBack(a, b, own)
+}
+
+/** One timetable, or one OSM line without timetable, and the relations that carry it (indices in `transitLines`). */
+interface ShownTimetable {
+  group?: string
+  lines: number[]
+  segments: Set<number>
+}
+
+/** Timetables shown together: those of one group (`timetableGroups`) that share a street, directly or through another one. */
+function busPools(net: ScenarioNetwork, lineSegments: number[][]): ShownTimetable[][] {
+  const timetables = new Map<string | number, ShownTimetable>()
+  const osmLines = osmLineKeys(net.transitLines)
+  const groups = timetableGroups(net.transitLines)
+  net.transitLines.forEach(({ gtfs }, i) => {
+    const key = gtfs ? `gtfs:${gtfs.routeId}` : osmLines[i] !== undefined ? `osm:${osmLines[i]}` : i
+    const t = timetables.get(key) ?? { lines: [], segments: new Set<number>() }
+    timetables.set(key, t)
+    t.group ||= groups[i]
+    t.lines.push(i)
+    for (const id of lineSegments[i]) t.segments.add(id)
+  })
+  let pools: ShownTimetable[][] = []
+  for (const t of timetables.values()) {
+    const twins = pools.filter((pool) => pool.some((o) => t.group && o.group === t.group && [...t.segments].some((id) => o.segments.has(id))))
+    if (twins.length === 0) pools.push([t])
+    else {
+      twins[0].push(...twins.slice(1).flat(), t)
+      pools = pools.filter((pool) => !twins.slice(1).includes(pool))
+    }
+  }
+  return pools
+}
+
+/**
+ * Buses of the animation. A timetable, or an OSM line without one, counts once, however many relations carry it, and its buses are spread over the distinct
+ * sets of streets of those lines. On a street, timetables of the same group split the passages between them, as in the assignment:
+ * `share` is the part of its passages a timetable keeps, by length. Twins on the same streets thus show the buses of one line at
+ * their mean frequency; twins that share only some streets fall between that and their sum.
+ */
+function busTrips(sim: Simulation, params: DemandParams, hour: number): SampledTrip[] {
+  const { car, net } = sim
+  const router = new Router(car)
+  const lineSegments = busSegments(net)
+  const trips: SampledTrip[] = []
+  for (const pool of busPools(net, lineSegments)) {
+    const timetables = pool.map((t) => ({
+      ...t,
+      perHour: Math.max(...t.lines.map((i) => net.transitLines[i].gtfs?.passagesByHour[hour] ?? params.busesPerHour[hour])),
+    }))
+    if (timetables.every((t) => t.perHour <= 0)) continue
+    // Lines on the same set of streets are one path; the member order that sorts first draws it, whatever the order of the lines.
+    const streets = new Map<string, number[]>()
+    const keyOf = (i: number) => [...lineSegments[i]].sort((a, b) => a - b).join()
+    for (const i of timetables.flatMap((t) => t.lines)) {
+      const known = streets.get(keyOf(i))
+      if (!known || lineSegments[i].join() < known.join()) streets.set(keyOf(i), lineSegments[i])
+    }
+    const paths = [...streets.keys()].sort().flatMap((key) => {
+      const segIds = new Set(streets.get(key))
+      // A line on streets closed to cars gets no passage in the assignment: it is not shown either.
+      if (![...segIds].some((id) => sim.result.bus[hour][id * 2] > 0 || sim.result.bus[hour][id * 2 + 1] > 0)) return []
+      const loop = lineLoop(sim, router, segIds)
+      // Empty only if every link of the line starts and ends at one node, which the import never builds: no vehicle without a slot.
+      if (loop.length === 0) return []
+      const seconds = driveSeconds(sim, params, hour, loop, BUS_TIME_FACTOR)
+      return [{ key, slots: loop.map((l) => car.slot[l]), seconds, roundTrip: seconds.reduce((x, y) => x + y, 0), buses: 0 }]
+    })
+    let routes = 0
+    for (const t of timetables) {
+      const own = new Set(t.lines.map(keyOf))
+      const driven = paths.filter((p) => own.has(p.key))
+      if (driven.length === 0) continue
+      let kept = 0
+      let length = 0
+      for (const id of t.segments) {
+        kept += net.segments[id].lengthM / timetables.filter((o) => o.segments.has(id)).length
+        length += net.segments[id].lengthM
+      }
+      const share = kept / length
+      routes += share
+      for (const p of driven) p.buses += (((t.perHour * share) / driven.length) * p.roundTrip) / 3600
+    }
+    const running = paths.filter((p) => p.buses > 0)
+    if (running.length === 0) continue
+    // `routes` is 1 for one timetable or for twins on the same streets, and nears their number as they share less: 1 to 12 buses each.
+    const least = Math.max(1, Math.min(Math.round(routes), running.length))
+    const shown = Math.max(least, Math.min(Math.round(12 * routes), Math.round(running.reduce((sum, p) => sum + p.buses, 0))))
+    // One bus on each path first, then each next one where the most are still missing.
+    const given = running.map(() => 0)
+    const missing = (i: number) => (given[i] === 0 ? Number.MAX_SAFE_INTEGER : 0) + running[i].buses - given[i]
+    for (let k = 0; k < shown; k++) {
+      let next = 0
+      for (let i = 1; i < running.length; i++) if (missing(i) > missing(next)) next = i
+      given[next]++
+    }
+    running.forEach(({ slots, seconds }, i) => {
+      for (let k = 0; k < given[i]; k++) trips.push({ mode: 'bus', slots, seconds })
+    })
   }
   return trips
 }
@@ -431,27 +531,27 @@ export function vehiclesOnRoad(result: RunResult, hour: number, max: number): nu
 }
 
 /**
- * Cumulative draw weights of the origin-destination pairs for one hour of the animation. A pair the survey matrix covers draws from the
- * matrix, as the assignment does; the other pairs keep the gravity weights, with the same activity factors as the assignment.
+ * Cumulative draw weights of the origin-destination pairs for one hour of the animation, each pair at the scale of the hour: half its persons
+ * plus its outside cars, times the local calibration factor, plus its through cars times the through factor, as the assignment counts them.
+ * A pair the survey matrix covers draws its persons and outside cars from the matrix; the other pairs follow gravity.
+ * A pair under `Number.EPSILON` times the total can vanish in the running sum. This leaves the animation as is in practice: the draw of
+ * `sampleTrips` moves in steps of 2^-32 of the total (`mulberry32`), about a million times wider than such a pair.
  */
-export function tripWeights(demand: Simulation['demand'], params: DemandParams, hour: number): Float64Array {
+export function tripWeights(demand: Simulation['demand'], params: DemandParams, hour: number, factors: CalibrationFactors): Float64Array {
   const n = demand.zones.length
   const weights = new Float64Array(n * n)
   const out = params.outboundShare[hour]
   const od = demand.od
-  const share = hourShare(params, hour)
-  if (share <= 0) return weights
+  const base = hourShare(params, hour)
+  const local = factors.local[hour]
+  const share = base * local
+  const throughShare = base * factors.through[hour]
   let total = 0
   for (let k = 0; k < weights.length; k++) {
-    if (od?.covered[k]) {
-      // La matrice est en trajets de l'heure ; le poids gravitaire est à l'échelle de la journée (2 * part pour les personnes, part pour l'externe).
-      weights[k] = total += od.person[hour][k] / (2 * share) + od.external[hour][k] / share
-      continue
-    }
-    const origin = demand.zones[Math.floor(k / n)]
-    const destination = demand.zones[k % n]
-    weights[k] = total +=
-      out * demand.outbound[k] * activityAtHour(destination, hour) + (1 - out) * demand.inbound[k] * activityAtHour(origin, hour, 'from') + demand.external[k]
+    const resident = od?.covered[k]
+      ? local * (od.person[hour][k] / 2 + od.external[hour][k])
+      : halfGravityPersons(demand.zones, demand, Math.floor(k / n), k % n, hour, share, out) + share * demand.external[k]
+    weights[k] = total += resident + throughShare * demand.through[k]
   }
   return weights
 }
@@ -463,13 +563,15 @@ export function sampleTrips(sim: Simulation, params: DemandParams, hour: number,
   const n = demand.zones.length
   const stats = result.hours[hour].modes
   const truckShare = stats.truck.vehKm / Math.max(1e-9, stats.car.vehKm + stats.truck.vehKm)
-  const carShare = stats.car.trips / CAR_OCCUPANCY / Math.max(1, stats.car.trips / CAR_OCCUPANCY + stats.bike.trips)
+  const privateTrips = stats.car.trips / CAR_OCCUPANCY + stats.bike.trips
+  const carShare = privateTrips > 0 ? stats.car.trips / CAR_OCCUPANCY / privateTrips : 0
   const random = mulberry32(hour * 7919 + 17)
-  const weights = tripWeights(demand, params, hour)
+  const weights = tripWeights(demand, params, hour, result.calibrationFactors)
   const total = weights.length > 0 ? weights[weights.length - 1] : 0
-  if (total <= 0 || hourShare(params, hour) <= 0) return { trips: [], controls }
-
   const trips: SampledTrip[] = busTrips(sim, params, hour)
+  // No pair to draw from: a draw on a total of 0 would take the first pair.
+  if (total <= 0) return { trips, controls }
+
   const count = vehiclesOnRoad(result, hour, max)
   const routers = { car: new Router(sim.car), bike: new Router(sim.bike), truck: new Router(sim.car) }
   const truckCosts = truckLinkCosts(sim.car, sim.routeTimes[hour])
@@ -486,7 +588,9 @@ export function sampleTrips(sim: Simulation, params: DemandParams, hour: number,
     }
     const external = demand.zones[Math.floor(lo / n)].kind === 'gateway' || demand.zones[lo % n].kind === 'gateway'
     const car = external || random() < carShare
-    requests.push({ mode: car ? (random() < truckShare ? 'truck' : 'car') : 'bike', origin: Math.floor(lo / n), destination: lo % n })
+    const mode = car ? (random() < truckShare ? 'truck' : 'car') : 'bike'
+    // A pair at the edge always draws a motor vehicle, and the draw can fall on a mode the assignment gives no trip: no vehicle then.
+    if (stats[mode].trips > 0) requests.push({ mode, origin: Math.floor(lo / n), destination: lo % n })
   }
   requests.sort((a, b) => a.origin - b.origin || a.mode.localeCompare(b.mode))
   let key = ''

@@ -1,80 +1,25 @@
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
-import { assignDay, controlDelay, leftGapCapacity, modeShares, movementCode, movementDelay, stopCapacity, stopDelay, STOP_MAX_DELAY_S, STOP_MIN_CAPACITY, TRUCK_ROUTE_FACTOR, truckLinkCosts } from './assign'
+import { afterAll, describe, expect, it } from 'vitest'
+import { assignDay, assignDaySteps, controlDelay, leftGapCapacity, modeShares, movementCode, movementDelay, stopCapacity, stopDelay, STOP_MAX_DELAY_S, STOP_MIN_CAPACITY, TRUCK_ROUTE_FACTOR, truckLinkCosts } from './assign'
 import { calibrationFactors, compassOf, fitSites, fitTurns, geh, keepRingSites, matchSites, parseMontrealCounts } from './counts'
-import { frontageFinder } from './access'
-import { buildDemand, buildingKindIn, buildZones, DEFAULT_DEMAND, hourShare, type Zone } from './demand'
+import { activityAtHour, buildDemand, busSegments, CAR_OCCUPANCY, DEFAULT_DEMAND, hourShare, type Zone } from './demand'
 import { approachService, intersectionService, levelOfService, type ControlType } from './service'
-import { applyEdits, buildGraph, connectivity, type Graph, nextRef, pathTo, Router } from './graph'
+import { applyEdits, buildGraph, CREATED_REF, type Graph, nextRef, pathTo, Router } from './graph'
 import { MONTREAL_SIGNALS_URL, parseMontrealSignals, touchesMontreal } from './montrealSignals'
+import { clipOdMatrix } from './od'
 import { buildGroupNetwork, buildNetwork, contextQuery, parseMaxspeed, type OverpassResponse } from './osm'
 import type { Bbox } from './overpassQueries'
-import { parseTruckAccess, ROAD_CLASSES } from './roadClasses'
+import { capacityVph, parseTruckAccess, ROAD_CLASSES } from './roadClasses'
+import { MONTREAL_AGGLOMERATION, onIslandOfMontreal, rightOnRedDefault } from './rules'
 import { AssignPool, PoolError, poolHandler, type PoolWorker } from './assignPool'
-import { edgeVolumes, gatewayAccess, sampleTrips, simulate, simulateWith, tripWeights, type SimulationInput } from './simulate'
-import { MODES, type CountSite, type Edit, type HcmParams, type Mode, type SiteFit } from './types'
+import { busLines, sampleTrips, simulate, simulateWith, tripWeights, type SimulationInput } from './simulate'
+import { MODES, type Compass, type CountSite, type Edit, type HcmParams, type Mode, type Network, type RoadClass, type SiteFit } from './types'
+import { SIZE, STEP, LAT0, LON0, gridResponse, bbox, network, params, input, base, daily, expectSharedUnchanged } from './engine.fixtures'
 
-const SIZE = 7
-const STEP = 0.0015
-const LAT0 = 45.5
-const LON0 = -73.6
+afterAll(expectSharedUnchanged)
 
-/**
- * A 7 x 7 street grid whose streets run one block past the sector edge. Row 3 is a primary
- * arterial with a bus line and a signal at its centre; homes fill the north, shops the south.
- */
-function gridResponse(): OverpassResponse {
-  const elements: OverpassResponse['elements'] = []
-  const id = (r: number, c: number) => (r + 1) * 100 + (c + 1)
-  const point = (r: number, c: number) => ({ lat: LAT0 + r * STEP, lon: LON0 + c * STEP })
-  const way = (wid: number, cells: [number, number][], tags: Record<string, string>) =>
-    elements.push({ type: 'way', id: wid, nodes: cells.map(([r, c]) => id(r, c)), geometry: cells.map(([r, c]) => point(r, c)), tags })
-  for (let r = 0; r < SIZE; r++) {
-    const cells = Array.from({ length: SIZE + 2 }, (_, k) => [r, k - 1] as [number, number])
-    way(1000 + r, cells, { highway: r === 3 ? 'primary' : 'residential', name: `Rangée ${r}` })
-  }
-  for (let c = 0; c < SIZE; c++) {
-    const cells = Array.from({ length: SIZE + 2 }, (_, k) => [k - 1, c] as [number, number])
-    way(2000 + c, cells, { highway: 'residential', name: `Colonne ${c}` })
-  }
-  let bid = 5000
-  const building = (r: number, c: number, tag: string, levels: string) => {
-    const a = point(r + 0.2, c + 0.2)
-    const b = point(r + 0.8, c + 0.8)
-    const ring = [
-      { lat: a.lat, lon: a.lon },
-      { lat: a.lat, lon: b.lon },
-      { lat: b.lat, lon: b.lon },
-      { lat: b.lat, lon: a.lon },
-      { lat: a.lat, lon: a.lon },
-    ]
-    elements.push({ type: 'way', id: bid++, nodes: [1, 2, 3, 4, 1], geometry: ring, tags: { building: tag, 'building:levels': levels } })
-  }
-  for (let r = 4; r < SIZE - 1; r++) for (let c = 0; c < SIZE - 1; c++) building(r, c, 'apartments', '3')
-  for (let c = 0; c < SIZE - 1; c++) building(1, c, 'retail', '1')
-  elements.push({ type: 'node', id: 9, ...point(3, 3), tags: { highway: 'traffic_signals' } })
-  elements.push({ type: 'relation', id: 77, members: [{ type: 'way', ref: 1003, role: '' }], tags: { route: 'bus', ref: '24' } })
-  return { elements }
-}
-
-const bbox: [number, number, number, number] = [LON0 - STEP / 2, LAT0 - STEP / 2, LON0 + (SIZE - 0.5) * STEP, LAT0 + (SIZE - 0.5) * STEP]
-const network = buildNetwork(gridResponse(), bbox)
-const params = { ...DEFAULT_DEMAND, zoneSizeM: 300 }
-const input = (edits: Edit[] = [], extra: Partial<SimulationInput> = {}): SimulationInput => ({
-  scenarioKey: 'test',
-  network,
-  edits,
-  params,
-  sites: [],
-  factors: null,
-  calibrate: false,
-  ...extra,
-})
-const base = simulate(input())
 const probeSite = (id: string): CountSite => ({ id, source: 'csv', name: id, lon: LON0, lat: LAT0, target: 'node', hourly: {}, daily: null, year: null })
 const segmentOf = (name: string) => network.segments.filter((s) => s.name === name)
-const daily = (series: Float32Array[], segIds: number[]) =>
-  series.reduce((sum, v) => sum + segIds.reduce((s, id) => s + v[id * 2] + v[id * 2 + 1], 0), 0)
 
 describe('typed places', () => {
   const amenity = (id: number, r: number, c: number, tags: Record<string, string>) => ({ type: 'node' as const, id, lat: LAT0 + r * STEP + STEP / 3, lon: LON0 + c * STEP + STEP / 3, tags })
@@ -138,7 +83,7 @@ describe('typed places', () => {
     const zone = spiked.sim.demand.zones.filter((z) => z.hourly).reduce((best, z) => (near(z) < near(best) ? z : best))
     // Share of the animation's draw weight that ends in the school zone: sampleTrips draws its trips from these weights.
     const share = ({ p, sim }: ReturnType<typeof run>, hour: number) => {
-      const weights = tripWeights(sim.demand, p, hour)
+      const weights = tripWeights(sim.demand, p, hour, sim.result.calibrationFactors)
       const n = sim.demand.zones.length
       const school = sim.demand.zones.findIndex((z) => z.node === zone.node && z.center[0] === zone.center[0] && z.center[1] === zone.center[1])
       let toSchool = 0
@@ -156,6 +101,631 @@ describe('typed places', () => {
   it('takes the weights from the assumptions', () => {
     const flat = simulate(input([], { network: typed, params: { ...params, zoneSizeM: 100, poleProfiles: { school: Array(24).fill(1), college: Array(24).fill(1), university: Array(24).fill(1), hospital: Array(24).fill(1) } } }))
     expect(flat.demand.zones.filter((z) => z.hourly).every((z) => [...z.hourly!.to, ...z.hourly!.from].every((v) => Math.abs(v - 1) < 1e-9))).toBe(true)
+  })
+})
+
+describe('profil horaire tout à 0', () => {
+  const zero = { ...params, hourlyProfile: Array<number>(24).fill(0) }
+  const site: CountSite = { ...probeSite('p'), lat: LAT0 + 3 * STEP, lon: LON0 + 3 * STEP, hourly: { car: Array<number>(24).fill(500) } }
+  const sim = simulate(input([], { params: zero, sites: [site], calibrate: true }))
+  /** Chemins des nombres NaN, tableaux typés compris. */
+  const nans = (value: unknown, path = 'result'): string[] => {
+    if (typeof value === 'number') return Number.isNaN(value) ? [path] : []
+    if (typeof value !== 'object' || value === null) return []
+    const entries = value instanceof Map ? [...value] : Object.entries(value)
+    return entries.flatMap(([key, v]) => nans(v, `${path}.${String(key)}`))
+  }
+
+  it('ne produit aucun NaN, même avec un recalage sur un comptage', () => {
+    expect(sim.result.fits[0].matched).toBe(true)
+    expect(nans(sim.result)).toEqual([])
+    expect(nans(sim.demand)).toEqual([])
+  })
+
+  it('rend des poids nuls et aucun véhicule privé animé, à chaque heure', () => {
+    expect(sim.demand.od).toBeFalsy()
+    for (let hour = 0; hour < 24; hour++) {
+      expect(tripWeights(sim.demand, zero, hour, sim.result.calibrationFactors).every((w) => w === 0), `poids à ${hour} h`).toBe(true)
+      expect(sampleTrips(sim, zero, hour, 400).trips.filter((t) => t.mode !== 'bus'), `trajets à ${hour} h`).toEqual([])
+    }
+  })
+})
+
+describe('animation : autobus et modes de l’affectation', () => {
+  /** La grille avec une deuxième ligne d'autobus, sur une colonne. */
+  const response = gridResponse()
+  response.elements.push({ type: 'relation', id: 78, members: [{ type: 'way', ref: 2002, role: '' }], tags: { route: 'bus', ref: '80' } })
+  const twoLines = buildNetwork(response, bbox)
+  type Sim = ReturnType<typeof simulate>
+  type P = typeof params
+  const run = (p: P, net = twoLines, extra: Partial<SimulationInput> = {}) => simulate(input([], { network: net, params: p, ...extra }))
+  const at = <T,>(values: T[], hour: number, value: T) => values.map((v, h) => (h === hour ? value : v))
+  const hourWeight = (p: P, hour: number, weight: number): P => ({ ...p, hourlyProfile: at(p.hourlyProfile, hour, weight) })
+  const buses = (sim: Sim, p: P, hour: number) => sampleTrips(sim, p, hour, 400).trips.filter((t) => t.mode === 'bus')
+  /** Les segments d'une ligne animée, sans le temps de parcours, qui suit la congestion. */
+  const lines = (sim: Sim, p: P, hour: number) => [...new Set(buses(sim, p, hour).map((t) => [...new Set(t.slots.map((s) => s >> 1))].sort((a, b) => a - b).join()))].sort()
+  /** Modes animés sans déplacement ni passage dans l'affectation de la même heure. */
+  const strays = (sim: Sim, p: P, hour: number) => {
+    const modes = sim.result.hours[hour].modes
+    const given = { car: modes.car.trips > 0, bike: modes.bike.trips > 0, truck: modes.truck.trips > 0, bus: sim.result.bus[hour].some((v) => v > 0) }
+    return [...new Set(sampleTrips(sim, p, hour, 400).trips.map((t) => t.mode))].filter((m) => !given[m])
+  }
+
+  it('montre à une heure de poids 0 les autobus de l’affectation, et aucun véhicule privé', () => {
+    const p = hourWeight(params, 8, 0)
+    const sim = run(p)
+    expect(sim.result.bus[8].some((v) => v > 0)).toBe(true)
+    expect(lines(sim, p, 8)).toHaveLength(2)
+    expect(sampleTrips(sim, p, 8, 400).trips.every((t) => t.mode === 'bus')).toBe(true)
+  })
+
+  it('garde les autobus quand aucune paire n’a de poids à une heure de part positive', () => {
+    const sim = run(params)
+    const none = new Float64Array(sim.demand.outbound.length)
+    const empty = { ...sim, demand: { ...sim.demand, outbound: none, inbound: none, external: none, through: none } }
+    expect(hourShare(params, 8)).toBeGreaterThan(0)
+    expect(tripWeights(empty.demand, params, 8, sim.result.calibrationFactors).every((w) => w === 0)).toBe(true)
+    expect(sampleTrips(empty, params, 8, 400).trips).toEqual(buses(sim, params, 8))
+    expect(buses(sim, params, 8).length).toBeGreaterThan(0)
+  })
+
+  it('n’anime aucun vélo sans déplacement à vélo, même sous 1 déplacement au total', () => {
+    const p = { ...hourWeight(params, 8, 1e-4), modeConstants: { ...params.modeConstants, bike: -1000 } }
+    const sim = run(p, network)
+    const { car, bike } = sim.result.hours[8].modes
+    expect(bike.trips).toBe(0)
+    expect(car.trips).toBeGreaterThan(0)
+    expect(car.trips).toBeLessThan(1)
+    const trips = sampleTrips(sim, p, 8, 400).trips
+    expect(trips.filter((t) => t.mode === 'bike')).toEqual([])
+    expect(trips.some((t) => t.mode === 'car')).toBe(true)
+  })
+
+  it('n’anime pas une ligne que l’affectation ne compte pas : rue fermée aux voitures', () => {
+    // La ligne ne garde que le milieu de la rangée 3, fermé aux voitures : ses bouts restent joignables par les colonnes.
+    const gateway = (node: number) => twoLines.nodes[node].gateway
+    const closed = {
+      ...twoLines,
+      segments: twoLines.segments.map((sg) => (sg.wayId === 1003 && !gateway(sg.from) && !gateway(sg.to) ? { ...sg, wayId: 9999, lanesForward: 0, lanesBackward: 0 } : sg)),
+      transitLines: [{ ...twoLines.transitLines[0], wayIds: [9999] }],
+    }
+    const sim = run(params, closed)
+    expect(sim.result.bus[8].every((v) => v === 0)).toBe(true)
+    expect(buses(sim, params, 8)).toEqual([])
+  })
+
+  const hours = fc.integer({ min: 0, max: 23 })
+  /** Le même facteur de recalage à toutes les heures. */
+  const recalibrated = (local: number, through: number) => ({ local: Array<number>(24).fill(local), through: Array<number>(24).fill(through) })
+
+  it('n’anime rien de privé quand le recalage retire tous les déplacements', () => {
+    const sim = run(params, network, { factors: recalibrated(0, 0) })
+    expect(strays(sim, params, 8)).toEqual([])
+    expect(sampleTrips(sim, params, 8, 400).trips.every((t) => t.mode === 'bus')).toBe(true)
+  })
+
+  it('propriété : un mode n’est animé que si l’affectation lui donne des déplacements ou des passages', () => {
+    fc.assert(
+      fc.property(
+        hours,
+        fc.oneof(fc.constantFrom(0, 1e-4), fc.double({ min: 0, max: 10, noNaN: true })),
+        fc.constantFrom(-1000, -1, 5),
+        fc.constantFrom(-1000, 0, 5),
+        fc.constantFrom(0, 6),
+        fc.constantFrom(0, 1),
+        fc.constantFrom(0, 1),
+        (hour, weight, bike, car, perHour, local, through) => {
+          const p = { ...hourWeight(params, hour, weight), busesPerHour: at(params.busesPerHour, hour, perHour), modeConstants: { ...params.modeConstants, bike, car } }
+          expect(strays(run(p, twoLines, { factors: recalibrated(local, through) }), p, hour)).toEqual([])
+        },
+      ),
+      { numRuns: 25, examples: [[8, 1e-4, -1000, 0, 6, 1, 1], [8, 1, -1, 0, 6, 0, 0]] },
+    )
+  })
+
+  it('propriété : une heure de poids 0 garde les passages d’autobus et les lignes animées', () => {
+    const normal = run(params)
+    fc.assert(
+      fc.property(hours, (hour) => {
+        const p = hourWeight(params, hour, 0)
+        const zeroed = run(p)
+        expect(zeroed.result.bus[hour]).toEqual(normal.result.bus[hour])
+        expect(lines(zeroed, p, hour)).toEqual(lines(normal, params, hour))
+      }),
+      { numRuns: 12, examples: [[8]] },
+    )
+  })
+
+  /** La grille avec trois pistes : deux vers des coins du secteur, depuis le carrefour central et depuis l'ouest, et une reliée à aucune rue. */
+  const withPaths = () => {
+    const response = gridResponse()
+    const path = (id: number, nodes: number[], cells: [number, number][]) =>
+      response.elements.push({ type: 'way', id, nodes, geometry: cells.map(([r, c]) => ({ lat: LAT0 + r * STEP, lon: LON0 + c * STEP })), tags: { highway: 'cycleway' } })
+    path(3000, [404, 9001], [[3, 3], [6.4, 6.4]])
+    path(3001, [401, 9002], [[3, 0], [-0.4, -0.4]])
+    path(3002, [9003, 9004], [[5.5, 0.5], [5.5, 5.5]])
+    return buildNetwork(response, bbox)
+  }
+  const pathNet = withPaths()
+  const streetWays = Array.from({ length: SIZE }, (_, k) => [1000 + k, 2000 + k]).flat()
+  const pathWays = [3000, 3001, 3002]
+  const onWays = (wayIds: number[]) => ({ ...pathNet, transitLines: [{ ...pathNet.transitLines[0], wayIds }] })
+  const streets = fc.shuffledSubarray(streetWays, { minLength: 1, maxLength: 4 })
+  const paths = fc.shuffledSubarray(pathWays, { minLength: 1 })
+
+  it('propriété : des pistes ajoutées à une ligne ne changent pas ses autobus animés', () => {
+    fc.assert(
+      fc.property(streets, paths, fc.nat(4), (ways, added, at) => {
+        const without = buses(run(params, onWays(ways)), params, 8)
+        const withAdded = onWays([...ways.slice(0, at), ...added, ...ways.slice(at)])
+        expect(buses(run(params, withAdded), params, 8)).toEqual(without)
+      }),
+      { numRuns: 15, examples: [[[1003], [3000], 1]] },
+    )
+    expect(pathNet.segments.filter((sg) => pathWays.includes(sg.wayId) && sg.roadClass === 'cycleway').length).toBeGreaterThanOrEqual(pathWays.length)
+    expect(buses(run(params, onWays([1003, 3000])), params, 8).length).toBeGreaterThan(0)
+  })
+
+  it('propriété : un autobus animé ne roule que sur un sens avec une voie d’auto d’un tronçon ouvert', () => {
+    const edit = fc.record({ seg: fc.nat(pathNet.segments.length - 1), kind: fc.constantFrom('close' as const, 'delete' as const, 'forward' as const, 'backward' as const) })
+    fc.assert(
+      fc.property(streets, paths, fc.array(edit, { maxLength: 12 }), (ways, added, drawn) => {
+        const edits = drawn.map(({ seg, kind }): Edit =>
+          kind === 'close' || kind === 'delete' ? { kind, segId: seg } : { kind: 'direction', segId: seg, direction: kind },
+        )
+        const sim = simulate(input(edits, { network: onWays([...ways, ...added]) }))
+        for (const slot of buses(sim, params, 8).flatMap((t) => t.slots)) {
+          const sg = sim.net.segments[slot >> 1]
+          expect(sg.status).toBe('open')
+          expect(slot % 2 ? sg.lanesBackward : sg.lanesForward).toBeGreaterThan(0)
+        }
+      }),
+      { numRuns: 15, examples: [[[1003], [3000], []]] },
+    )
+  })
+
+  /** Les pistes du scénario sous les trois formes : importées, secondes moitiés d'une coupe et ajoutée. */
+  const cycleways = pathNet.segments.filter((sg) => sg.roadClass === 'cycleway')
+  const created: Edit[] = cycleways.map((sg, k): Edit => {
+    const [a, b] = [sg.coords[0], sg.coords[sg.coords.length - 1]]
+    return { kind: 'node', ref: CREATED_REF + 2 * k, lon: (a[0] + b[0]) / 2, lat: (a[1] + b[1]) / 2, onSeg: sg.id }
+  })
+  const addedRef = CREATED_REF + 2 * cycleways.length
+  created.push({ kind: 'add', segId: addedRef, from: cycleways[0].from, to: cycleways[cycleways.length - 1].to, via: [], roadClass: 'cycleway', lanes: 2, speedKmh: 20 })
+  const cyclewayRefs = [...cycleways.map((sg) => sg.id), ...cycleways.map((_, k) => CREATED_REF + 2 * k + 1), addedRef]
+  const onPath = fc.record({
+    kind: fc.constant('direction' as const),
+    segId: fc.constantFrom(...cyclewayRefs),
+    direction: fc.constantFrom('both' as const, 'forward' as const, 'backward' as const),
+  })
+
+  it('propriété : « sens » sur une piste ne change ni le réseau, ni les autobus, ni le graphe des vélos', () => {
+    const closing = fc.record({ kind: fc.constantFrom('close' as const, 'delete' as const), segId: fc.nat(pathNet.segments.length - 1) })
+    fc.assert(
+      fc.property(streets, paths, fc.array(closing, { maxLength: 4 }), fc.array(onPath, { minLength: 1, maxLength: 8 }), (ways, added, closed, directions) => {
+        const network = onWays([...ways, ...added])
+        const before = simulate(input([...created, ...closed], { network }))
+        const after = simulate(input([...created, ...closed, ...directions], { network }))
+        expect(after.net).toEqual(before.net)
+        expect(busSegments(after.net)).toEqual(busSegments(before.net))
+        expect(busLines(after.net)).toEqual(busLines(before.net))
+        expect(buses(after, params, 8)).toEqual(buses(before, params, 8))
+        const bikeSlots = new Set(buildGraph(after.net, 'bike').slot)
+        expect(bikeSlots).toEqual(new Set(buildGraph(before.net, 'bike').slot))
+        for (const sg of after.net.segments.filter((s) => s.roadClass === 'cycleway' && s.status === 'open')) {
+          expect([bikeSlots.has(sg.id * 2), bikeSlots.has(sg.id * 2 + 1)]).toEqual([true, true])
+        }
+      }),
+      { numRuns: 6, examples: [[[1003], [3000], [], [{ kind: 'direction', segId: cycleways[0].id, direction: 'both' }]]] },
+    )
+  })
+
+  it('propriété : un tronçon fermé aux autos par sa classe n’a aucune voie d’auto ni de virage, quelles que soient les modifications', () => {
+    const tags = fc.record(
+      {
+        lanes: fc.constantFrom('1', '2', '4'),
+        oneway: fc.constantFrom('yes', 'no', '-1'),
+        'turn:lanes': fc.constantFrom('left|through', 'right'),
+        'lanes:forward': fc.constantFrom('1', '3'),
+        busway: fc.constantFrom('lane', 'opposite_lane'),
+      },
+      { requiredKeys: [] },
+    )
+    const refs = fc.constantFrom(...cyclewayRefs, ...streetWays.keys())
+    const change: fc.Arbitrary<Edit> = fc.oneof(
+      onPath,
+      fc.record({ kind: fc.constant('direction' as const), segId: refs, direction: fc.constantFrom('both' as const, 'forward' as const, 'backward' as const) }),
+      fc.record({ kind: fc.constant('lanes' as const), segId: refs, lanes: fc.integer({ min: 1, max: 4 }) }),
+      fc.record({ kind: fc.constant('turnLanes' as const), segId: refs, forward: fc.boolean(), left: fc.nat(2), through: fc.nat(2), right: fc.nat(2) }),
+      fc.record({ kind: fc.constant('bike' as const), segId: refs, bike: fc.constantFrom('none' as const, 'lane' as const, 'track' as const) }),
+      fc.record({ kind: fc.constantFrom('close' as const, 'delete' as const), segId: refs }),
+    )
+    fc.assert(
+      fc.property(tags, fc.constantFrom('importée', 'coupée', 'ajoutée'), fc.array(change, { maxLength: 16 }), (drawn, form, changes) => {
+        const response = gridResponse()
+        response.elements.push({ type: 'way', id: 3000, nodes: [404, 9001], geometry: [{ lat: LAT0 + 3 * STEP, lon: LON0 + 3 * STEP }, { lat: LAT0 + 6.4 * STEP, lon: LON0 + 6.4 * STEP }], tags: { ...drawn, highway: 'cycleway' } })
+        const imported = buildNetwork(response, bbox)
+        const path = imported.segments.find((sg) => sg.wayId === 3000)!
+        const made: Edit[] = [
+          { kind: 'node', ref: CREATED_REF, lon: LON0 + 4.7 * STEP, lat: LAT0 + 4.7 * STEP, onSeg: path.id },
+          { kind: 'add', segId: CREATED_REF + 2, from: path.from, to: path.to, via: [], roadClass: 'cycleway', lanes: 2, speedKmh: 20 },
+        ]
+        const own = { importée: path.id, coupée: CREATED_REF + 1, ajoutée: CREATED_REF + 2 }[form]
+        const net = applyEdits(imported, [...made, { kind: 'direction', segId: own, direction: 'both' }, ...changes])
+        for (const sg of net.segments.filter((s) => !ROAD_CLASSES[s.roadClass].cars)) {
+          expect([sg.lanesForward, sg.lanesBackward, sg.turnLanesForward, sg.turnLanesBackward]).toEqual([0, 0, undefined, undefined])
+        }
+      }),
+      { numRuns: 100 },
+    )
+  })
+
+  it('montre un autobus sur les rues d’une ligne dont la piste reçoit « sens : double »', () => {
+    const way = (id: number, nodes: number[], points: [number, number][], highway: string) =>
+      ({ type: 'way' as const, id, nodes, geometry: points.map(([lon, lat]) => ({ lon, lat })), tags: { highway } })
+    const net = buildNetwork(
+      {
+        elements: [
+          way(1, [1, 2], [[-73.6, 45.5], [-73.598, 45.5]], 'residential'),
+          way(2, [2, 3], [[-73.598, 45.5], [-73.596, 45.5]], 'residential'),
+          way(3, [3, 4], [[-73.596, 45.5], [-73.596, 45.51]], 'cycleway'),
+          { type: 'relation', id: 4, members: [1, 2, 3].map((ref) => ({ type: 'way' as const, ref, role: '' })), tags: { route: 'bus', ref: '1' } },
+        ],
+      },
+      [-73.601, 45.499, -73.595, 45.511],
+    )
+    const path = net.segments.find((sg) => sg.wayId === 3)!
+    const sim = simulate(input([{ kind: 'direction', segId: path.id, direction: 'both' }], { network: net, params: DEFAULT_DEMAND }))
+    expect(busSegments(sim.net).flat()).not.toContain(path.id)
+    expect(buses(sim, DEFAULT_DEMAND, 8).length).toBeGreaterThan(0)
+  })
+
+  /** Deux rangées de trois points, trop loin l'une de l'autre pour se toucher autrement que par une voie tirée entre elles. */
+  const dots: [number, number][] = [45.5, 45.51].flatMap((lat) => [-73.6, -73.598, -73.596].map((lon): [number, number] => [lon, lat]))
+  type Way = { from: number; to: number; highway: 'residential' | 'cycleway'; oneway: boolean; onLine: boolean }
+  const way = (from: number, to: number, more: Partial<Way> = {}): Way => ({ from, to, highway: 'residential', oneway: false, onLine: true, ...more })
+  const drawnWay = fc
+    .record({
+      from: fc.nat(dots.length - 1),
+      step: fc.integer({ min: 1, max: dots.length - 1 }),
+      highway: fc.constantFrom('residential' as const, 'residential' as const, 'residential' as const, 'cycleway' as const),
+      oneway: fc.boolean(),
+      onLine: fc.constantFrom(true, true, false),
+    })
+    .map(({ from, step, ...rest }) => way(from, (from + step) % dots.length, rest))
+  const drawnNet = (ways: Way[]) =>
+    buildNetwork(
+      {
+        elements: [
+          ...ways.map((w, i) => ({
+            type: 'way' as const,
+            id: 100 + i,
+            nodes: [w.from + 1, w.to + 1],
+            geometry: [w.from, w.to].map((d) => ({ lon: dots[d][0], lat: dots[d][1] })),
+            tags: { highway: w.highway, ...(w.oneway ? { oneway: 'yes' } : {}) },
+          })),
+          { type: 'relation' as const, id: 1, members: ways.flatMap((w, i) => (w.onLine ? [{ type: 'way' as const, ref: 100 + i, role: '' }] : [])), tags: { route: 'bus' } },
+        ],
+      },
+      [-73.601, 45.499, -73.595, 45.511],
+    )
+
+  it('propriété : une ligne que l’affectation compte a de 1 à 12 trajets d’un seul tenant sur des sens d’auto, une autre n’en a aucun', () => {
+    fc.assert(
+      fc.property(fc.array(drawnWay, { minLength: 1, maxLength: 7 }), fc.constantFrom(0, 1, 6, 1000), fc.option(fc.nat(127)), fc.boolean(), (ways, perHour, second, osm) => {
+        // Sans ligne ou sans rue pour les autos, il n'y a rien à simuler.
+        fc.pre(ways.some((w) => w.onLine) && ways.some((w) => w.highway === 'residential'))
+        const p = { ...params, busesPerHour: at(params.busesPerHour, 8, perHour) }
+        const drawn = drawnNet(ways)
+        // `second` : les deux lignes deviennent deux relations d'un horaire ou, avec `osm`, d'une ligne sans horaire, la deuxième sur les voies que ses bits retiennent.
+        const gtfs = { routeId: 'R', passagesByHour: Array<number>(24).fill(perHour), minPerKm: null, stops: [] }
+        const shared = osm ? { network: 'STM', ref: '24' } : { gtfs }
+        const net =
+          second === null
+            ? drawn
+            : { ...drawn, transitLines: drawn.transitLines.flatMap((l) => [{ ...l, ...shared }, { ...l, id: l.id + 1, wayIds: l.wayIds.filter((_, i) => second & (1 << i)), ...shared }]) }
+        const sim = run(p, net)
+        const trips = buses(sim, p, 8)
+        const counted = sim.result.bus[8].some((v) => v > 0)
+        expect(trips.length > 0).toBe(counted)
+        expect(trips.length).toBeLessThanOrEqual(12)
+        for (const { slots, seconds } of trips) {
+          expect(slots.length).toBeGreaterThan(0)
+          expect(seconds).toHaveLength(slots.length)
+          expect(seconds.every((s) => s > 0)).toBe(true)
+          const ends = slots.map((slot) => {
+            const sg = sim.net.segments[slot >> 1]
+            expect(sg.status).toBe('open')
+            expect(ROAD_CLASSES[sg.roadClass].cars).toBe(true)
+            expect(slot % 2 ? sg.lanesBackward : sg.lanesForward).toBeGreaterThan(0)
+            return slot % 2 ? [sg.to, sg.from] : [sg.from, sg.to]
+          })
+          for (let k = 1; k < ends.length; k++) expect(ends[k][0]).toBe(ends[k - 1][1])
+        }
+      }),
+      {
+        numRuns: 300,
+        // Rues non reliées, sens uniques face à face, sens uniques qui partent du même nœud.
+        examples: [
+          [[way(0, 1), way(3, 4)], 6, null, false],
+          [[way(0, 1, { oneway: true }), way(2, 1, { oneway: true })], 6, null, false],
+          [[way(1, 0, { oneway: true }), way(1, 2, { oneway: true })], 6, null, false],
+          [[way(0, 1), way(3, 4)], 1000, null, false],
+          [[way(0, 1), way(3, 4)], 1000, 2, false],
+          [[way(0, 1), way(3, 4)], 1000, 2, true],
+        ],
+      },
+    )
+  })
+
+  /** Une ligne par voie de la grille, pour que l'affectation compte des autobus sur chacune de ces rues. */
+  const wayIds = [1001, 1003, 1005, 2002, 2004]
+  const served = run(params, { ...network, transitLines: wayIds.map((w) => ({ ...network.transitLines[0], id: w, wayIds: [w] })) })
+  type Line = Network['transitLines'][number]
+  const timetable = (routeId: string, perHour: number, shortName?: string) => ({ routeId, shortName, passagesByHour: Array<number>(24).fill(perHour), minPerKm: null, stops: [] })
+  const line = (ways: number[], gtfs?: Line['gtfs'], id = 1): Line => ({ id, ref: '', name: '', wayIds: ways, gtfs })
+  /** Les autobus montrés pour ces lignes, sur les mêmes temps de parcours d'un appel à l'autre. */
+  const shown = (transitLines: Line[]) => buses({ ...served, net: { ...served.net, transitLines } }, params, 8)
+  const drawnTrips = (trips: ReturnType<typeof shown>) => trips.map((t) => t.slots.join()).sort()
+  const someWays = fc.shuffledSubarray(wayIds, { minLength: 1 })
+  const frequency = fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 200 }))
+
+  it('propriété : une deuxième relation identique au même horaire ne change pas le nombre d’autobus montrés', () => {
+    fc.assert(
+      fc.property(someWays, frequency, (ways, perHour) => {
+        const gtfs = timetable('R', perHour, '24')
+        expect(shown([line(ways, gtfs), line([...ways].reverse(), gtfs, 2)])).toHaveLength(shown([line(ways, gtfs)]).length)
+      }),
+      { examples: [[[1003], 30]] },
+    )
+  })
+
+  it('propriété : des jumelles sur les mêmes rues montrent les autobus d’une ligne à leur moyenne, de 1 à 12, aucun si elle est nulle', () => {
+    fc.assert(
+      fc.property(someWays, frequency, frequency, (ways, a, b) => {
+        const twins = shown([line(ways, timetable('A', a, '24')), line(ways, timetable('B', b, '24'), 2)])
+        expect(drawnTrips(twins)).toEqual(drawnTrips(shown([line(ways, timetable('M', (a + b) / 2, '24'))])))
+        if (a + b === 0) expect(twins).toHaveLength(0)
+        else {
+          expect(twins.length).toBeGreaterThanOrEqual(1)
+          expect(twins.length).toBeLessThanOrEqual(12)
+        }
+      }),
+      { examples: [[[1003], 40, 0], [[1003], 1, 1]] },
+    )
+  })
+
+  it('propriété : 34E et 34O d’un même réseau montrent les autobus de jumelles, ceux de deux réseaux leur somme', () => {
+    const lettered = (ways: number[], ref: string, network: string, perHour: number, id: number): Line => ({ ...line(ways, timetable(ref, perHour, ref), id), ref, network })
+    fc.assert(
+      fc.property(someWays, frequency, frequency, (ways, a, b) => {
+        const paired = shown([lettered(ways, '34E', 'STM', a, 1), lettered(ways, '34O', 'STM', b, 2)])
+        expect(drawnTrips(paired)).toEqual(drawnTrips(shown([line(ways, timetable('34E', a, '24')), line(ways, timetable('34O', b, '24'), 2)])))
+        const apart = [lettered(ways, '34E', 'STM', a, 1), lettered(ways, '34O', 'RTL', b, 2)]
+        expect(shown(apart)).toEqual([...shown([apart[0]]), ...shown([apart[1]])])
+      }),
+      { examples: [[[1003], 40, 60]] },
+    )
+  })
+
+  it('montre pour des jumelles sans rue commune les mêmes trajets que chacune seule', () => {
+    const a = line([1001], timetable('A', 20, '24'))
+    const b = line([1005], timetable('B', 8, '24'), 2)
+    expect(drawnTrips(shown([a, b]))).toEqual([...drawnTrips(shown([a])), ...drawnTrips(shown([b]))].sort())
+  })
+
+  it('montre pour des jumelles qui partagent une partie de leurs rues entre une ligne à la moyenne et leur somme', () => {
+    const a = line([1001, 1003], timetable('A', 100, '24'))
+    const b = line([1003, 1005], timetable('B', 100, '24'), 2)
+    const together = shown([a, b]).length
+    expect(together).toBeGreaterThan(shown([a]).length)
+    expect(together).toBeLessThan(shown([a]).length + shown([b]).length)
+  })
+
+  it('garde les trajets des lignes sans horaire et des lignes de numéros différents', () => {
+    const pairs = [
+      [line([1003]), line([1003], undefined, 2)],
+      [line([1003], timetable('A', 20, '24')), line([1003], timetable('B', 8, '80'), 2)],
+      [line([1003], timetable('A', 20)), line([1003], timetable('B', 8), 2)],
+    ]
+    for (const [a, b] of pairs) {
+      expect(shown([a]).length).toBeGreaterThan(0)
+      expect(shown([a, b])).toEqual([...shown([a]), ...shown([b])])
+    }
+  })
+
+  it('parcourt les rues de deux relations d’un horaire sur des sens uniques opposés, sans doubler les autobus', () => {
+    const one = { oneway: true }
+    const off = { onLine: false }
+    const drawn = drawnNet([way(0, 1, one), way(1, 2, one), way(5, 4, one), way(4, 3, one), way(2, 5, off), way(3, 0, off)])
+    const gtfs = timetable('R', 120, '24')
+    const trips = (relations: number[][]) => {
+      const net = { ...drawn, transitLines: relations.map((ways, i) => line(ways, gtfs, i + 1)) }
+      const sim = run(params, net)
+      return { sim, trips: buses(sim, params, 8) }
+    }
+    const both = trips([[100, 101], [102, 103]])
+    const ridden = new Set(both.trips.flatMap((t) => t.slots.map((slot) => both.sim.net.segments[slot >> 1].wayId)))
+    expect([100, 101, 102, 103].filter((id) => !ridden.has(id))).toEqual([])
+    expect(both.trips.length).toBeLessThan(2 * trips([[100, 101]]).trips.length)
+  })
+
+  it('propriété : l’ordre des lignes du réseau ne change pas les autobus montrés', () => {
+    // Un horaire a les mêmes passages et le même numéro sur toutes ses relations, comme à l'import.
+    const horaires = [timetable('A', 40, '24'), timetable('B', 7, '24'), timetable('C', 0, '24'), timetable('D', 15, '80'), undefined]
+    const anyLine = fc.record({ ways: someWays, gtfs: fc.constantFrom(...horaires) })
+    const orders = fc.array(anyLine, { minLength: 2, maxLength: 5 }).chain((drawn) => {
+      const lines = drawn.map((l, i) => line(l.ways, l.gtfs, i + 1))
+      return fc.tuple(fc.constant(lines), fc.shuffledSubarray(lines, { minLength: lines.length }))
+    })
+    fc.assert(
+      fc.property(orders, ([lines, shuffled]) => {
+        expect(shown(shuffled)).toHaveLength(shown(lines).length)
+      }),
+    )
+  })
+})
+
+describe('animation : transit passerelle à passerelle et facteurs de recalage', () => {
+  const n = base.demand.zones.length
+  const transit = [...base.demand.through.keys()].filter((k) => base.demand.through[k] > 0)
+  const recalibrated = (local: number, through: number) => ({ local: Array<number>(24).fill(local), through: Array<number>(24).fill(through) })
+  const pairWeights = (p: typeof params, hour: number, local: number, through: number) => {
+    const cumulative = tripWeights(base.demand, p, hour, recalibrated(local, through))
+    return Array.from(cumulative, (v, k) => v - (k > 0 ? cumulative[k - 1] : 0))
+  }
+  /** Les parts de l'affectation d'une paire, écrites à part du moteur : transit d'un côté, résidents et externes de l'autre. */
+  const assigned = (p: typeof params, hour: number, local: number, through: number, k: number, demand = base.demand) => {
+    const share = hourShare(p, hour)
+    const out = p.outboundShare[hour]
+    const { zones, outbound, inbound, external, od } = demand
+    const to = activityAtHour(zones[k % n], hour)
+    const from = activityAtHour(zones[Math.floor(k / n)], hour, 'from')
+    return {
+      other: od?.covered[k]
+        ? local * (od.person[hour][k] / 2 + od.external[hour][k])
+        : local * share * (out * outbound[k] * to + (1 - out) * inbound[k] * from + external[k]),
+      transit: through * share * demand.through[k],
+    }
+  }
+  /** 0, ou un facteur dans les bornes du recalage. */
+  const factor = fc.oneof(fc.constant(0), fc.double({ min: 0.1, max: 10, noNaN: true }))
+  const hours = fc.integer({ min: 0, max: 23 })
+  /** La grille avec un poids tiré pour l'heure : 0, ou une valeur ordinaire. */
+  const profile = fc.oneof(fc.constant(0), fc.double({ min: 0.01, max: 100, noNaN: true }))
+  const withWeight = (hour: number, weight: number) => ({ ...params, hourlyProfile: params.hourlyProfile.map((v, h) => (h === hour ? weight : v)) })
+
+  it('donne aux paires de transit les véhicules que l’affectation leur donne', () => {
+    expect(transit.length).toBeGreaterThan(0)
+    const weights = pairWeights(params, 8, 1, 1)
+    const drawn = transit.reduce((sum, k) => sum + weights[k], 0)
+    // Sans résidents ni externes, toutes les voitures de l'affectation sont du transit.
+    const only = simulate(input([], { factors: recalibrated(0, 1) })).result.hours[8]
+    expect(only.unservedTrips).toBe(0)
+    expect(drawn).toBeCloseTo(only.modes.car.trips / CAR_OCCUPANCY, 6)
+    expect(Math.round(drawn)).toBe(1937)
+  })
+
+  it('propriété : chaque paire pèse ses résidents et externes au facteur local, plus son transit au facteur de transit', () => {
+    fc.assert(
+      fc.property(hours, profile, factor, factor, (hour, weight, local, through) => {
+        const p = withWeight(hour, weight)
+        const weights = pairWeights(p, hour, local, through)
+        const slack = 1e-9 * (1 + weights.reduce((a, b) => a + b, 0))
+        weights.forEach((w, k) => {
+          const a = assigned(p, hour, local, through, k)
+          if (Math.abs(w - a.other - a.transit) > slack) expect.fail(`paire ${k} : ${w} au lieu de ${a.other} + ${a.transit}`)
+        })
+      }),
+      { examples: [[8, 100, 1, 1], [8, 100, 0, 1], [8, 100, 1, 0], [8, 100, 1, 2]] },
+    )
+  })
+
+  it('propriété : une paire qui a des véhicules dans l’affectation a un poids positif, et à une heure de part 0 tous les poids sont nuls', () => {
+    fc.assert(
+      fc.property(hours, profile, factor, factor, (hour, weight, local, through) => {
+        const p = withWeight(hour, weight)
+        const weights = pairWeights(p, hour, local, through)
+        if (hourShare(p, hour) === 0) expect(weights.every((w) => w === 0)).toBe(true)
+        weights.forEach((w, k) => {
+          const a = assigned(p, hour, local, through, k)
+          if (a.other + a.transit > 0 && !(w > 0)) expect.fail(`paire ${k} : ${a.other} + ${a.transit} véhicules, poids ${w}`)
+        })
+      }),
+      { examples: [[8, 100, 0, 1], [8, 0, 1, 1]] },
+    )
+  })
+
+  /** Le contour d'une bande de pâtés de maisons, entre les rangées `south` et `north`. */
+  const band = (south: number, north: number): [number, number][] =>
+    ([[south, 0], [south, SIZE - 1], [north, SIZE - 1], [north, 0], [south, 0]] as const).map(([r, c]) => [LON0 + c * STEP, LAT0 + r * STEP])
+  /** Une matrice des logements du nord vers les commerces du sud, à chaque heure : ses paires ne suivent pas la part de l'heure. */
+  const od = clipOdMatrix(
+    {
+      source: 'x',
+      year: 2023,
+      importedAt: 'x',
+      zones: [{ id: 'H', ring: band(4, 6) }, { id: 'R', ring: band(1, 2) }],
+      rows: Array.from({ length: 24 }, (_, hour) => ({ origin: 'H', destination: 'R', hour, purpose: 'travail', mode: 'carDriver' as const, trips: 100 })),
+    },
+    [bbox],
+  )
+  const covered = simulate(input([], { od })).demand
+  /** 0, un poids ordinaire, ou un poids minuscule. */
+  const anyWeight = fc.oneof(profile, fc.integer({ min: -300, max: -3 }).map((e) => 10 ** e))
+  const cumulativeOf = (demand: typeof covered, p: typeof params, hour: number, local: number, through: number) =>
+    tripWeights(demand, p, hour, recalibrated(local, through))
+  /** Chaque paire : ses véhicules dans l'affectation, et ce que le cumul lui ajoute. */
+  const pairs = (demand: typeof covered, p: typeof params, hour: number, local: number, through: number) => {
+    const cumulative = cumulativeOf(demand, p, hour, local, through)
+    return Array.from(cumulative, (v, k) => {
+      const a = assigned(p, hour, local, through, k, demand)
+      return { k, vehicles: a.other + a.transit, weight: v - (k > 0 ? cumulative[k - 1] : 0), total: cumulative[cumulative.length - 1] }
+    })
+  }
+  const drawCase = [fc.boolean(), hours, anyWeight, factor, factor] as const
+  const tiny: [boolean, number, number, number, number][] = [[true, 8, 1e-20, 1, 1], [false, 8, 1e-20, 1, 1], [true, 8, 6, 1, 1]]
+
+  it('précision : sous Number.EPSILON × total, le cumul peut effacer une paire qui a des véhicules', () => {
+    const lost = pairs(covered, withWeight(8, 1e-20), 8, 1, 1).filter((x) => x.vehicles > 0 && x.weight === 0)
+    expect(lost.length).toBeGreaterThan(0)
+    for (const x of lost) expect(x.vehicles).toBeLessThan(Number.EPSILON * x.total)
+  })
+
+  it('propriété de précision : une paire d’au moins 4 × Number.EPSILON × total a un poids positif', () => {
+    fc.assert(
+      fc.property(...drawCase, (matrix, hour, weight, local, through) => {
+        for (const x of pairs(matrix ? covered : base.demand, withWeight(hour, weight), hour, local, through)) {
+          if (x.vehicles > 0 && x.vehicles >= 4 * Number.EPSILON * x.total && !(x.weight > 0)) expect.fail(`paire ${x.k} : ${x.vehicles} véhicules sur ${x.total}, poids ${x.weight}`)
+        }
+      }),
+      { examples: tiny },
+    )
+  })
+
+  it('propriété de précision : une paire sans véhicule a un poids exactement nul', () => {
+    fc.assert(
+      fc.property(...drawCase, (matrix, hour, weight, local, through) => {
+        for (const x of pairs(matrix ? covered : base.demand, withWeight(hour, weight), hour, local, through)) {
+          if (x.vehicles === 0 && x.weight !== 0) expect.fail(`paire ${x.k} : aucun véhicule, poids ${x.weight}`)
+        }
+      }),
+      { examples: [...tiny, [true, 8, 1e-20, 0, 1], [true, 8, 0, 1, 1]] },
+    )
+  })
+
+  it('propriété de précision : les cumuls sont finis et ne décroissent jamais', () => {
+    fc.assert(
+      fc.property(...drawCase, (matrix, hour, weight, local, through) => {
+        let previous = 0
+        for (const total of cumulativeOf(matrix ? covered : base.demand, withWeight(hour, weight), hour, local, through)) {
+          if (!Number.isFinite(total) || total < previous) expect.fail(`${total} après ${previous}`)
+          previous = total
+        }
+      }),
+      { examples: tiny },
+    )
+  })
+
+  it('propriété : sans déplacements locaux, le tirage n’anime que des trajets de passerelle à passerelle, à toute heure', () => {
+    const through = fc.double({ min: 0.1, max: 10, noNaN: true })
+    fc.assert(
+      fc.property(fc.boolean(), hours, anyWeight, through, (matrix, hour, weight, factorThrough) => {
+        const p = withWeight(hour, weight)
+        const sim = simulate(input([], { params: p, od: matrix ? od : undefined, factors: recalibrated(0, factorThrough) }))
+        const trips = sampleTrips(sim, p, hour, 400).trips.filter((t) => t.mode !== 'bus')
+        expect(trips.length > 0).toBe(weight > 0)
+        const end = (slot: number, last: boolean) => {
+          const segment = sim.net.segments[slot >> 1]
+          return sim.net.nodes[(slot & 1) === (last ? 0 : 1) ? segment.to : segment.from]
+        }
+        for (const t of trips) {
+          expect(end(t.slots[0], false).gateway).toBeTruthy()
+          expect(end(t.slots[t.slots.length - 1], true).gateway).toBeTruthy()
+        }
+      }),
+      { numRuns: 25, examples: [[false, 8, params.hourlyProfile[8], 1], [true, 8, 1e-20, 1], [true, 8, 0, 1]] },
+    )
   })
 })
 
@@ -952,7 +1522,8 @@ describe('turning movements', () => {
       turns: Object.fromEntries(turns.map((t) => [t.code, new Array(24).fill(50)])),
     }
     const inSlots = [...new Set(turns.map((t) => t.inSlot))]
-    const fits = fitTurns(site, { siteId: 'test', slots: inSlots, distanceM: 0 }, day.turns)
+    const directions = inSlots.map((slot) => turns.find((t) => t.inSlot === slot)!.code[0] as Compass)
+    const fits = fitTurns(site, { siteId: 'test', slots: inSlots, directions, distanceM: 0 }, day.turns)
     expect(fits.map((f) => f.code).sort()).toEqual(turns.map((t) => t.code).sort())
     expect(fits.reduce((sum, f) => sum + f.modeled[8], 0)).toBeCloseTo(turns.reduce((sum, t) => sum + t.vph[8], 0), 3)
     for (const f of fits) expect(f.geh[8]).not.toBeNull()
@@ -1083,468 +1654,6 @@ describe('gateway demand', () => {
   })
 })
 
-/**
- * The grid plus an autoroute of two one-way carriageways running north-south between two columns, with no node in common with the
- * grid: it crosses the sector without an interchange. `x` places it between column 0 and the last one, `past` is how far it runs
- * beyond the sector edge, in blocks, and `points` how many nodes each carriageway has inside the sector.
- */
-function gridWithMotorway(x: number, past = 1, points = SIZE): OverpassResponse {
-  const response = gridResponse()
-  const lon = LON0 + x * STEP
-  const lats = [LAT0 - (0.5 + past) * STEP, ...Array.from({ length: points }, (_, k) => LAT0 - 0.4 * STEP + ((k + 0.5) * (SIZE - 0.2) * STEP) / points), LAT0 + (SIZE - 0.5 + past) * STEP]
-  const carriageway = (id: number, offset: number, north: boolean) => {
-    const ordered = north ? lats : [...lats].reverse()
-    response.elements.push({
-      type: 'way',
-      id,
-      nodes: ordered.map((_, k) => id * 100 + k),
-      geometry: ordered.map((lat) => ({ lat, lon: lon + offset })),
-      tags: { highway: 'motorway', name: 'Autoroute 640', lanes: '2' },
-    })
-  }
-  carriageway(8001, 0, true)
-  carriageway(8002, 0.0002, false)
-  return { elements: response.elements }
-}
-
-const motorwayCars = (net: typeof network, car: Float32Array[]) =>
-  daily(
-    car,
-    net.segments.filter((sg) => sg.roadClass === 'motorway').map((sg) => sg.id),
-  )
-
-describe('autoroute crossing the sector without an interchange', () => {
-  const net = buildNetwork(gridWithMotorway(2.5), bbox)
-  const sim = simulate(input([], { network: net }))
-
-  it('carries through traffic at 15 h, and adds no unserved trip', () => {
-    const at15 = net.segments.filter((sg) => sg.roadClass === 'motorway').reduce((sum, sg) => sum + sim.result.car[15][sg.id * 2] + sim.result.car[15][sg.id * 2 + 1], 0)
-    expect(at15).toBeGreaterThan(0)
-    expect(sim.result.hours[15].unservedTrips).toBeLessThanOrEqual(base.result.hours[15].unservedTrips + 1e-6)
-  })
-
-  it('sends the autoroute traffic only to the autoroute exits, and none of it to the zones inside', () => {
-    const { zones, through, external } = sim.demand
-    const n = zones.length
-    const motorwayNodes = new Set(net.segments.filter((sg) => sg.roadClass === 'motorway').flatMap((sg) => [sg.from, sg.to]))
-    zones.forEach((z, i) => {
-      if (z.kind !== 'gateway' || !motorwayNodes.has(z.node)) return
-      expect(z.toInside).toBe(false)
-      for (let j = 0; j < n; j++) {
-        if (through[i * n + j] > 0) expect(motorwayNodes.has(zones[j].node)).toBe(true)
-        expect(external[i * n + j]).toBe(0)
-      }
-    })
-  })
-})
-
-describe('closed edge street next to an autoroute without an interchange', () => {
-  const motorwayNodes = (net: typeof network) => new Set(net.segments.filter((sg) => sg.roadClass === 'motorway').flatMap((sg) => [sg.from, sg.to]))
-  /** Gateways of the local streets, nearest to an autoroute gateway first: fast-check draws small indices more often. */
-  const localGates = (net: typeof network) => {
-    const motorway = motorwayNodes(net)
-    const motorwayGates = [...motorway].filter((i) => net.nodes[i].gateway)
-    const toMotorway = (i: number) => Math.min(...motorwayGates.map((m) => Math.hypot(net.nodes[i].lon - net.nodes[m].lon, net.nodes[i].lat - net.nodes[m].lat)))
-    return net.nodes.flatMap((node, i) => (node.gateway && !motorway.has(i) ? [i] : [])).sort((a, b) => toMotorway(a) - toMotorway(b))
-  }
-  /** Closes every street that meets the gateway: no car enters or leaves there any more. */
-  const closeGates = (net: typeof network, gates: number[]): Edit[] => net.segments.filter((sg) => gates.includes(sg.from) || gates.includes(sg.to)).map((sg) => ({ kind: 'close', segId: sg.id }))
-  const run = (net: typeof network, edits: Edit[]) => {
-    const sim = simulate(input(edits, { network: net }))
-    const motorway = motorwayNodes(net)
-    const gates = sim.demand.zones.filter((z) => z.kind === 'gateway')
-    return {
-      sim,
-      motorwayDaily: motorwayCars(net, sim.result.car),
-      motorwayGates: gates.filter((z) => motorway.has(z.node)).map((z) => [z.node, z.throughDaily, z.exitDaily]),
-      entering: gates.reduce((sum, z) => sum + z.throughDaily, 0),
-      leaving: gates.reduce((sum, z) => sum + z.exitDaily, 0),
-    }
-  }
-  const expectSameMotorway = (a: ReturnType<typeof run>, b: ReturnType<typeof run>) => {
-    expect(b.motorwayGates.length).toBe(a.motorwayGates.length)
-    a.motorwayGates.forEach(([node, entering, leaving], i) => {
-      expect(b.motorwayGates[i][0]).toBe(node)
-      expect(b.motorwayGates[i][1]).toBeCloseTo(entering, 6)
-      expect(b.motorwayGates[i][2]).toBeCloseTo(leaving, 6)
-    })
-    expect(b.motorwayDaily).toBeCloseTo(a.motorwayDaily, 3)
-  }
-
-  it('keeps the autoroute volume when the closed street is nearer to an autoroute gateway than to any other street', () => {
-    const net = buildNetwork(gridWithMotorway(2.5), bbox)
-    const motorway = [...motorwayNodes(net)].filter((i) => net.nodes[i].gateway)
-    const dist = (a: number, b: number) => Math.hypot(net.nodes[a].lon - net.nodes[b].lon, net.nodes[a].lat - net.nodes[b].lat)
-    const gates = localGates(net)
-    const gate = gates.find((g) => {
-      const toMotorway = Math.min(...motorway.map((m) => dist(g, m)))
-      return gates.every((o) => o === g || dist(g, o) > toMotorway)
-    })!
-    expect(gate).toBeDefined()
-    expectSameMotorway(run(net, []), run(net, closeGates(net, [gate])))
-  })
-
-  it('keeps the autoroute volume when the closed street is a road with no link to the core either', () => {
-    // A street crossing the sector next to the autoroute, with no node in common with the grid or the autoroute.
-    const response = gridWithMotorway(2.5)
-    const lon = LON0 + 2.75 * STEP
-    const lats = [LAT0 - 1.5 * STEP, LAT0 + 3 * STEP, LAT0 + (SIZE + 0.5) * STEP]
-    response.elements.push({ type: 'way', id: 8200, nodes: [8201, 8202, 8203], geometry: lats.map((lat) => ({ lat, lon })), tags: { highway: 'residential', name: 'Montée isolée' } })
-    const net = buildNetwork(response, bbox)
-    const gate = net.segments.filter((sg) => sg.wayId === 8200).flatMap((sg) => [sg.from, sg.to]).find((i) => net.nodes[i].gateway)!
-    expect(gate).toBeDefined()
-    expectSameMotorway(run(net, []), run(net, closeGates(net, [gate])))
-  })
-
-  it('propriété rue de bord fermée : the autoroute gateways keep their entering and leaving volumes', () => {
-    fc.assert(
-      fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.nat(), (x, pick) => {
-        const net = buildNetwork(gridWithMotorway(x), bbox)
-        const gates = localGates(net)
-        expectSameMotorway(run(net, []), run(net, closeGates(net, [gates[pick % gates.length]])))
-      }),
-      { numRuns: 10 },
-    )
-  }, 30000)
-
-  it('propriété conservation du volume de bord : closing edge streets keeps the total entering and leaving volumes', () => {
-    fc.assert(
-      fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.array(fc.nat(), { minLength: 1, maxLength: 4 }), (x, picks) => {
-        const net = buildNetwork(gridWithMotorway(x), bbox)
-        const gates = localGates(net)
-        const reference = run(net, [])
-        const closed = run(net, closeGates(net, picks.map((p) => gates[p % gates.length])))
-        expect(closed.entering).toBeCloseTo(reference.entering, 6)
-        expect(closed.leaving).toBeCloseTo(reference.leaving, 6)
-      }),
-      { numRuns: 8 },
-    )
-  }, 30000)
-
-  it('propriété scénario vide : with no edit, every gateway keeps the volume of the imported network', () => {
-    fc.assert(
-      fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.integer({ min: 1, max: 3 }), fc.integer({ min: 2, max: 9 }), (x, past, points) => {
-        const net = buildNetwork(gridWithMotorway(x, past, points), bbox)
-        const { sim } = run(net, [])
-        const imported = applyEdits(net, [])
-        const volumes = edgeVolumes(imported, params)
-        const access = gatewayAccess(imported, buildGraph(imported, 'car'))
-        const gates = sim.demand.zones.filter((z) => z.kind === 'gateway')
-        expect(gates.length).toBeGreaterThan(0)
-        for (const z of gates) {
-          const volume = volumes.get(z.node)?.daily ?? 0
-          expect(z.throughDaily).toBeCloseTo(access.entry[z.node] ? volume * params.edgeTrafficFactor : 0, 6)
-          expect(z.exitDaily).toBeCloseTo(access.exit[z.node] ? volume * params.edgeTrafficFactor : 0, 6)
-        }
-      }),
-      { numRuns: 12 },
-    )
-  }, 30000)
-})
-
-describe('edge volume of a ramp and of a gateway with turn lanes', () => {
-  const withRoad = (tags: Record<string, string>) => {
-    const response = gridResponse()
-    const lat = LAT0 + 2.5 * STEP
-    const lons = [LON0 - 1.5 * STEP, LON0, LON0 + STEP]
-    response.elements.push({ type: 'way', id: 8100, nodes: [8101, 8102, 8103], geometry: lons.map((lon) => ({ lat, lon })), tags })
-    const net = applyEdits(buildNetwork(response, bbox), [])
-    const gateway = net.segments.find((sg) => sg.wayId === 8100 && net.nodes[sg.from].gateway)!.from
-    return (rampEdgeFactor: number) => edgeVolumes(net, { ...params, rampEdgeFactor }).get(gateway)!.daily
-  }
-
-  it('gives a bretelle one lane of its class times the ramp coefficient, 0.3 by default', () => {
-    const ramp = withRoad({ highway: 'motorway_link', oneway: 'yes', lanes: '2' })
-    expect(DEFAULT_DEMAND.rampEdgeFactor).toBe(0.3)
-    expect(ramp(DEFAULT_DEMAND.rampEdgeFactor)).toBeCloseTo(ROAD_CLASSES.motorway.edgeDailyPerLane * 0.3, 6)
-    expect(ramp(0.5)).toBeCloseTo(ROAD_CLASSES.motorway.edgeDailyPerLane * 0.5, 6)
-  })
-
-  it('counts at most the class lanes at a gateway of a bretelle-free road with turn lanes', () => {
-    const trunk = withRoad({ highway: 'trunk', oneway: 'yes', lanes: '4', name: 'Boulevard Louis-Joseph-Papineau' })
-    expect(trunk(DEFAULT_DEMAND.rampEdgeFactor)).toBe(ROAD_CLASSES.trunk.lanesPerDirection * ROAD_CLASSES.trunk.edgeDailyPerLane)
-  })
-})
-
-/**
- * The grid plus a two-way street with no node in common with it, running east-west at row `y` past both sector edges (a gateway at
- * each end), with a cul-de-sac branching north at column `x`, a third of a block long. One building stands at `along` (0 to 1) on that
- * cul-de-sac. With `y` at least 0.8 block from the rows of buildings and `x` halfway between two columns, the nearest street node of
- * that building is on the cul-de-sac and the grid buildings keep a grid node.
- */
-function gridWithSeparateStreet(x: number, y: number, along: number, extra: { r: number; c: number; tag: string }[] = []): OverpassResponse {
-  const response = gridResponse()
-  const lat = LAT0 + y * STEP
-  const lon = LON0 + x * STEP
-  const lons = [LON0 - 1.5 * STEP, lon, LON0 + (SIZE + 0.5) * STEP]
-  response.elements.push({ type: 'way', id: 8201, nodes: [820100, 820101, 820102], geometry: lons.map((lo) => ({ lat, lon: lo })), tags: { highway: 'residential', name: 'Rue séparée' } })
-  const spur = [0, 0.15, 0.3].map((dy) => ({ lat: lat + dy * STEP, lon }))
-  response.elements.push({ type: 'way', id: 8202, nodes: [820101, 820201, 820202], geometry: spur, tags: { highway: 'residential', name: 'Impasse séparée' } })
-  const square = (id: number, lat: number, lon0: number, half: number, tag: string) => {
-    const ring = [
-      [lat - half, lon0 - half],
-      [lat - half, lon0 + half],
-      [lat + half, lon0 + half],
-      [lat + half, lon0 - half],
-      [lat - half, lon0 - half],
-    ].map(([la, lo]) => ({ lat: la, lon: lo }))
-    response.elements.push({ type: 'way', id, nodes: [1, 2, 3, 4, 1], geometry: ring, tags: { building: tag, 'building:levels': '2' } })
-  }
-  square(8299, lat + 0.3 * STEP * along, lon + 0.0001, 0.00005, 'industrial')
-  extra.forEach((b, k) => square(8300 + k, LAT0 + b.r * STEP, LON0 + b.c * STEP, 0.0001, b.tag))
-  return response
-}
-
-const separateCars = (net: typeof network, car: Float32Array[], name: string) =>
-  daily(
-    car,
-    net.segments.filter((sg) => sg.name === name).map((sg) => sg.id),
-  )
-
-describe('building on a street cut from the core but linked to gateways', () => {
-  const net = buildNetwork(gridWithSeparateStreet(2.5, 2.5, 0.8), bbox)
-  const sim = simulate(input([], { network: net }))
-
-  it('composante : the building loads its trips onto a node of that street, not onto the core', () => {
-    const separate = new Set(net.segments.filter((sg) => sg.wayId === 8201 || sg.wayId === 8202).flatMap((sg) => [sg.from, sg.to]))
-    const zone = sim.demand.zones.find((z) => z.kind === 'internal' && separate.has(z.node))
-    expect(zone?.entries?.length).toBeGreaterThan(0)
-    expect(zone?.leaves?.length).toBeGreaterThan(0)
-    expect(separateCars(net, sim.result.car, 'Impasse séparée')).toBeGreaterThan(0)
-  })
-})
-
-describe('building by the far end of a cul-de-sac cut from the core', () => {
-  it('cul-de-sac hors du cœur : the last segment carries the cars of the building beside it', () => {
-    // The industrial building near the start of the cul-de-sac draws the zone's node there; a shop stands by the far end.
-    const response = gridWithSeparateStreet(2.5, 2.3, 0.6)
-    const lat = LAT0 + 2.3 * STEP
-    const lon = LON0 + 2.5 * STEP
-    const end = [0.3, 0.45, 0.6].map((dy) => ({ lat: lat + dy * STEP, lon }))
-    response.elements.push(
-      { type: 'way', id: 8203, nodes: [820202, 820203], geometry: end.slice(0, 2), tags: { highway: 'residential', name: 'Bout séparé' } },
-      { type: 'way', id: 8204, nodes: [820203, 820204], geometry: end.slice(1), tags: { highway: 'residential', name: 'Bout séparé' } },
-    )
-    const [la, lo, half] = [lat + 0.55 * STEP, lon + 0.0001, 0.00003]
-    const ring = [[la - half, lo - half], [la - half, lo + half], [la + half, lo + half], [la + half, lo - half], [la - half, lo - half]]
-    response.elements.push({ type: 'way', id: 8298, nodes: [1, 2, 3, 4, 1], geometry: ring.map(([lat, lon]) => ({ lat, lon })), tags: { building: 'retail', 'building:levels': '1' } })
-    const net = buildNetwork(response, bbox)
-    const last = net.segments.filter((sg) => sg.wayId === 8204).map((sg) => sg.id)
-    expect(last).toHaveLength(1)
-    expect(daily(simulate(input([], { network: net })).result.car, last)).toBeGreaterThan(0)
-  })
-})
-
-describe('separate street properties', () => {
-  // Rows of the separate street between the rows of buildings, and columns halfway between two grid columns.
-  const rowOf = fc.oneof(fc.double({ min: 2.3, max: 2.6, noNaN: true }), fc.double({ min: 3.4, max: 3.7, noNaN: true }))
-  const columnOf = fc.integer({ min: 0, max: SIZE - 2 }).map((c) => c + 0.5)
-  it('propriété composante : a building along a cul-de-sac of a separate street puts cars on it over the day', () => {
-    fc.assert(
-      fc.property(columnOf, rowOf, fc.double({ min: 0.6, max: 1, noNaN: true }), (x, y, along) => {
-        const net = buildNetwork(gridWithSeparateStreet(x, y, along), bbox)
-        expect(separateCars(net, simulate(input([], { network: net })).result.car, 'Impasse séparée')).toBeGreaterThan(0)
-      }),
-      { numRuns: 10 },
-    )
-  })
-
-  it('propriété zones desservies : every zone can be driven to and from, and every trip between zones has a car path', () => {
-    const closable = network.segments.map((sg) => sg.id)
-    fc.assert(
-      fc.property(columnOf, rowOf, fc.subarray(closable, { maxLength: 12 }), (x, y, closed) => {
-        const net = buildNetwork(gridWithSeparateStreet(x, y, 0.9), bbox)
-        const sim = simulate(input(closed.map((segId) => ({ kind: 'close', segId })), { network: net }))
-        const { zones, outbound, inbound, external } = sim.demand
-        const n = zones.length
-        const reach = zones.map((z) => connectivity(sim.car, z.node))
-        const gateway = (node: number) => !!net.nodes[node].gateway
-        zones.forEach((z, i) => {
-          if (z.kind !== 'internal') return
-          expect(reach[i].reached.some((f, node) => f === 1 && node !== z.node && (gateway(node) || zones.some((y) => y.kind === 'internal' && y.node === node)))).toBe(true)
-          expect(reach[i].reaching.some((f, node) => f === 1 && node !== z.node && (gateway(node) || zones.some((y) => y.kind === 'internal' && y.node === node)))).toBe(true)
-          for (const gate of z.entries ?? []) expect(reach[i].reaching[gate]).toBe(1)
-          for (const gate of z.leaves ?? []) expect(reach[i].reached[gate]).toBe(1)
-        })
-        for (let i = 0; i < n; i++)
-          for (let j = 0; j < n; j++) {
-            if (i === j || outbound[i * n + j] + inbound[i * n + j] + external[i * n + j] <= 0) continue
-            expect(reach[i].reached[zones[j].node]).toBe(1)
-          }
-        expect(sim.result.hours.reduce((sum, h) => sum + h.unservedTrips, 0)).toBeLessThanOrEqual(base.result.hours.reduce((sum, h) => sum + h.unservedTrips, 0) + 1e-6)
-      }),
-      { numRuns: 10 },
-    )
-  })
-
-  it('propriété surface conservée : the zones share out all the floor area of the buildings, wherever they stand', () => {
-    const tags = ['apartments', 'retail', 'industrial', 'house', 'yes', 'office'] as const
-    fc.assert(
-      fc.property(
-        columnOf,
-        rowOf,
-        fc.array(fc.record({ r: fc.double({ min: 0, max: SIZE - 1, noNaN: true }), c: fc.double({ min: 0, max: SIZE - 1, noNaN: true }), tag: fc.constantFrom(...tags) }), { maxLength: 15 }),
-        (x, y, extra) => {
-          const net = applyEdits(buildNetwork(gridWithSeparateStreet(x, y, 0.9, extra), bbox), [])
-          const car = buildGraph(net, 'car', undefined, params, params.hcm)
-          const access = gatewayAccess(net, car)
-          const routable = access.reached.map((f, i) => f & access.reaching[i])
-          const zones = buildZones(net, routable, access, params, { entering: new Map(), leaving: new Map() })
-          let homes = 0
-          let activity = 0
-          for (const b of net.buildings) {
-            const kind = buildingKindIn(b, params)
-            homes += kind === 'residential' ? b.floorM2 / 100 : kind === 'other' ? (b.floorM2 / 100) * params.otherHomeShare : 0
-            activity += (b.floorM2 / 100) * params.attraction[kind]
-          }
-          for (const p of net.activityPoints) activity += p.kind === 'other' ? params.attraction.point : params.attraction[p.kind]
-          const internal = zones.filter((z) => z.kind === 'internal')
-          expect(internal.reduce((sum, z) => sum + z.homes, 0)).toBeCloseTo(homes, 6)
-          expect(internal.reduce((sum, z) => sum + z.activity, 0)).toBeCloseTo(activity, 6)
-        },
-      ),
-      { numRuns: 20 },
-    )
-  })
-})
-
-describe('edge demand properties', () => {
-  it('propriété autoroute : an autoroute crossing the grid without a common node carries cars over the day', () => {
-    fc.assert(
-      fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.integer({ min: 1, max: 3 }), fc.integer({ min: 2, max: 9 }), (x, past, points) => {
-        const net = buildNetwork(gridWithMotorway(x, past, points), bbox)
-        expect(motorwayCars(net, simulate(input([], { network: net })).result.car)).toBeGreaterThan(0)
-      }),
-      { numRuns: 12 },
-    )
-  })
-
-  it('propriété transit atteignable : every through trip goes to a gateway a car can drive to from where it enters', () => {
-    const closable = network.segments.map((sg) => sg.id)
-    fc.assert(
-      fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.subarray(closable, { maxLength: 12 }), (x, closed) => {
-        const net = buildNetwork(gridWithMotorway(x), bbox)
-        const sim = simulate(input(closed.map((segId) => ({ kind: 'close', segId })), { network: net }))
-        const { zones, through } = sim.demand
-        const n = zones.length
-        zones.forEach((z, i) => {
-          if (z.kind !== 'gateway') return
-          const { reached } = connectivity(sim.car, z.node)
-          for (let j = 0; j < n; j++) if (through[i * n + j] > 0) expect(reached[zones[j].node]).toBe(1)
-        })
-      }),
-      { numRuns: 12 },
-    )
-  })
-
-  const classes = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street'] as const
-  const roadsOf = fc.array(fc.record({ cls: fc.constantFrom(...classes), ramp: fc.boolean(), lanes: fc.integer({ min: 1, max: 5 }) }), { minLength: 1, maxLength: 4 })
-  /** A grid whose first rows become the given roads, each one crossing the whole sector. */
-  const roadNetwork = (roads: { cls: (typeof classes)[number]; ramp: boolean; lanes: number }[]) => {
-    const response = gridResponse()
-    roads.forEach((road, r) => {
-      const way = response.elements.find((e) => e.type === 'way' && e.id === 1000 + r)!
-      // An autoroute is one-way unless tagged otherwise: its lanes all run one way. Other roads split them in two.
-      const oneWay = road.cls === 'motorway' && !road.ramp
-      way.tags = { highway: road.ramp ? `${road.cls}_link` : road.cls, lanes: String(oneWay ? road.lanes : road.lanes * 2), name: `Route ${r}` }
-    })
-    return buildNetwork(response, bbox)
-  }
-
-  it('propriété volumes de bord : finite, never negative, growing with the DJMA, the edge factor and the ramp coefficient', () => {
-    fc.assert(
-      fc.property(
-        roadsOf,
-        fc.integer({ min: 100, max: 120000 }),
-        fc.integer({ min: 1, max: 50000 }),
-        fc.double({ min: 0, max: 3, noNaN: true }),
-        fc.double({ min: 0, max: 0.5, noNaN: true }),
-        (roads, djma, more, factor, moreFactor) => {
-          const built = roadNetwork(roads)
-          const lat = LAT0
-          const sections = (daily: number) => [{ id: 'mtmd:1', name: 'Route 0', daily, year: 2025, lines: [[[LON0 - 3 * STEP, lat] as [number, number], [LON0 + (SIZE + 3) * STEP, lat] as [number, number]]] }]
-          const at = (daily: number, factor: number) => edgeVolumes(applyEdits({ ...built, edgeSections: sections(daily) }, []), { ...params, rampEdgeFactor: factor })
-          const low = at(djma, factor)
-          const high = at(djma + more, factor + moreFactor)
-          for (const [node, v] of low) {
-            expect(Number.isFinite(v.daily) && v.daily >= 0).toBe(true)
-            expect(high.get(node)!.daily).toBeGreaterThanOrEqual(v.daily)
-            if (v.section) expect(high.get(node)!.daily).toBeGreaterThan(v.daily)
-          }
-          const zones = (edgeTrafficFactor: number) => simulate(input([], { network: built, params: { ...params, edgeTrafficFactor } })).demand.zones
-          const [a, b] = [zones(factor), zones(factor + moreFactor + 0.01)]
-          a.forEach((z, i) => {
-            expect(b[i].throughDaily).toBeGreaterThanOrEqual(z.throughDaily)
-            expect(b[i].exitDaily).toBeGreaterThanOrEqual(z.exitDaily)
-          })
-        },
-      ),
-      { numRuns: 15 },
-    )
-  })
-
-  it('propriété volumes de bord : without DJMA, a ramp coefficient of 1 and lanes within the class default, the volumes are the ones before', () => {
-    fc.assert(
-      fc.property(roadsOf, (roads) => {
-        const net = applyEdits(roadNetwork(roads.map((r) => ({ ...r, lanes: Math.min(r.lanes, r.ramp ? 1 : ROAD_CLASSES[r.cls].lanesPerDirection) }))), [])
-        const before = new Map<number, number>()
-        for (const sg of net.segments) {
-          const spec = ROAD_CLASSES[sg.roadClass]
-          if (!spec.cars) continue
-          const value = Math.max(sg.lanesForward, sg.lanesBackward) * spec.edgeDailyPerLane
-          for (const node of [sg.from, sg.to]) if (net.nodes[node].gateway) before.set(node, Math.max(before.get(node) ?? 0, value))
-        }
-        const after = edgeVolumes(net, { ...params, rampEdgeFactor: 1 })
-        expect(new Map([...after].map(([node, v]) => [node, v.daily]))).toEqual(before)
-      }),
-      { numRuns: 60 },
-    )
-  })
-
-  it('propriété conservation du transit : a gateway hands out exactly its through share when it reaches an exit', () => {
-    const gateway = fc.record({
-      lon: fc.integer({ min: -20, max: 20 }).map((k) => -73.6 + k * 0.001),
-      throughDaily: fc.double({ min: 0, max: 50000, noNaN: true }),
-      exitDaily: fc.oneof(fc.constant(0), fc.double({ min: 1, max: 50000, noNaN: true })),
-      open: fc.boolean(),
-      toInside: fc.boolean(),
-      reach: fc.array(fc.boolean(), { minLength: 8, maxLength: 8 }),
-    })
-    fc.assert(
-      fc.property(fc.array(gateway, { minLength: 2, maxLength: 8 }), fc.integer({ min: 0, max: 3 }), (gates, internalCount) => {
-        const zones: Zone[] = [
-          ...gates.map((g, i) => ({
-            kind: 'gateway' as const,
-            node: i,
-            center: [g.lon, 45.5] as [number, number],
-            homes: 0,
-            activity: 0,
-            hourly: null,
-            throughDaily: g.throughDaily,
-            exitDaily: g.open ? g.exitDaily : 0,
-            servedByTransit: false,
-            truckShare: 0,
-            open: g.open,
-            lines: [],
-            exits: gates.flatMap((_, j) => (g.reach[j] ? [j] : [])),
-            toInside: g.toInside,
-          })),
-          ...Array.from({ length: internalCount }, (_, k) => ({ kind: 'internal' as const, node: 100 + k, center: [-73.6 + k * 0.001, 45.51] as [number, number], homes: 10, activity: 10, hourly: null, throughDaily: 0, exitDaily: 0, servedByTransit: false, truckShare: 0, open: true, lines: [] })),
-        ]
-        const { through } = buildDemand(zones, DEFAULT_DEMAND)
-        const n = zones.length
-        gates.forEach((g, i) => {
-          const reachable = gates.some((h, j) => j !== i && g.reach[j] && h.open && h.exitDaily > 0 && h.lon !== g.lon)
-          const handed = Array.from({ length: n }, (_, j) => through[i * n + j]).reduce((a, b) => a + b, 0)
-          const expected = reachable ? g.throughDaily * (g.toInside ? DEFAULT_DEMAND.throughShare : 1) : 0
-          expect(handed).toBeCloseTo(expected, 3)
-        })
-      }),
-      { numRuns: 300 },
-    )
-  })
-})
-
 describe('cost of the distance', () => {
   const withCost = (carCostPerKm: number) => simulate(input([], { params: { ...params, valueOfTime: { ...params.valueOfTime, carCostPerKm } } })).result
   const carMinutes = (r: typeof base.result) => r.hours.reduce((sum, h) => sum + h.modes.car.avgMinutes, 0)
@@ -1632,171 +1741,442 @@ describe('groupe de cases', () => {
   })
 })
 
-describe('chargement des immeubles sur leur rue', () => {
-  type Element = OverpassResponse['elements'][number]
-  const at = (r: number, c: number) => ({ lat: LAT0 + r * STEP, lon: LON0 + c * STEP })
-  const gridId = (r: number, c: number) => (r + 1) * 100 + (c + 1)
-  const way = (id: number, nodes: { id: number; r: number; c: number }[], tags: Record<string, string>): Element =>
-    ({ type: 'way', id, nodes: nodes.map((p) => p.id), geometry: nodes.map((p) => at(p.r, p.c)), tags })
-  const building = (id: number, r: number, c: number, tag = 'retail', half = 0.05): Element => {
-    const ring = [at(r - half, c - half), at(r - half, c + half), at(r + half, c + half), at(r + half, c - half), at(r - half, c - half)]
-    return { type: 'way', id, nodes: [1, 2, 3, 4, 1], geometry: ring, tags: { building: tag, 'building:levels': '2' } }
-  }
-  const run = (elements: Element[], edits: Edit[] = []) => {
-    const response = gridResponse()
-    response.elements.push(...elements)
-    const net = buildNetwork(response, bbox)
-    return { net, sim: simulate(input(edits, { network: net })) }
-  }
-  /** The street each building fronts, as the engine finds it in the routable core of the scenario. */
-  const frontages = (sim: ReturnType<typeof simulate>) => {
-    const access = gatewayAccess(sim.net, sim.car)
-    const routable = access.reached.map((f, i) => f & access.reaching[i])
-    const find = frontageFinder(sim.net, routable)
-    return sim.net.buildings.filter((b) => b.floorM2 > 0).map((b) => ({ b, front: find(b.center) }))
-  }
-  const segOfWay = (net: typeof network, wayId: number) => net.segments.filter((s) => s.wayId === wayId).map((s) => s.id)
-
-  // A loop inside the block south-east of node (2, 2): a short straight side and a long side with no node of its own.
-  const loop = (): Element[] => [
-    way(9101, [{ id: gridId(2, 2), r: 2, c: 2 }, { id: 9902, r: 2.5, c: 2.3 }], { highway: 'residential', name: 'Boucle courte' }),
-    way(9102, [{ id: gridId(2, 2), r: 2, c: 2 }, { id: 9903, r: 2.1, c: 2.8 }, { id: 9904, r: 2.6, c: 2.85 }, { id: 9902, r: 2.5, c: 2.3 }], { highway: 'residential', name: 'Boucle longue' }),
-    building(9201, 2.35, 2.72),
+describe('right turn on red territory', () => {
+  /** Intersections of the City's 2026-2028 count file that the former rough outline left out. */
+  const COUNTED: [number, number][] = [
+    [-73.648151, 45.588788], [-73.579978, 45.463358], [-73.572981, 45.475045], [-73.57275, 45.474163], [-73.553092, 45.496054], [-73.552953, 45.496346],
+    [-73.552303, 45.486842], [-73.543965, 45.488777], [-73.543644, 45.48934], [-73.542055, 45.488234], [-73.53828, 45.46716],
   ]
 
-  it('charge des voitures sur le côté de boucle que borde un immeuble', () => {
-    const { net, sim } = run(loop())
-    const long = segOfWay(net, 9102)
-    expect(long).toHaveLength(1)
-    expect(frontages(sim).find(({ b }) => b.id === 9201)?.front?.seg).toBe(long[0])
-    expect(daily(sim.result.car, long)).toBeGreaterThan(0)
+  it('bans the turn by default at the counted intersections and on the islands and ends of the agglomeration', () => {
+    const places: [number, number][] = [
+      [-73.89, 45.49], [-73.547, 45.462], [-73.533, 45.518], [-73.527, 45.505], [-73.945, 45.405], [-73.495, 45.69], [-73.63, 45.605],
+    ]
+    for (const [lon, lat] of [...COUNTED, ...places]) {
+      expect(onIslandOfMontreal(lon, lat), `${lon}, ${lat}`).toBe(true)
+      expect(rightOnRedDefault(lon, lat), `${lon}, ${lat}`).toBe(false)
+    }
   })
 
-  // A cul-de-sac of three segments from node (2, 4), with a building by its last one.
-  const culDeSac = (): Element[] => [
-    way(9111, [{ id: gridId(2, 4), r: 2, c: 4 }, { id: 9912, r: 2.25, c: 4.2 }], { highway: 'residential', name: 'Impasse' }),
-    way(9112, [{ id: 9912, r: 2.25, c: 4.2 }, { id: 9913, r: 2.5, c: 4.4 }], { highway: 'residential', name: 'Impasse' }),
-    way(9113, [{ id: 9913, r: 2.5, c: 4.4 }, { id: 9914, r: 2.75, c: 4.6 }], { highway: 'residential', name: 'Impasse' }),
-    building(9211, 2.72, 4.5),
-  ]
-
-  it('charge des voitures sur le dernier tronçon d’un cul-de-sac', () => {
-    const { net, sim } = run(culDeSac())
-    const last = segOfWay(net, 9113)
-    expect(frontages(sim).find(({ b }) => b.id === 9211)?.front?.seg).toBe(last[0])
-    expect(daily(sim.result.car, last)).toBeGreaterThan(0)
+  it('leaves Laval, the south shore and the other neighbours out', () => {
+    const neighbours: [number, number][] = [
+      [-73.68, 45.567], [-73.65, 45.615], [-73.75, 45.555], [-73.515, 45.535], [-73.505, 45.5], [-73.49, 45.455],
+      [-73.45, 45.59], [-73.68, 45.4], [-73.95, 45.385], [-73.485, 45.72], [-73.89, 45.535],
+    ]
+    for (const [lon, lat] of neighbours) expect(onIslandOfMontreal(lon, lat), `${lon}, ${lat}`).toBe(false)
   })
 
-  /** Generated sectors: the test grid with cul-de-sacs, loops, a cycle path and buildings in the blocks, some streets closed. */
-  const sector = fc
-    .record({
-      spurs: fc.array(fc.record({ r: fc.integer({ min: 0, max: 5 }), c: fc.integer({ min: 0, max: 5 }), parts: fc.integer({ min: 1, max: 3 }), loop: fc.boolean() }), { maxLength: 4 }),
-      places: fc.array(fc.record({ r: fc.double({ min: 0.05, max: 5.95, noNaN: true }), c: fc.double({ min: 0.05, max: 5.95, noNaN: true }), tag: fc.constantFrom('retail', 'apartments', 'office') }), { maxLength: 6 }),
-      cycle: fc.boolean(),
-      closed: fc.array(fc.nat(), { maxLength: 2 }),
-    })
-    .map(({ spurs, places, cycle, closed }) => {
-      const elements: Element[] = []
-      let next = 20000
-      const blocks = new Set<string>()
-      for (const s of spurs) {
-        // One street per block, so that two generated streets never cross without a node.
-        if (blocks.has(`${s.r}:${s.c}`)) continue
-        blocks.add(`${s.r}:${s.c}`)
-        const points = [{ id: gridId(s.r, s.c), r: s.r, c: s.c }]
-        for (let k = 1; k <= s.parts; k++) points.push({ id: next++, r: s.r + (0.7 * k) / s.parts, c: s.c + 0.15 + (0.25 * k) / s.parts })
-        for (let k = 1; k < points.length; k++) elements.push(way(next++, [points[k - 1], points[k]], { highway: 'residential' }))
-        const end = points[points.length - 1]
-        if (s.loop) elements.push(way(next++, [end, { id: next++, r: s.r + 0.85, c: s.c + 0.85 }, { id: next++, r: s.r + 0.2, c: s.c + 0.8 }, points[0]], { highway: 'residential' }))
-        elements.push(building(next++, end.r - 0.05, end.c + 0.08))
+  it('keeps every point within 50 m of a counted intersection in the territory', () => {
+    const metresPerDegree = 111320
+    fc.assert(
+      fc.property(fc.constantFrom(...COUNTED), fc.double({ min: 0, max: 50, noNaN: true }), fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }), ([lon, lat], metres, angle) => {
+        const x = lon + (metres * Math.cos(angle)) / (metresPerDegree * Math.cos((lat * Math.PI) / 180))
+        const y = lat + (metres * Math.sin(angle)) / metresPerDegree
+        expect(onIslandOfMontreal(x, y)).toBe(true)
+      }),
+    )
+  })
+
+  it('outlines the territory with a simple ring: no two non-adjacent sides touch', () => {
+    type P = [number, number]
+    const side = (a: P, b: P, c: P) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+    const overlap = (a: P, b: P, c: P, d: P) => [0, 1].every((k) => Math.max(a[k], b[k]) >= Math.min(c[k], d[k]) && Math.max(c[k], d[k]) >= Math.min(a[k], b[k]))
+    const n = MONTREAL_AGGLOMERATION.length
+    // Every pair rather than a random draw: there are only a few thousand.
+    for (let i = 0; i < n; i++)
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue
+        const [a, b, c, d] = [i, i + 1, j, j + 1].map((k) => MONTREAL_AGGLOMERATION[k % n])
+        const touch = overlap(a, b, c, d) && side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0
+        expect(touch, `sides ${i} and ${j}`).toBe(false)
       }
-      if (cycle) elements.push(way(next++, [{ id: next++, r: 2.2, c: 0.2 }, { id: next++, r: 2.8, c: 0.8 }], { highway: 'cycleway' }), building(next++, 2.55, 0.45))
-      for (const p of places) elements.push(building(next++, p.r, p.c, p.tag, 0.03))
-      return { elements, closed }
-    })
-  const closures = (net: typeof network, closed: number[]): Edit[] => closed.map((k) => ({ kind: 'close', segId: k % net.segments.length }))
-  const runs = { numRuns: 8 }
+  })
 
-  it('rue la plus proche : tout tronçon ouvert bordé d’un immeuble porte des voitures', () => {
+  it('allows the turn by default exactly outside the territory', () => {
     fc.assert(
-      fc.property(sector, ({ elements, closed }) => {
-        const first = run(elements)
-        const { sim } = run(elements, closures(first.net, closed))
-        for (const { b, front } of frontages(sim)) {
-          if (!front) continue
-          expect(daily(sim.result.car, [front.seg]), `immeuble ${b.id}, tronçon ${front.seg}`).toBeGreaterThan(0)
-        }
+      fc.property(fc.double({ min: -74.2, max: -73.3, noNaN: true }), fc.double({ min: 45.3, max: 45.8, noNaN: true }), (lon, lat) => {
+        expect(rightOnRedDefault(lon, lat)).toBe(!onIslandOfMontreal(lon, lat))
       }),
-      runs,
     )
   })
 
-  it('conservation de la demande : les zones gardent les logements et l’activité de tous les lieux', () => {
+  it('lets a rule on the intersection win over the default, inside the territory and outside it', () => {
+    const node = network.signals[0].node
     fc.assert(
-      fc.property(sector, ({ elements }) => {
-        const { net, sim } = run(elements)
-        const internal = sim.demand.zones.filter((z) => z.kind === 'internal')
-        let homes = 0
-        let activity = 0
-        for (const b of net.buildings) {
-          const hundreds = b.floorM2 / 100
-          const kind = buildingKindIn(b, params)
-          homes += kind === 'residential' ? hundreds : kind === 'other' ? hundreds * params.otherHomeShare : 0
-          activity += hundreds * params.attraction[kind]
+      fc.property(fc.boolean(), fc.boolean(), (outside, allowed) => {
+        const net = outside ? { ...network, nodes: network.nodes.map((n) => ({ ...n, lon: n.lon + 1 })) } : network
+        expect(onIslandOfMontreal(net.nodes[node].lon, net.nodes[node].lat)).toBe(!outside)
+        const into = (edits: Edit[]) => {
+          const g = buildGraph(applyEdits(net, edits), 'car')
+          return new Set([...Array(g.nLinks).keys()].filter((k) => g.to[k] === node).map((k) => g.rightOnRed[k]))
         }
-        for (const p of net.activityPoints) activity += p.kind === 'other' ? params.attraction.point : params.attraction[p.kind]
-        expect(internal.reduce((s, z) => s + z.homes, 0)).toBeCloseTo(homes, 6)
-        expect(internal.reduce((s, z) => s + z.activity, 0)).toBeCloseTo(activity, 6)
-        // Each zone's access routes carry at most all of its vehicles on a link.
-        for (const z of internal) for (const share of [...(z.access?.outShares ?? []), ...(z.access?.inShares ?? [])]) expect(share).toBeLessThanOrEqual(1 + 1e-9)
+        expect([...into([])]).toEqual([outside ? 1 : 0])
+        expect([...into([{ kind: 'rightOnRed', node, allowed }])]).toEqual([allowed ? 1 : 0])
       }),
-      runs,
+    )
+  })
+})
+
+describe('codes de mouvement : la grille de rues de Montréal', () => {
+  const CODES = ['N', 'S', 'E', 'W'].flatMap((d) => ['LT', 'T', 'RT'].map((turn) => `${d}B${turn}`))
+  const SUFFIX = ['T', 'LT', 'RT']
+  type Streets = { centre: [number, number]; headings: number[]; allWayStop?: boolean }
+
+  /** One two-way street per heading around a signal or an all-way stop: a car on it travels towards that heading when it arrives. */
+  function junction({ centre, headings, allWayStop }: Streets, shiftLon = 0) {
+    const leaf = (heading: number): [number, number] => {
+      const rad = (heading * Math.PI) / 180
+      return [centre[0] - (0.001 * Math.sin(rad)) / Math.cos((centre[1] * Math.PI) / 180), centre[1] - 0.001 * Math.cos(rad)]
+    }
+    const at = ([lon, lat]: [number, number]) => ({ lon: lon + shiftLon, lat })
+    const elements = headings.map((heading, i) => ({ type: 'way' as const, id: i + 1, nodes: [100 + i, 1], geometry: [at(leaf(heading)), at(centre)], tags: { highway: 'residential', name: `Rue ${i}` } }))
+    const built = buildNetwork({ elements }, [centre[0] + shiftLon - 0.004, centre[1] - 0.004, centre[0] + shiftLon + 0.004, centre[1] + 0.004])
+    const node = built.nodes.findIndex((n) => n.lon === centre[0] + shiftLon && n.lat === centre[1])
+    const net = applyEdits(built, [
+      allWayStop ? { kind: 'stops', node, segIds: built.segments.map((sg) => sg.id) } : { kind: 'signal', node, cycleS: 90, mainGreenShare: 0.6, leftPhaseShare: 0 },
+      { kind: 'rightOnRed', node, allowed: false },
+    ])
+    const ends = net.nodes.map((_, i) => i).filter((i) => i !== node)
+    const zones = ends.map((end) => ({ kind: 'gateway' as const, node: end, center: [net.nodes[end].lon, net.nodes[end].lat] as [number, number], homes: 0, activity: 0, throughDaily: 0, exitDaily: 0, servedByTransit: false, truckShare: 0, open: true, lines: [], hourly: null }))
+    const n = zones.length
+    const external = Float64Array.from({ length: n * n }, (_, k) => (k % (n + 1) === 0 ? 0 : 600))
+    const demand = { zones, outbound: new Float64Array(n * n), inbound: new Float64Array(n * n), external, through: new Float64Array(n * n) }
+    const g = buildGraph(net, 'car')
+    // One loaded hour: the names do not depend on the hour, and 24 of them would slow the properties down.
+    const peak = Array.from({ length: 24 }, (_, h) => (h === 8 ? 1 : 0))
+    const turns = assignDay(g, buildGraph(net, 'bike'), demand, params, [], net.segments.length * 2, { through: peak, local: peak }, () => {}).turns
+    const headIn = (slot: number) => g.headIn[g.slot.indexOf(slot)]
+    return { net, node, turns, headIn }
+  }
+
+  const apart = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180)
+  // Drawn in thousandths of a degree: `fc.double` would crowd the headings near 0.
+  const bearingArb = fc.integer({ min: 0, max: 359_999 }).map((m) => m / 1000)
+  // At least 40° apart, so that two streets never run along each other.
+  const headings = fc.array(bearingArb, { minLength: 3, maxLength: 4 }).filter((list) =>
+    list.every((a, i) => list.every((b, j) => i === j || apart(a, b) >= 40)),
+  )
+  const point = (west: number, east: number, south: number, north: number) =>
+    fc.tuple(fc.double({ min: west, max: east, noNaN: true }), fc.double({ min: south, max: north, noNaN: true }))
+  // The arms are about 111 m long: the centre decides, as the movements are named at the node.
+  const inside = point(-73.99, -73.48, 45.4, 45.7).filter(([lon, lat]) => onIslandOfMontreal(lon, lat))
+  const outside = point(-79, -64, 45, 52).filter(([lon, lat]) => !onIslandOfMontreal(lon, lat))
+  const anywhere = fc.oneof(inside, outside)
+
+  it('nomme NBT, EBT, SBT et WBT les voitures tout droit aux caps 303°, 33°, 123° et 213° dans l’agglomération', () => {
+    const grid = [303, 33, 123, 213]
+    const { turns, headIn } = junction({ centre: [-73.58, 45.53], headings: grid })
+    const straight = turns.filter((t) => t.kind === 0).map((t) => [Math.round(headIn(t.inSlot)), t.code])
+    expect(Object.fromEntries(straight)).toEqual({ 303: 'NBT', 33: 'EBT', 123: 'SBT', 213: 'WBT' })
+  })
+
+  it('propriété : dans l’agglomération, la direction du code est celle que matchSites donne à l’approche', () => {
+    fc.assert(
+      fc.property(fc.record({ centre: inside, headings, allWayStop: fc.boolean() }), (streets) => {
+        const { net, node, turns, headIn } = junction(streets)
+        const site: CountSite = { id: 'montreal:1', source: 'montreal', name: 'C1', lon: net.nodes[node].lon, lat: net.nodes[node].lat, target: 'node', hourly: {}, daily: null, year: null }
+        const [match] = matchSites(net, [site])
+        expect(turns.length).toBeGreaterThan(0)
+        for (const t of turns) {
+          // Within 0.001° of a diagonal of the grid, the Float32 heading may round to the other side.
+          if (Math.abs(((headIn(t.inSlot) + 57) % 90) - 45) < 0.001) continue
+          expect(t.code.slice(0, 2), `cap ${headIn(t.inSlot)}`).toBe(`${match.directions![match.slots.indexOf(t.inSlot)]}B`)
+        }
+      }),
     )
   })
 
-  it('slots alignés : mêmes tronçons et mêmes slots entre scénarios et entre modes', () => {
+  it('propriété : hors de l’agglomération, le code reste géographique', () => {
     fc.assert(
-      fc.property(sector, ({ elements, closed }) => {
-        const reference = run(elements)
-        const scenario = run(elements, closures(reference.net, closed))
-        expect(scenario.net.segments.map((s) => [s.id, s.from, s.to])).toEqual(reference.net.segments.map((s) => [s.id, s.from, s.to]))
-        const nSlots = reference.net.segments.length * 2
-        for (const { sim } of [reference, scenario]) {
-          expect(sim.result.nSlots).toBe(nSlots)
-          for (const key of ['car', 'carThrough', 'bike', 'bus', 'truck'] as const) for (const hour of sim.result[key]) expect(hour.length).toBe(nSlots)
-          for (const z of sim.demand.zones) for (const l of [...(z.access?.outLinks ?? []), ...(z.access?.inLinks ?? [])]) expect(sim.car.slot[l]).toBeLessThan(nSlots)
-        }
+      fc.property(fc.record({ centre: outside, headings }), (streets) => {
+        const { turns, headIn } = junction(streets)
+        expect(turns.length).toBeGreaterThan(0)
+        for (const t of turns) expect(t.code).toBe(['NB', 'EB', 'SB', 'WB'][Math.round(headIn(t.inSlot) / 90) % 4] + SUFFIX[t.kind])
       }),
-      runs,
     )
   })
 
-  it('chargement sur tronçon ouvert : aucune zone ni aucun volume sur un tronçon fermé, hors du cœur ou interdit aux voitures', () => {
+  it('propriété : le code est l’un des 12 codes de comptage et son suffixe suit le virage, partout', () => {
     fc.assert(
-      fc.property(sector, ({ elements, closed }) => {
-        const first = run(elements)
-        const { sim } = run(elements, closures(first.net, closed))
-        const access = gatewayAccess(sim.net, sim.car)
-        const routable = (node: number) => access.reached[node] === 1 && access.reaching[node] === 1
-        const usable = (segId: number) => {
-          const sg = sim.net.segments[segId]
-          return sg.status === 'open' && ROAD_CLASSES[sg.roadClass].cars
+      fc.property(fc.record({ centre: anywhere, headings }), (streets) => {
+        for (const t of junction(streets).turns) {
+          expect(CODES).toContain(t.code)
+          expect(t.code.slice(2)).toBe(SUFFIX[t.kind])
         }
-        // A zone outside the core loads onto a part linked to gateways, and its places front streets of that part alone.
-        const isolated = access.isolated
-        for (const z of sim.demand.zones) {
-          if (z.kind !== 'internal') continue
-          const inside = z.entries ? (node: number) => isolated.has(node) : routable
-          expect(inside(z.node)).toBe(true)
-          for (const f of z.frontage ?? []) {
-            expect(usable(f.seg)).toBe(true)
-            expect(inside(sim.net.segments[f.seg].from) && inside(sim.net.segments[f.seg].to)).toBe(true)
+      }),
+    )
+    fc.assert(
+      fc.property(bearingArb, fc.constantFrom(0, 57), fc.constantFrom(0 as const, 1 as const, 2 as const), (heading, rotation, kind) => {
+        const code = movementCode(heading + rotation, kind)
+        expect(CODES).toContain(code)
+        expect(code.slice(2)).toBe(SUFFIX[kind])
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  it('propriété : la grille ne change que le code, pas les voitures, les délais, les virages ni les approches', () => {
+    // Whole degrees off the 35° limit of a straight movement, which a move in longitude could otherwise cross by rounding.
+    const whole = fc.array(fc.integer({ min: 0, max: 359 }), { minLength: 3, maxLength: 4 }).filter((list) =>
+      list.every((a, i) => list.every((b, j) => i === j || (apart(a, b) >= 40 && Math.abs(apart(a, b + 180) - 35) > 0.5))),
+    )
+    fc.assert(
+      fc.property(whole, (list) => {
+        const streets: Streets = { centre: [-73.58, 45.53], headings: list }
+        const [island, east] = [junction(streets), junction(streets, 1)]
+        expect(onIslandOfMontreal(east.net.nodes[east.node].lon, east.net.nodes[east.node].lat)).toBe(false)
+        const shape = ({ turns }: typeof island) => turns.map((t) => [t.node, t.inSlot, t.outSlot, t.kind])
+        expect(island.turns.length).toBeGreaterThan(0)
+        expect(shape(east)).toEqual(shape(island))
+        island.turns.forEach((t, i) => {
+          for (let h = 0; h < 24; h++) {
+            expect(east.turns[i].vph[h]).toBeCloseTo(t.vph[h], 2)
+            expect(east.turns[i].delayS[h]).toBeCloseTo(t.delayS[h], 2)
           }
-          for (const l of [...(z.access?.outLinks ?? []), ...(z.access?.inLinks ?? [])]) expect(usable(sim.car.slot[l] >> 1)).toBe(true)
-        }
-        for (const sg of sim.net.segments) if (!usable(sg.id)) expect(daily(sim.result.car, [sg.id])).toBe(0)
+        })
       }),
-      runs,
     )
+  })
+})
+
+describe('voies du graphe auto', () => {
+  const classes = (Object.keys(ROAD_CLASSES) as RoadClass[]).filter((c) => ROAD_CLASSES[c].cars)
+  const street = fc.record({ roadClass: fc.constantFrom(...classes), ramp: fc.boolean() })
+  /** The car graph of the grid, every street given the same class and lane count. */
+  const graphOf = (extra: object, net: Network = network) => buildGraph(applyEdits({ ...net, segments: net.segments.map((sg) => ({ ...sg, ...extra })) }, []), 'car')
+  const parking = { left: 'parallel', right: 'parallel', source: 'osm' }
+  /** The grid with an all-way stop on one corner and a yield on another, on top of its signal. */
+  const controlled: Network = {
+    ...network,
+    stops: [10, 20].map((node, i) => ({ node, segIds: network.segments.filter((sg) => sg.from === node || sg.to === node).map((sg) => sg.id), yield: i === 1 })),
+  }
+  const count = fc.oneof(fc.double({ min: 0, max: 2000, noNaN: true }), fc.double({ min: 0, noNaN: true, noDefaultInfinity: true }), fc.constantFrom(Number.MIN_VALUE, 1e-50, 1e-3, 1000, 1e36, Number.MAX_VALUE))
+
+  it('voies et capacités finies à l’import d’un tag lanes=1e308, le réseau gardant la valeur', () => {
+    const response = gridResponse()
+    for (const element of response.elements) if (element.type === 'way' && element.tags?.highway) element.tags.lanes = '1e308'
+    const imported = buildNetwork(response, bbox)
+    expect(imported.segments[0].lanesForward).toBe(5e307)
+    const graph = buildGraph(applyEdits(imported, []), 'car')
+    expect(graph.nLinks).toBeGreaterThan(0)
+    expect([...graph.capacity, ...graph.lanes, ...graph.leftLanes].filter((v) => !Number.isFinite(v))).toEqual([])
+  })
+
+  it('une rue à 1e-50 voie ne donne ni temps, ni retard, ni heures de retard non finis', () => {
+    const tiny: Network = { ...network, segments: network.segments.map((sg, i) => (i ? sg : { ...sg, lanesForward: 1e-50, lanesBackward: 1e-50 })) }
+    const { car, result } = simulate(input([], { network: tiny }))
+    const values = [
+      ...result.carTime.flatMap((times) => [...car.slot].map((slot) => times[slot])),
+      ...result.carControlDelay.flatMap((delays) => [...car.slot].map((slot) => delays[slot])),
+      ...result.hours.map((h) => h.carDelayHours),
+    ]
+    expect(values.filter((v) => !Number.isFinite(v))).toEqual([])
+  })
+
+  it('propriété : un sens a un lien auto exactement quand le réseau lui donne plus de 0 voie, et le réseau garde sa valeur', () => {
+    const some = fc.oneof(fc.constant(0), count)
+    fc.assert(
+      fc.property(street, some, some, (kind, forward, backward) => {
+        const net: Network = { ...network, segments: network.segments.map((sg) => ({ ...sg, ...kind, lanesForward: forward, lanesBackward: backward })) }
+        const scenario = applyEdits(net, [])
+        const graph = buildGraph(scenario, 'car')
+        expect(new Set(graph.slot)).toEqual(new Set(net.segments.flatMap((sg) => [...(forward > 0 ? [sg.id * 2] : []), ...(backward > 0 ? [sg.id * 2 + 1] : [])])))
+        expect(scenario.segments.filter((sg) => sg.lanesForward !== forward || sg.lanesBackward !== backward)).toEqual([])
+      }),
+      { examples: [[{ roadClass: 'residential', ramp: false }, 1e-50, 0]] },
+    )
+  })
+
+  it('propriété : jusqu’à 1000 voies par sens, voies et capacité d’un lien sans feu ni arrêt telles quelles', () => {
+    const bare: Network = { ...network, signals: [], stops: [] }
+    fc.assert(
+      fc.property(street, fc.oneof(fc.double({ min: 1e-3, max: 1000, noNaN: true }), fc.constantFrom(0, 1e-3, 1000)), ({ roadClass, ramp }, n) => {
+        const graph = graphOf({ roadClass, ramp, lanesForward: n, lanesBackward: n }, bare)
+        expect(graph.nLinks).toBe(n > 0 ? bare.segments.length * 2 : 0)
+        expect(new Set(graph.lanes)).toEqual(new Set(n > 0 ? [Math.fround(n)] : []))
+        expect(new Set(graph.capacity)).toEqual(new Set(n > 0 ? [Math.fround(capacityVph(roadClass, n, ramp))] : []))
+      }),
+    )
+  })
+
+  it('propriété : avec feu, arrêts et stationnement, la capacité ne baisse jamais quand le nombre de voies monte', () => {
+    fc.assert(
+      fc.property(street, count, count, fc.boolean(), (kind, a, b, parked) => {
+        const [low, high] = [Math.min(a, b), Math.max(a, b)].map((n) => graphOf({ ...kind, lanesForward: n, lanesBackward: n, parking: parked ? parking : undefined }, controlled))
+        expect([...high.capacity, ...high.lanes, ...high.leftLanes].filter((v) => !Number.isFinite(v))).toEqual([])
+        // A direction with no lane has no link.
+        if (low.nLinks === 0) return
+        expect([...low.capacity].filter((v, i) => v > high.capacity[i])).toEqual([])
+      }),
+    )
+  })
+})
+
+describe('autobus sans horaire : relations d’une même ligne', () => {
+  type Line = Network['transitLines'][number]
+  type Tags = Pick<Line, 'ref' | 'network' | 'operator'>
+  const line = (id: number, wayIds: number[], tags: Tags): Line => ({ id, name: '', wayIds, ...tags })
+  const run = (transitLines: Line[], p = params) => simulate(input([], { network: { ...network, transitLines }, params: p }))
+  const every = (perHour: number) => ({ ...params, busesPerHour: Array<number>(24).fill(perHour) })
+  const slotsOf = (way: number) => network.segments.filter((sg) => sg.wayId === way).flatMap((sg) => [sg.id * 2, sg.id * 2 + 1])
+  const buses = (sim: ReturnType<typeof simulate>, p = params) => sampleTrips(sim, p, 8, 400).trips.filter((t) => t.mode === 'bus')
+  const stm = (ref: string): Tags => ({ network: 'STM', ref })
+  const writings: [string, string][] = [['1', '1'], ['107-N', '107-S'], ['100 E', '100 O']]
+
+  it.each(writings)('donne à chaque sens de la rue une fois la fréquence par défaut : %s et %s', (there, back) => {
+    const sim = run([line(1, [1003], stm(there)), line(2, [1003], stm(back))])
+    for (const slot of slotsOf(1003)) expect(sim.result.bus[8][slot]).toBeCloseTo(params.busesPerHour[8], 3)
+  })
+
+  const osmLines = (...tags: Tags[]) => busLines(applyEdits({ ...network, transitLines: tags.map((t, i) => line(i + 1, [1003], t)) }, [])).map((l) => l.osmLine)
+
+  it.each<[string, Tags, Tags]>([
+    ['même numéro', stm('1'), stm('1')],
+    ['sens après un trait d’union', stm('107-N'), stm('107-S')],
+    ['sens après une espace, face au numéro seul', stm('100 S'), stm('100')],
+    ['lettres collées opposées', stm('12E'), stm('12O')],
+    ['lettres collées nord et sud', stm('12N'), stm('12S')],
+    ['exploitant à défaut de réseau', { operator: 'STM', ref: '1' }, { operator: 'STM', ref: '1' }],
+    ['réseau de l’une, exploitant de l’autre', stm('1'), { operator: 'STM', ref: '1' }],
+    ['même réseau, exploitants différents', { network: 'STM', operator: 'A', ref: '1' }, { network: 'STM', operator: 'B', ref: '1' }],
+  ])('réunit deux relations : %s', (_, a, b) => {
+    const [first, second] = osmLines(a, b)
+    expect(first).toBeDefined()
+    expect(second).toBe(first)
+  })
+
+  it.each<[string, Tags, Tags]>([
+    ['même numéro de deux réseaux', { network: 'RTC', ref: '1' }, { network: 'CTRP', ref: '1' }],
+    ['numéro vide', stm(''), stm('')],
+    ['ni réseau ni exploitant', { ref: '1' }, { ref: '1' }],
+    ['réseau et exploitant vides', { network: '', operator: '', ref: '1' }, { network: '', operator: '', ref: '1' }],
+    ['34E face à 34', stm('34E'), stm('34')],
+    ['11A face à 11', stm('11A'), stm('11')],
+    ['34E face à un 34O d’un autre réseau', stm('34E'), { network: 'RTL', ref: '34O' }],
+    ['lettres collées non opposées', stm('12E'), stm('12N')],
+  ])('garde séparées deux relations : %s', (_, a, b) => {
+    const [first, second] = osmLines(a, b)
+    expect(first === undefined || first !== second).toBe(true)
+  })
+
+  it('garde la fréquence par défaut sur une rue où une seule des deux passe', () => {
+    const sim = run([line(1, [1003, 1001], stm('1')), line(2, [1003, 1005], stm('1'))])
+    for (const way of [1001, 1003, 1005]) for (const slot of slotsOf(way)) expect(sim.result.bus[8][slot]).toBeCloseTo(params.busesPerHour[8], 3)
+  })
+
+  const someWays = fc.shuffledSubarray([1001, 1003, 1005, 2002, 2004], { minLength: 1, maxLength: 3 })
+  const perHour = fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 200 }), fc.double({ min: 0, max: 60, noNaN: true }))
+
+  it('propriété : ajouter la relation du retour sur les mêmes rues ne change pas les autobus par tronçon', () => {
+    fc.assert(
+      fc.property(perHour, someWays, fc.constantFrom(...writings), (frequency, ways, [there, back]) => {
+        const p = every(frequency)
+        const one = run([line(1, ways, stm(there))], p)
+        const both = run([line(1, ways, stm(there)), line(2, [...ways].reverse(), stm(back))], p)
+        expect(both.result.bus).toEqual(one.result.bus)
+      }),
+      { numRuns: 15, examples: [[8, [1003], ['107-N', '107-S']]] },
+    )
+  })
+
+  /** Des relations avec la ligne que chacune doit donner : `null` quand elle compte pour elle seule. */
+  const tagged: [Tags, string | null][] = [
+    [stm('1'), 'STM 1'],
+    [stm('1-N'), 'STM 1'],
+    [{ operator: 'STM', ref: '1 S' }, 'STM 1'],
+    [stm('2'), 'STM 2'],
+    [{ network: 'RTC', ref: '1' }, 'RTC 1'],
+    [stm(''), null],
+    [{ ref: '1' }, null],
+  ]
+  const drawn = fc.array(fc.record({ tags: fc.constantFrom(...tagged), ways: someWays }), { minLength: 1, maxLength: 6 })
+  const linesOf = (list: { tags: [Tags, string | null]; ways: number[] }[]) => list.map((l, i) => line(i + 1, l.ways, l.tags[0]))
+
+  it('propriété : un sens de rue reçoit la fréquence par défaut fois le nombre de lignes distinctes qui y passent', () => {
+    fc.assert(
+      fc.property(drawn, perHour, (list, frequency) => {
+        const sim = run(linesOf(list), every(frequency))
+        for (const way of [1001, 1003, 1005, 2002, 2004]) {
+          const distinct = new Set(list.flatMap((l, i) => (l.ways.includes(way) ? [l.tags[1] ?? i] : []))).size
+          for (const slot of slotsOf(way)) expect(sim.result.bus[8][slot]).toBeCloseTo(frequency * distinct, 2)
+        }
+      }),
+      { numRuns: 20 },
+    )
+  })
+
+  it('propriété : l’ordre des relations ne change ni les autobus par tronçon ni le nombre d’autobus montrés', () => {
+    const shuffled = drawn.map(linesOf).chain((lines) => fc.tuple(fc.constant(lines), fc.shuffledSubarray(lines, { minLength: lines.length })))
+    fc.assert(
+      fc.property(shuffled, ([lines, other]) => {
+        const first = run(lines)
+        const second = run(other)
+        second.result.bus.forEach((hour, h) => hour.forEach((v, slot) => expect(v).toBeCloseTo(first.result.bus[h][slot], 3)))
+        expect(buses(second)).toHaveLength(buses(first).length)
+      }),
+      { numRuns: 15 },
+    )
+  })
+
+  it('propriété : sans deux relations d’une même ligne, les autobus et les trajets montrés sont ceux de relations sans réseau', () => {
+    const distinct = fc.uniqueArray(fc.record({ tags: fc.constantFrom(...tagged), ways: someWays }), { minLength: 1, maxLength: 4, selector: (l) => l.tags[1] ?? l })
+    fc.assert(
+      fc.property(distinct, (list) => {
+        const lines = linesOf(list)
+        const sim = run(lines)
+        const before = run(lines.map(({ id, name, wayIds, ref }) => ({ id, name, wayIds, ref })))
+        expect(sim.result.bus).toEqual(before.result.bus)
+        expect(buses(sim)).toEqual(buses(before))
+      }),
+      { numRuns: 15 },
+    )
+  })
+
+  it('propriété : la meilleure ligne d’une origine et son attente restent les mêmes', () => {
+    // L'affectation s'arrête à sa première étape, l'heure 0 : la même fréquence à toutes les heures y met des autobus.
+    const p = every(6)
+    const transitAt0 = (transitLines: Line[]) => {
+      const { car, bike, demand, net } = run(transitLines, p)
+      const factors = { through: Array<number>(24).fill(1), local: Array<number>(24).fill(1) }
+      const steps = assignDaySteps(car, bike, demand, p, busLines(net), net.segments.length * 2, factors, () => {})
+      const step = steps.next()
+      if (step.done) throw new Error('aucune étape')
+      return [...step.value.hour.transit]
+    }
+    fc.assert(
+      fc.property(drawn, (list) => {
+        const lines = linesOf(list)
+        expect(transitAt0(lines)).toEqual(transitAt0(lines.map(({ id, name, wayIds, ref }) => ({ id, name, wayIds, ref }))))
+      }),
+      { numRuns: 15, examples: [[[{ tags: tagged[0], ways: [1003] }, { tags: tagged[1], ways: [1003] }]]] },
+    )
+    expect(transitAt0([line(1, [1003], stm('1'))]).some(Number.isFinite)).toBe(true)
+  })
+
+  it('montre pour les deux relations d’une ligne sur les mêmes rues les autobus d’une seule', () => {
+    const p = every(120)
+    const one = buses(run([line(1, [1003], stm('107-N'))], p), p)
+    const both = buses(run([line(1, [1003], stm('107-N')), line(2, [1003], stm('107-S'))], p), p)
+    expect(one.length).toBeGreaterThan(0)
+    expect(both).toHaveLength(one.length)
+  })
+
+  it('parcourt les rues propres à chaque relation sans doubler les autobus', () => {
+    const p = every(120)
+    const one = buses(run([line(1, [1001], stm('1'))], p), p)
+    const sim = run([line(1, [1001], stm('1')), line(2, [1005], stm('1'))], p)
+    const both = buses(sim, p)
+    const ridden = new Set(both.flatMap((t) => t.slots.map((slot) => sim.net.segments[slot >> 1].wayId)))
+    expect([...ridden].sort()).toEqual([1001, 1005])
+    expect(both.length).toBeLessThan(2 * one.length)
+  })
+
+  it('garde le réseau et l’exploitant de la relation à l’import, et aucun champ quand la balise manque', () => {
+    const response = gridResponse()
+    const relation = (id: number, tags: Record<string, string>) => ({ type: 'relation' as const, id, members: [{ type: 'way' as const, ref: 1003, role: '' }], tags: { route: 'bus', ref: '1', ...tags } })
+    response.elements.push(relation(78, { network: 'STM', operator: 'Société' }), relation(79, {}))
+    const [, tagged, bare] = buildNetwork(response, bbox).transitLines
+    expect(tagged).toMatchObject({ network: 'STM', operator: 'Société' })
+    expect(Object.keys(bare)).toEqual(['id', 'ref', 'name', 'wayIds'])
   })
 })

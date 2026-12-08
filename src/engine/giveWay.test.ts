@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { controlDelay } from './assign'
-import { applyEdits, buildGraph } from './graph'
+import { applyEdits, buildGraph, type ScenarioNetwork } from './graph'
 import { DEFAULT_DEMAND } from './demand'
 import { holdsAtStop, sampleTrips, simulate } from './simulate'
 import { buildNetwork, streetsQuery, type OverpassResponse } from './osm'
 import { approachSign, stopsEdit, type ApproachSign } from '../ui/stopControl'
+import type { Edit, Network, StopControl } from './types'
 
 const LAT = 45.5
 const LON = -73.6
@@ -308,6 +309,7 @@ describe('signs on one-way streets leaving an intersection', () => {
         for (const c of net.stops) {
           // At least one approach, each touching the node and carrying cars toward it; the yields are among them.
           expect(c.segIds.length).toBeGreaterThan(0)
+          expect(new Set(c.segIds).size).toBe(c.segIds.length)
           for (const id of c.segIds) {
             const sg = net.segments[id]
             expect(sg.from === c.node || sg.to === c.node).toBe(true)
@@ -328,6 +330,149 @@ describe('signs on one-way streets leaving an intersection', () => {
   })
 })
 
+describe('cutting a street that ends at a signed intersection', () => {
+  /** Two four-way intersections joined by a bent street. Half of the side streets are drawn toward their intersection, half away from it. */
+  function twoCrossings(): Network {
+    const way = (id: number, nodes: number[], geometry: { lon: number; lat: number }[]) => ({ type: 'way', id, nodes, geometry, tags: { highway: 'residential' } })
+    const elements = [way(1, [100, 102, 101], [pt(-1, 0), pt(0, 0.2), pt(1, 0)])]
+    for (const [i, x] of [-1, 1].entries()) {
+      const junction = 100 + i
+      elements.push(
+        way(10 + i, [200 + i, junction], [pt(2 * x, 0), pt(x, 0)]),
+        way(20 + i, [junction, 300 + i], [pt(x, 0), pt(x, 1)]),
+        way(30 + i, [400 + i, junction], [pt(x, -1), pt(x, 0)]),
+      )
+    }
+    return buildNetwork({ elements } as OverpassResponse, bbox)
+  }
+  const base = twoCrossings()
+  const touches = (sg: { from: number; to: number }, node: number) => sg.from === node || sg.to === node
+  const junctions = base.nodes.map((_, n) => n).filter((n) => base.segments.filter((sg) => touches(sg, n)).length === 4)
+
+  /** The signs of one intersection, in the shape the importer and the fiche both write, read from the network or added by a `stops` edit. */
+  const signs = fc.record({ approaches: fc.array(fc.constantFrom<ApproachSign>('stop', 'yield', 'none'), { minLength: 4, maxLength: 4 }), edited: fc.boolean() })
+  const setup = fc.tuple(signs, signs).map((both) => {
+    const stops: StopControl[] = []
+    const edits: Edit[] = []
+    both.forEach(({ approaches, edited }, j) => {
+      const node = junctions[j]
+      const segs = base.segments.filter((sg) => touches(sg, node))
+      const edit = stopsEdit(node, segs.map((sg) => ({ id: sg.id, ref: sg.id })), (id) => approaches[segs.findIndex((sg) => sg.id === id)])
+      const { kind: _, ...control } = edit
+      if (edited) edits.push(edit)
+      else if (control.segIds.length) stops.push(control)
+    })
+    return { net: { ...base, stops }, edits }
+  })
+
+  /** A cut of any piece that exists at that point, earlier halves included, anywhere along it. */
+  const cut = fc.record({ kind: fc.constant('cut' as const), piece: fc.nat(), at: fc.double({ min: 0, max: 1, noNaN: true }) })
+  /** A `stops` edit on any node, cut nodes included, naming any pieces, whether or not they reach it. */
+  const restop = fc.record({ kind: fc.constant('stops' as const), node: fc.nat(), pieces: fc.array(fc.nat(), { maxLength: 6 }), yields: fc.array(fc.nat(), { maxLength: 4 }), yield: fc.boolean() })
+  const cuts = fc.array(cut, { minLength: 1, maxLength: 6 })
+
+  function play(net: Network, first: Edit[], ops: ((typeof cut | typeof restop) extends fc.Arbitrary<infer Op> ? Op : never)[]): ScenarioNetwork {
+    const edits = [...first]
+    ops.forEach((op, i) => {
+      const now = applyEdits(net, edits)
+      const refOf = (n: number) => now.segments[n % now.segments.length].ref
+      if (op.kind === 'stops') {
+        const segIds = op.pieces.map(refOf)
+        edits.push({ kind: 'stops', node: now.nodeRefs[op.node % now.nodes.length], segIds, yield: op.yield, yieldSegIds: op.yields.map(refOf) })
+        return
+      }
+      const sg = now.segments[op.piece % now.segments.length]
+      const k = Math.min(sg.coords.length - 2, Math.floor(op.at * (sg.coords.length - 1)))
+      const t = op.at * (sg.coords.length - 1) - k
+      const [a, b] = [sg.coords[k], sg.coords[k + 1]]
+      edits.push({ kind: 'node', ref: 1000 + 2 * i, onSeg: sg.ref, lon: a[0] + (b[0] - a[0]) * t, lat: a[1] + (b[1] - a[1]) * t })
+    })
+    return applyEdits(net, edits)
+  }
+
+  /** `Graph.stop` of the link that arrives at `node` from the segment. */
+  function graphStop(net: ScenarioNetwork) {
+    const g = buildGraph(net, 'car')
+    return (segId: number, node: number) => g.stop[[...Array(g.nLinks).keys()].find((l) => g.slot[l] >> 1 === segId && g.to[l] === node)!]
+  }
+
+  it('propriété : each approach keeps its sign, carried by the piece that reaches the intersection', () => {
+    expect(junctions).toHaveLength(2)
+    fc.assert(
+      fc.property(setup, cuts, ({ net, edits }, ops) => {
+        const before = applyEdits(net, edits)
+        const after = play(net, edits, ops)
+        const [stopBefore, stopAfter] = [graphStop(before), graphStop(after)]
+        for (const node of junctions) {
+          const was = before.stops.find((st) => st.node === node)
+          const is = after.stops.find((st) => st.node === node)
+          for (const sg of before.segments.filter((s) => touches(s, node))) {
+            const pieces = after.segments.filter((s) => s.importedId === sg.id && touches(s, node))
+            expect(pieces).toHaveLength(1)
+            expect(approachSign(is, pieces[0].id)).toBe(approachSign(was, sg.id))
+            expect(stopAfter(pieces[0].id, node)).toBe(stopBefore(sg.id, node))
+          }
+        }
+      }),
+      { numRuns: 200 },
+    )
+  })
+
+  it('propriété : the control at the start of the cut street does not change', () => {
+    fc.assert(
+      fc.property(setup, cuts, ({ net, edits }, ops) => {
+        const before = applyEdits(net, edits)
+        const after = play(net, edits, ops)
+        const seen = (n: ScenarioNetwork, node: number, segId: number) => approachSign(n.stops.find((st) => st.node === node), segId)
+        // The first half keeps the id of the street, so the start of every street reads exactly as before.
+        for (const sg of base.segments.filter((s) => junctions.includes(s.from))) {
+          expect(after.segments[sg.id].from).toBe(sg.from)
+          expect(seen(after, sg.from, sg.id)).toBe(seen(before, sg.from, sg.id))
+        }
+      }),
+      { numRuns: 100 },
+    )
+  })
+
+  it('propriété : a cut node gets no control', () => {
+    fc.assert(
+      fc.property(setup, cuts, ({ net, edits }, ops) => {
+        for (const st of play(net, edits, ops).stops) expect(junctions).toContain(st.node)
+      }),
+      { numRuns: 100 },
+    )
+  })
+
+  it('propriété : a yield on the whole intersection stays one', () => {
+    fc.assert(
+      fc.property(setup, cuts, ({ net, edits }, ops) => {
+        const after = play(net, edits, ops)
+        const stop = graphStop(after)
+        for (const was of applyEdits(net, edits).stops.filter((st) => st.yield)) {
+          const is = after.stops.find((st) => st.node === was.node)!
+          expect(is.yield).toBe(true)
+          expect(is.segIds).toHaveLength(was.segIds.length)
+          for (const id of is.segIds) expect(stop(id, is.node)).toBe(3)
+        }
+      }),
+      { numRuns: 100 },
+    )
+  })
+
+  it('propriété : after any cuts and stops edits, yields are among the approaches and every approach touches its node', () => {
+    fc.assert(
+      fc.property(setup, fc.array(fc.oneof(cut, restop), { maxLength: 8 }), ({ net, edits }, ops) => {
+        const after = play(net, edits, ops)
+        for (const st of after.stops) {
+          for (const id of st.yieldSegIds ?? []) expect(st.segIds).toContain(id)
+          for (const id of st.segIds) expect(touches(after.segments[id], st.node)).toBe(true)
+        }
+      }),
+      { numRuns: 200 },
+    )
+  })
+})
+
 describe('yield in the animation', () => {
   it('passes the yield type to the animation controls, and does not hold cars on it', () => {
     const net = buildNetwork(tJunction(), bbox)
@@ -340,5 +485,36 @@ describe('yield in the animation', () => {
     expect(holdsAtStop(2)).toBe(true)
     expect(holdsAtStop(3)).toBe(false)
     expect(holdsAtStop(0)).toBe(false)
+  })
+})
+
+describe('streets that loop back on themselves', () => {
+  // Few OSM nodes, some outside the sector: ways repeat them, close on them and cross the edge there.
+  const places = [pt(0, 0), pt(0.4, 0), pt(0, 0.4), pt(-0.4, 0), pt(0, -0.4), pt(0.4, 0.4), pt(4, 0), pt(0, 4)]
+  const place = fc.nat({ max: places.length - 1 })
+  const way = fc.record({ nodes: fc.array(place, { minLength: 2, maxLength: 7 }), oneway: fc.constantFrom('yes', '-1', 'no') })
+  const sign = fc.record({ near: place, dx: fc.integer({ min: -2, max: 2 }), dy: fc.integer({ min: -2, max: 2 }), all: fc.boolean() })
+
+  // A segment from a node to itself would be listed twice at that node at import, and once on the map.
+  it('propriété : the import makes no segment from a node to itself, and each sign lists distinct approaches', () => {
+    fc.assert(
+      fc.property(fc.array(way, { minLength: 1, maxLength: 5 }), fc.array(sign, { maxLength: 5 }), (ways, signs) => {
+        const elements = [
+          ...ways.map((w, i) => ({ type: 'way', id: i + 1, nodes: w.nodes.map((n) => 100 + n), geometry: w.nodes.map((n) => places[n]), tags: { highway: 'residential', oneway: w.oneway } })),
+          ...signs.map((s, i) => ({ type: 'node', id: 500 + i, lon: places[s.near].lon + s.dx * 0.05 * D, lat: places[s.near].lat + s.dy * 0.05 * D, tags: { highway: 'stop', ...(s.all ? { stop: 'all' } : {}) } })),
+        ]
+        const net = buildNetwork({ elements } as OverpassResponse, bbox)
+        for (const sg of net.segments) expect(sg.from).not.toBe(sg.to)
+        for (const c of net.stops) {
+          expect(new Set(c.segIds).size).toBe(c.segIds.length)
+          for (const id of c.segIds) {
+            const sg = net.segments[id]
+            expect([sg.from, sg.to]).toContain(c.node)
+            expect(sg.to === c.node ? sg.lanesForward : sg.lanesBackward).toBeGreaterThan(0)
+          }
+        }
+      }),
+      { numRuns: 1000 },
+    )
   })
 })

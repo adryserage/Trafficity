@@ -15,5 +15,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["proxy.ts", "server.ts"]
+  "include": ["proxy.ts", "server.ts", "gtfs-volume.ts", "gtfs-worker.ts"]
 }

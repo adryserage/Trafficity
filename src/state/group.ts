@@ -1,6 +1,7 @@
 import { applyEdits, type ScenarioSegment } from '../engine/graph'
 import { MAX_GROUP_CELLS } from '../engine/osm'
 import { describeEdit, streetsAt } from '../engine/report'
+import { ROAD_CLASSES } from '../engine/roadClasses'
 import type { Edit, LngLat, Network, ParkingLot, Segment, StreetParking } from '../engine/types'
 import type { Sector, SectorGroup } from './store'
 import { tileAt, tileBbox, tileKey, type Tile } from './tiles'
@@ -11,6 +12,31 @@ export const MAX_GROUP_TILES = MAX_GROUP_CELLS
 /** Lines a group keeps in `notices`, and characters per line: a file with more is refused. */
 export const MAX_NOTICES = 50
 export const MAX_NOTICE_LENGTH = 500
+
+const MAX_CLASS_LANES = Math.max(...Object.values(ROAD_CLASSES).map((c) => c.maxLanes))
+
+const CLASSES_WITHOUT_CARS = new Set<unknown>(Object.entries(ROAD_CLASSES).flatMap(([roadClass, spec]) => (spec.cars ? [] : [roadClass])))
+
+/**
+ * The highest car lane count of the streets of a network, or 0. The network may come straight from a file: the lanes it
+ * writes on a street closed to cars are not counted, since the reading removes them.
+ */
+export function widestStreet(network: unknown): number {
+  const segments = (network as { segments?: unknown } | null | undefined)?.segments
+  let widest = 0
+  for (const sg of Array.isArray(segments) ? segments : []) {
+    const { roadClass, lanesForward, lanesBackward } = (sg ?? {}) as { roadClass?: unknown; lanesForward?: unknown; lanesBackward?: unknown }
+    if (CLASSES_WITHOUT_CARS.has(roadClass)) continue
+    for (const lanes of [lanesForward, lanesBackward]) if (typeof lanes === 'number' && lanes > widest) widest = lanes
+  }
+  return widest
+}
+
+/**
+ * A lane count the buttons can write: above 0, and at most the widest street of the network or under one lane past the
+ * widest class. The latter is for a street imported with 1.5 lanes, which « + » takes up to 5.5 on a motorway.
+ */
+export const isLaneCount = (v: unknown, widest: number) => typeof v === 'number' && v > 0 && (v <= widest || v < MAX_CLASS_LANES + 1)
 
 /** Groups of sectors are on in every build; `VITE_SECTOR_GROUPS=0` turns them off. */
 export const groupsEnabled = (): boolean => import.meta.env.VITE_SECTOR_GROUPS !== '0'
@@ -71,6 +97,9 @@ const isIndex = (r: number, length: number) => Number.isInteger(r) && r >= 0 && 
 
 const samePoint = (p: LngLat, q: LngLat) => Math.abs(p[0] - q[0]) <= SAME_POINT && Math.abs(p[1] - q[1]) <= SAME_POINT
 
+/** A piece of no length: all its points are one. A cut at the end of a piece leaves one. */
+const noLength = (line: readonly LngLat[]) => line.every((p) => samePoint(p, line[0]))
+
 /** Where `p` lies on the polyline, as the index of the piece plus the share along it, at `from` or after; null when it is off the line. */
 function positionOn(line: readonly LngLat[], p: LngLat, from: number): number | null {
   for (let k = Math.floor(from); k + 1 < line.length; k++) {
@@ -95,13 +124,44 @@ function covers(line: readonly LngLat[], piece: readonly LngLat[]): boolean {
   return true
 }
 
+/** A text that passes each name it holds through `cut`. */
+type Named = (cut: (name: string) => string) => string
+
+/** `name` in `max` UTF-16 units at most, ending in « … » when cut, never between the two halves of a character. */
+function clip(name: string, max: number): string {
+  if (name.length <= max) return name
+  return `${name.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+}
+
+/**
+ * The notice with its names held to one length, the longest at which it fits in `MAX_NOTICE_LENGTH`: the fixed words stay,
+ * short names stay whole, and a notice that already fits is unchanged.
+ */
+export function fitNotice(write: Named): string {
+  const whole = write((name) => name)
+  if (whole.length <= MAX_NOTICE_LENGTH) return whole
+  const cutTo = (max: number) => write((name) => clip(name, max))
+  let low = 1
+  let high = MAX_NOTICE_LENGTH
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (cutTo(mid).length <= MAX_NOTICE_LENGTH) low = mid
+    else high = mid - 1
+  }
+  return cutTo(low)
+}
+
+/** Notice of a correction of `sector` the group could not take over. */
+function notCarried(sector: string, what: Named, reason: Named | null): string {
+  return fitNotice((cut) => `Secteur ${cut(sector)} : « ${what(cut)} » non reportée dans le groupe${reason ? ` : ${reason(cut)}` : ''}.`)
+}
+
 /** Text of an edit the group could not take over, with the street it names. */
-function unmappedNotice(sector: Sector, edit: Edit, reason: string | null = null): string {
+function unmappedNotice(sector: Sector, edit: Edit, reason: Named | null): string {
   const net = sector.network
-  let text = describeEdit(edit, net)
   const node = 'node' in edit ? edit.node : edit.kind === 'add' ? edit.from : null
-  if (node !== null && edit.kind !== 'turn' && isIndex(node, net.nodes.length)) text += ` (${streetsAt(net, node) || 'rue sans nom'})`
-  return `Secteur ${sector.name} : « ${text} » non reportée dans le groupe${reason ? ` : ${reason}` : ''}.`.slice(0, MAX_NOTICE_LENGTH)
+  const at = node !== null && edit.kind !== 'turn' && isIndex(node, net.nodes.length) ? node : null
+  return notCarried(sector.name, (cut) => describeEdit(edit, net, cut) + (at === null ? '' : ` (${streetsAt(net, at, cut) || 'rue sans nom'})`), reason)
 }
 
 /** References an edit makes, by kind of element. The references an edit creates come first, as `defines`. */
@@ -150,7 +210,8 @@ function rewrite(edit: Edit, node: (ref: number) => number | null, seg: (ref: nu
     case 'stops': {
       const at = node(edit.node)
       const segIds = all(edit.segIds)
-      const yieldSegIds = edit.yieldSegIds && all(edit.yieldSegIds)
+      // A file may hold null for an optional field: it reads as absent. Only `all` returning null means no match.
+      const yieldSegIds = edit.yieldSegIds ? all(edit.yieldSegIds) : undefined
       if (at === null || segIds === null || yieldSegIds === null) return null
       return { ...edit, node: at, segIds, ...(yieldSegIds ? { yieldSegIds } : {}) }
     }
@@ -173,6 +234,34 @@ function rewrite(edit: Edit, node: (ref: number) => number | null, seg: (ref: nu
       return segId === null ? null : { ...edit, segId }
     }
   }
+}
+
+/** A segment reference no edit creates and no network holds. */
+const NOWHERE = -1
+
+/** What the references of one edit name in its sector, at the time of the edit. */
+interface Missing {
+  /** The edit does nothing in the sector: it needs an element nothing created before it. */
+  idle: boolean
+  /** Segments nothing created before the edit. Stops and a new intersection act without them. */
+  segments: Set<number>
+}
+
+/** `Missing` of each edit, in the order of the sector, creating elements as `applyEdits` does. */
+function missingOf(net: Network, edits: Edit[]): Missing[] {
+  const nodes = new Set<number>()
+  const segments = new Set<number>()
+  return edits.map((edit) => {
+    const refs = referencesOf(edit)
+    const noNode = refs.nodes.some((r) => !isIndex(r, net.nodes.length) && !nodes.has(r))
+    const noSegment = new Set(refs.segments.filter((r) => !isIndex(r, net.segments.length) && !segments.has(r)))
+    if (edit.kind === 'node') {
+      nodes.add(edit.ref)
+      if (edit.onSeg !== null && !noSegment.size) segments.add(edit.ref + 1)
+    }
+    if (edit.kind === 'add' && !noNode && edit.from !== edit.to) segments.add(edit.segId)
+    return { idle: noNode || (noSegment.size > 0 && edit.kind !== 'node' && edit.kind !== 'stops'), segments: noSegment }
+  })
 }
 
 const parity = (n: number) => ((n % 2) + 2) % 2
@@ -212,14 +301,20 @@ function pieces(net: Network) {
       const i = byRef.get(ref)
       return i === undefined || segments[i].added ? undefined : segments[i]
     },
-    /** Reference of the piece of the same way that runs through every point of `piece`, or has the very same points. */
+    /**
+     * Reference of the one piece of the same way that runs through every point of `piece`, or has the very same points;
+     * null when none or several do. A piece of no length only goes to another of no length: the pieces that end at its
+     * point run through it too.
+     */
     cover(piece: ScenarioSegment, samePoints: boolean): number | null {
       const { segments, byWay } = current()
-      const i = (byWay.get(piece.wayId) ?? []).find((k) => {
+      const point = noLength(piece.coords)
+      const [i, other] = (byWay.get(piece.wayId) ?? []).filter((k) => {
         const line = segments[k].coords
+        if (noLength(line) !== point) return false
         return samePoints ? line.length === piece.coords.length && line.every((p, j) => samePoint(p, piece.coords[j])) : covers(line, piece.coords)
       })
-      return i === undefined ? null : segments[i].ref
+      return i === undefined || other !== undefined ? null : segments[i].ref
     },
   }
 }
@@ -253,6 +348,7 @@ interface Plan {
   sector: Sector
   /** Block of the references the sector's scenario created. */
   shift: (ref: number) => number
+  missing: Missing[]
   /** Indices of the cuts that go before every other edit of the group. */
   early: Set<number>
   lostNodes: Set<number>
@@ -267,9 +363,10 @@ function planOf(sector: Sector, base: number): { plan: Plan; next: number } {
   const net = sector.network
   const createdRefs: number[] = []
   for (const edit of sector.edits) {
-    const refs = referencesOf(edit)
-    createdRefs.push(...refs.defines.nodes, ...refs.defines.segments, ...refs.nodes.filter((r) => !isIndex(r, net.nodes.length)), ...refs.segments.filter((r) => !isIndex(r, net.segments.length)))
+    const { defines } = referencesOf(edit)
+    createdRefs.push(...defines.nodes, ...defines.segments)
   }
+  const missing = missingOf(net, sector.edits)
   const low = createdRefs.length ? Math.min(...createdRefs) : 0
   const high = createdRefs.length ? Math.max(...createdRefs) : 0
   const start = parity(base) === parity(low) ? base : base + 1
@@ -282,7 +379,9 @@ function planOf(sector: Sector, base: number): { plan: Plan; next: number } {
   const touched = new Set<number>()
   let afterDelete = false
   sector.edits.forEach((edit, i) => {
-    if (edit.kind === 'node' && edit.onSeg !== null && !afterDelete) {
+    const { idle, segments } = missing[i]
+    if (idle) return
+    if (edit.kind === 'node' && edit.onSeg !== null && !segments.has(edit.onSeg) && !afterDelete) {
       const way = wayOf(edit.onSeg)
       if (way !== null && !touched.has(way)) {
         early.add(i)
@@ -291,11 +390,11 @@ function planOf(sector: Sector, base: number): { plan: Plan; next: number } {
     }
     if (edit.kind === 'deleteNode') afterDelete = true
     for (const r of referencesOf(edit).segments) {
-      const way = wayOf(r)
+      const way = segments.has(r) ? null : wayOf(r)
       if (way !== null) touched.add(way)
     }
   })
-  return { plan: { sector, shift, early, lostNodes: new Set(), lostSegs: new Set() }, next: createdRefs.length ? shift(high) + 1 : base }
+  return { plan: { sector, shift, missing, early, lostNodes: new Set(), lostSegs: new Set() }, next: createdRefs.length ? shift(high) + 1 : base }
 }
 
 /**
@@ -303,14 +402,23 @@ function planOf(sector: Sector, base: number): { plan: Plan; next: number } {
  * - A street is found by its OSM way and position: the group piece of the same way that runs through all the points the
  *   sector's piece has at the time of the edit. A street the sector cut at a limit inside the group is longer there;
  *   `reshape` needs the very same points.
+ *   A piece of no length goes to the group piece of no length at its point. An edit with a street that several group
+ *   pieces match, or none, is left out.
  * - Cuts of a street go first, whatever the sector: an edit of another sector then lands on the piece that holds its own,
  *   on whichever side of the limit the cut is and whatever the direction of the way. A cut stays in its place when its
  *   sector touched that street before; it is left out when the piece it cuts holds an edit of another sector, which would
  *   spread to the far half.
- * - Two sectors that set different values on one piece: the first keeps it, the other is left out.
- * - An imported node is found at the very same position.
+ * - A lane count the reading of the group would refuse (`isLaneCount`) is left out: its streets may have fewer lanes than
+ *   those of the sector.
+ * - Two sectors that set different values on one piece: the first keeps it, the other is left out. Likewise for two pieces of
+ *   one sector that are one piece in the group; successive edits of the same piece all pass.
+ * - An imported node is found at the very same position, among the nodes a street ends at: a piece the import drops can
+ *   leave a node without any.
  * - References a scenario created move to a block of the sector, above every imported index of the group and every block
  *   before, with the same gaps: a cut keeps its second half at `ref + 1`.
+ * - An edit that does nothing in its sector, because nothing before it creates an element it needs, is left out: its
+ *   reference may name a new element in the group. Stops and a new intersection act without a missing segment: they are
+ *   carried over, with `NOWHERE` in its place.
  * An edit left out, or that names an element such an edit created, is described in `unmapped`, in the order of sectors
  * and edits.
  */
@@ -323,60 +431,87 @@ export function remapEdits(sectors: readonly Sector[], group: Network): { edits:
   })
 
   const nodeAt = new Map<string, number>()
+  const ends = new Set(group.segments.flatMap((s) => [s.from, s.to]))
   group.nodes.forEach((n, i) => {
     const key = `${n.lon},${n.lat}`
-    if (!nodeAt.has(key)) nodeAt.set(key, i)
+    if (ends.has(i) && !nodeAt.has(key)) nodeAt.set(key, i)
   })
   const merged = pieces(group)
-  /** Who set what on each piece of the group: sector index and value, by attribute. */
-  const owners = new Map<number, Map<string, { sector: number; value: string }>>()
+  const widest = widestStreet(group)
+  const tooWide = (edit: Edit): Named | null => ('lanes' in edit && !isLaneCount(edit.lanes, widest) ? () => 'aucune rue du groupe n’a autant de voies' : null)
+  /** Who set what on each piece of the group, by attribute: sector index, value, and the sector's pieces that carry it. */
+  const owners = new Map<number, Map<string, { sector: number; value: string; from: Set<number> }>>()
   const nameOf = (k: number) => plans[k].sector.name
-  const clash = (edit: Edit, k: number): string | null => {
+  /** `edit` is written for the group; `source` is the same edit in its sector, whose pieces `own` holds. */
+  const clash = (edit: Edit, source: Edit, k: number, own: ReturnType<typeof pieces>): Named | null => {
     if (edit.kind === 'node') {
       const foreign = edit.onSeg === null ? undefined : [...(owners.get(edit.onSeg)?.values() ?? [])].find((o) => o.sector !== k)
-      return foreign ? `ce tronçon porte une modification du secteur ${nameOf(foreign.sector)}` : null
+      return foreign ? (cut) => `ce tronçon porte une modification du secteur ${cut(nameOf(foreign.sector))}` : null
     }
     const setting = settingOf(edit)
     const held = setting && 'segId' in edit ? owners.get(edit.segId)?.get(setting[0]) : undefined
-    return held && setting && held.sector !== k && held.value !== setting[1] ? `le secteur ${nameOf(held.sector)} donne une autre valeur à ce tronçon` : null
+    if (!held || !setting || !('segId' in edit) || !('segId' in source) || held.value === setting[1]) return null
+    if (held.sector !== k) return (cut) => `le secteur ${cut(nameOf(held.sector))} donne une autre valeur à ce tronçon`
+    // A cut of another piece may leave the value on a group piece where the piece that set it does not lie.
+    const elsewhere = [...held.from].some((r) => {
+      const piece = r === source.segId ? undefined : own.street(r)
+      return piece !== undefined && merged.cover(piece, false) === edit.segId
+    })
+    return elsewhere ? () => 'ce secteur donne une autre valeur à une autre partie de ce tronçon' : null
   }
-  const claim = (edit: Edit, k: number) => {
+  const claim = (edit: Edit, source: Edit, k: number) => {
     if (edit.kind === 'node') {
       const held = edit.onSeg === null ? undefined : owners.get(edit.onSeg)
-      if (held) owners.set(edit.ref + 1, new Map(held))
+      if (!held || source.kind !== 'node' || source.onSeg === null) return
+      // The far half of a cut piece carries its values too.
+      const far = [...held].map(([attribute, o]) => {
+        const halved = o.sector === k && o.from.has(source.onSeg!)
+        return [attribute, { ...o, from: new Set(halved ? [...o.from, source.ref + 1] : o.from) }] as const
+      })
+      owners.set(edit.ref + 1, new Map(far))
       return
     }
     const setting = settingOf(edit)
-    if (!setting || !('segId' in edit)) return
-    owners.set(edit.segId, (owners.get(edit.segId) ?? new Map()).set(setting[0], { sector: k, value: setting[1] }))
+    if (!setting || !('segId' in edit) || !('segId' in source)) return
+    const attributes = owners.get(edit.segId) ?? new Map()
+    const held = attributes.get(setting[0])
+    // Another sector gets here only by repeating the value: the first one stays its owner.
+    if (held && held.sector !== k) return
+    const from = held?.value === setting[1] ? held.from.add(source.segId) : new Set([source.segId])
+    owners.set(edit.segId, attributes.set(setting[0], { sector: k, value: setting[1], from }))
   }
 
   const edits: Edit[] = []
   const notes: { sector: number; index: number; text: string }[] = []
   const place = (plan: Plan, k: number, own: ReturnType<typeof pieces>, edit: Edit, index: number) => {
     const net = plan.sector.network
+    const missing = plan.missing[index]
     const node = (r: number) => {
       if (!isIndex(r, net.nodes.length)) return plan.lostNodes.has(r) ? null : plan.shift(r)
       const { lon, lat } = net.nodes[r]
       return nodeAt.get(`${lon},${lat}`) ?? null
     }
     const seg = (r: number, samePoints = false) => {
+      if (missing.segments.has(r)) return NOWHERE
       if (plan.lostSegs.has(r)) return null
       const piece = own.street(r)
       if (piece) return merged.cover(piece, samePoints)
       return isIndex(r, net.segments.length) ? null : plan.shift(r)
     }
-    const moved = rewrite(edit, node, seg, plan.shift)
-    const reason = moved && clash(moved, k)
+    const moved = missing.idle ? null : rewrite(edit, node, seg, plan.shift)
+    const reason: Named | null = missing.idle ? () => 'sans effet dans le secteur, une rue ou une intersection qu’elle nomme n’y existe pas' : moved && (tooWide(moved) ?? clash(moved, edit, k, own))
     if (moved && !reason) {
       edits.push(moved)
       merged.push(moved)
-      claim(moved, k)
+      claim(moved, edit, k)
       return
     }
-    const { defines } = referencesOf(edit)
-    for (const r of defines.nodes) plan.lostNodes.add(r)
-    for (const r of defines.segments) plan.lostSegs.add(r)
+    // An idle edit creates nothing in its sector either: a later edit may take its reference.
+    if (!missing.idle) {
+      const { defines } = referencesOf(edit)
+      for (const r of defines.nodes) plan.lostNodes.add(r)
+      for (const r of defines.segments) plan.lostSegs.add(r)
+    }
     notes.push({ sector: k, index, text: unmappedNotice(plan.sector, edit, reason) })
   }
   for (const early of [true, false]) {
@@ -397,7 +532,9 @@ export function remapEdits(sectors: readonly Sector[], group: Network): { edits:
  * the group's network, in this order of sectors.
  * - A street is found like for an edit: the group piece of the same way that runs through all the points of the sector's
  *   piece. The correction covers that whole piece, both sides together.
- * - A car park is found by its OSM id and its center: nodes and ways are numbered apart.
+ * - A car park is found by its OSM id, its center and its OSM type: nodes and ways are numbered apart and can share both
+ *   id and center. A network saved before the type was kept has none, and an entry without it matches either type. The
+ *   correction is carried only when the sector and the group each hold one entry that matches.
  * - Two corrections that disagree on one element: the first stays.
  * A correction left out is described in `unmapped`.
  */
@@ -405,9 +542,9 @@ export function carryParking(sectors: readonly Sector[], group: Network): { netw
   const streets = new Map<Segment, { sector: string; parking: StreetParking }>()
   const lots = new Map<ParkingLot, { sector: string; capacity: number }>()
   const unmapped: string[] = []
-  const leftOut = (sector: Sector, what: string, holder: string | undefined, element: string) => {
-    const reason = holder === undefined ? '' : ` : le secteur ${holder} donne une autre valeur à ce ${element}`
-    unmapped.push(`Secteur ${sector.name} : « ${what} » non reportée dans le groupe${reason}.`.slice(0, MAX_NOTICE_LENGTH))
+  const leftOut = (sector: Sector, what: Named, holder: string | undefined, element: string) => {
+    const reason: Named | null = holder === undefined ? null : (cut) => `le secteur ${cut(holder)} donne une autre valeur à ce ${element}`
+    unmapped.push(notCarried(sector.name, what, reason))
   }
   for (const sector of sectors) {
     for (const piece of sector.network.segments) {
@@ -416,14 +553,21 @@ export function carryParking(sectors: readonly Sector[], group: Network): { netw
       const target = group.segments.find((s) => s.wayId === piece.wayId && covers(s.coords, piece.coords))
       const held = target && streets.get(target)
       if (target && (!held || (held.parking.left === parking.left && held.parking.right === parking.right))) streets.set(target, held ?? { sector: sector.name, parking })
-      else leftOut(sector, `Stationnement sur ${piece.name || 'rue sans nom'}`, held?.sector, 'tronçon')
+      else leftOut(sector, (cut) => `Stationnement sur ${cut(piece.name || 'rue sans nom')}`, held?.sector, 'tronçon')
     }
     for (const lot of sector.network.parkingLots ?? []) {
       if (!lot.edited) continue
-      const target = group.parkingLots?.find((l) => l.id === lot.id && samePoint(l.center, lot.center))
+      const what = () => `Capacité de ${lot.capacity} place${lot.capacity > 1 ? 's' : ''} du stationnement hors rue ${lot.center[1].toFixed(5)}, ${lot.center[0].toFixed(5)}`
+      const sameType = (l: ParkingLot) => !l.osmType || !lot.osmType || l.osmType === lot.osmType
+      const samePair = (l: ParkingLot) => l.id === lot.id && samePoint(l.center, lot.center) && sameType(l)
+      const [target, other] = group.parkingLots?.filter(samePair) ?? []
+      if (other || sector.network.parkingLots!.filter(samePair).length > 1) {
+        unmapped.push(notCarried(sector.name, what, () => 'plusieurs stationnements ont le même identifiant et le même centre'))
+        continue
+      }
       const held = target && lots.get(target)
       if (target && (!held || held.capacity === lot.capacity)) lots.set(target, held ?? { sector: sector.name, capacity: lot.capacity })
-      else leftOut(sector, `Capacité de ${lot.capacity} places du stationnement hors rue ${lot.center[1].toFixed(5)}, ${lot.center[0].toFixed(5)}`, held?.sector, 'stationnement')
+      else leftOut(sector, what, held?.sector, 'stationnement')
     }
   }
   const segments = group.segments.map((s) => {

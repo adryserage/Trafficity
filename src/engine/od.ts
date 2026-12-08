@@ -134,7 +134,8 @@ export function readSavedOd(value: unknown): OdMatrix {
 
 type Box = [number, number, number, number]
 
-function ringBox(ring: LngLat[]): Box {
+/** West, south, east and north of a ring. */
+export function ringBox(ring: LngLat[]): Box {
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity]
   for (const [x, y] of ring) {
     box[0] = Math.min(box[0], x)
@@ -145,7 +146,8 @@ function ringBox(ring: LngLat[]): Box {
   return box
 }
 
-const overlaps = (a: Box, b: Box) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+/** Whether two boxes have a point in common, edges included. */
+export const overlaps = (a: Box, b: Box) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 const inBox = (p: LngLat, b: Box) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]
 
 function inRing(p: LngLat, ring: LngLat[]): boolean {

@@ -56,6 +56,16 @@ Les valeurs de la section « Hypothèses du modèle » s'appliquent au réseau a
 
 Un écart s'interprète avec prudence. Quelques déplacements de plus ou de moins sur une heure restent dans la marge du modèle. Comparez plutôt le retard des voitures et les tronçons saturés sur la journée, dans le rapport, et vérifiez que les rues qui gagnent du trafic sont plausibles.
 
+## Regarder les véhicules
+
+Le bouton de lecture sous la carte, « Animer les véhicules », fait rouler voitures et autobus dans les rues pour l'heure affichée. Les trajets sont tirés du trafic calculé de cette heure, mode par mode, trafic de transit et calage sur les comptages compris. « Vitesse » fait tourner l'horloge de ×0,5 à ×30 ; ×1 est le temps réel.
+
+Par défaut, chaque véhicule garde la vitesse que le calcul donne à sa rue, s'arrête aux feux rouges et aux arrêts, et fait la file derrière le véhicule devant lui. Dans « Conduite des véhicules animés », la case « Accélérer et freiner selon le modèle IDM » fait accélérer et ralentir chaque véhicule derrière celui qui le précède. Ses cinq valeurs (intervalle de temps souhaité, accélération maximale, décélération confortable, écart minimal à l'arrêt, exposant de l'accélération) partent de Treiber, Hennecke et Helbing (2000). L'animation ne change jamais les volumes ni les temps calculés.
+
+## Stationnements hors rue
+
+« Stationnement hors rue » liste les stationnements du secteur lus dans OpenStreetMap, du plus grand au plus petit (les 50 plus grands sont affichés), avec leur type et leur accès. Un stationnement sans étiquette `capacity` reçoit une estimation, marquée « estimée » : son aire divisée par 25 m² par place, sur 2 étages pour un stationnement étagé sans `parking:levels`, et 0 pour un stationnement dessiné comme un point. Tapez une capacité pour la corriger : le stationnement est alors marqué « modifiée », et la correction est gardée dans le projet et reportée dans un groupe de secteurs. Le calcul n'utilise pas encore ces capacités.
+
 ## Annuler
 
 Chaque changement de la liste « Scénario » se retire seul. « Revenir au réseau actuel » les retire tous.

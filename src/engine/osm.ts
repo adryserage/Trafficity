@@ -1,9 +1,11 @@
-import { LocalProjection, polylineLengthM } from './geo'
+import { isApproach } from './approach'
+import { distToSegment, LocalProjection, polylineLengthM } from './geo'
+import { carryGtfs } from './gtfs'
 import { turnLanesFromTags } from './turnLanes'
-import { parseHighway, parseTruckAccess, ROAD_CLASSES } from './roadClasses'
-import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type ActivityKind, type ActivityPoint, type CalmingKind, type PoleKind, type StopControl, type TurnBan, type BikeInfra, type BikeStation, type Building, type BuildingKind, type BusStop, type Crossing, type LanduseZone, type LngLat, type Network, type ParkingKind, type ParkingLot, type ParkingSide, type StreetParking, type RoadClass, type RoadNode, type Segment, type SignalPlan, type SignalSource, type TransitLine } from './types'
+import { defaultSpeedKmh, parseHighway, parseTruckAccess, ROAD_CLASSES } from './roadClasses'
+import { CALMING_KINDS, DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type ActivityKind, type ActivityPoint, type CalmingKind, type PoleKind, type StopControl, type TurnBan, type BikeInfra, type BikeStation, type Building, type BuildingKind, type BusStop, type Crossing, type LanduseZone, type LngLat, type Network, type ParkingKind, type ParkingLot, type ParkingSide, type StreetParking, type RoadClass, type RoadNode, type Segment, type SignalPlan, type SignalSource, type TransitLine } from './types'
 
-import { OSM_PROXY_URL, OVERPASS_URLS } from '../config'
+import { osmProxyUrl, OVERPASS_URLS } from '../config'
 import { contextQuery, streetsQuery, type Bbox } from './overpassQueries'
 import { QUERY_HASH_HEADER, queryHash } from './queryHash'
 import { boxAround, clipToArea, inStudyArea, studyCells, type StudyArea } from './studyArea'
@@ -70,26 +72,92 @@ async function readWithProgress(response: Response, onBytes: (bytes: number) => 
 /** Per-server limit in ms, above the query's `[timeout:90]` so a server still computing is not cut off. */
 export const OVERPASS_SERVER_TIMEOUT_MS = 100_000
 
+const OVERPASS_DOWN = 'Les serveurs OpenStreetMap ne répondent pas pour le moment. Réessayez dans une minute.'
+const PROXY_DOWN = 'Le serveur OpenStreetMap ne répond pas pour le moment. Réessayez dans une minute.'
+
+/** Waits before the first, second and third new attempt when every source was busy or unreachable. */
+export const RETRY_DELAYS_MS = [10_000, 30_000, 60_000]
+
+/** Statuses that mean "busy, try again later": rate limit, queue full, gateway errors. */
+const RETRYABLE_STATUS = new Set([429, 502, 503, 504])
+
+/** Longest `Retry-After` honoured, so one odd header cannot hold the queue for hours. */
+const MAX_RETRY_AFTER_MS = 300_000
+
+/** Shown in place of the step's label while the app waits before a new attempt. */
+export const waitMessage = (seconds: number) => `Serveur OpenStreetMap occupé, nouvel essai dans ${seconds} s`
+
+/** Wait asked by a `Retry-After` header (seconds or HTTP date), in ms; 0 when absent or unreadable. */
+export function retryAfterMs(header: string | null, now: number = Date.now()): number {
+  const value = header?.trim()
+  if (!value) return 0
+  const seconds = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now
+  return Number.isFinite(seconds) ? Math.min(MAX_RETRY_AFTER_MS, Math.max(0, seconds)) : 0
+}
+
+interface Source {
+  url: string
+  init?: RequestInit
+  /** Message for an error status; `down` otherwise. */
+  statusMessage?: (status: number) => string | null
+  /** Message when the answer must not be used (another query than the app's), checked before reading the body. */
+  reject?: (response: Response) => string | null
+  down: string
+}
+
+interface Failure {
+  /** Busy (429, 502, 503, 504), network error or timeout: worth a new attempt later. */
+  retryable: boolean
+  retryAfterMs: number
+  message: string
+}
+
+/** Asks one source, within `timeoutMs` for the whole answer. Never throws: a failure says whether a new attempt makes sense. */
+async function ask(source: Source, onBytes: (bytes: number) => void, timeoutMs: number): Promise<{ response: OverpassResponse } | { failure: Failure }> {
+  const failure = (retryable: boolean, message = source.down, wait = 0) => ({ failure: { retryable, retryAfterMs: wait, message } })
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(source.url, { ...source.init, signal: controller.signal }).catch(() => null)
+    if (!response) return failure(true)
+    if (!response.ok) return failure(RETRYABLE_STATUS.has(response.status), source.statusMessage?.(response.status) ?? source.down, retryAfterMs(response.headers.get('retry-after')))
+    const rejected = source.reject?.(response)
+    if (rejected) return failure(false, rejected)
+    const text = await readWithProgress(response, onBytes).catch(() => null)
+    if (text === null) return failure(true)
+    try {
+      return { response: JSON.parse(text) as OverpassResponse }
+    } catch {
+      return failure(false)
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** One attempt: the sources in order, until one answers. Returns the answer, or every failure of the attempt. */
+async function firstAnswer(sources: Source[], onBytes: (bytes: number) => void, timeoutMs: number): Promise<{ response: OverpassResponse } | { failures: Failure[] }> {
+  const failures: Failure[] = []
+  for (const source of sources) {
+    const result = await ask(source, onBytes, timeoutMs)
+    if ('response' in result) return result
+    failures.push(result.failure)
+  }
+  return { failures }
+}
+
+const overpassSources = (query: string): Source[] =>
+  OVERPASS_ENDPOINTS.map((url) => ({ url, init: { method: 'POST', body: new URLSearchParams({ data: query }) }, down: OVERPASS_DOWN }))
+
 /** Asks one server at a time and moves to the next only when the previous fails (error status, network error, truncated JSON or no complete answer within `timeoutMs`). */
 export async function fetchOverpass(
   query: string,
   onBytes: (bytes: number) => void = () => {},
   timeoutMs: number = OVERPASS_SERVER_TIMEOUT_MS,
 ): Promise<OverpassResponse> {
-  for (const endpoint of OVERPASS_ENDPOINTS) {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    try {
-      const response = await fetch(endpoint, { method: 'POST', body: new URLSearchParams({ data: query }), signal: controller.signal })
-      if (!response.ok) continue
-      return JSON.parse(await readWithProgress(response, onBytes)) as OverpassResponse
-    } catch {
-      continue
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-  throw new Error('Les serveurs OpenStreetMap ne répondent pas pour le moment. Réessayez dans une minute.')
+  const result = await firstAnswer(overpassSources(query), onBytes, timeoutMs)
+  if ('failures' in result) throw new Error(OVERPASS_DOWN)
+  return result.response
 }
 
 export type QueryKind = 'streets' | 'context'
@@ -98,48 +166,119 @@ export type QueryKind = 'streets' | 'context'
 const PROXY_TYPE: Record<QueryKind, string> = { streets: 'rues', context: 'contexte' }
 
 /**
- * One kind of data for one 1 km cell. With `VITE_OSM_PROXY_URL` (web demo), asks our proxy, which builds the
- * Overpass query itself: no Overpass QL leaves the browser. Without it, sends the query to the Overpass servers.
+ * Queue of the app's requests to the proxy and the Overpass servers: one at a time, waits before a new attempt included.
+ * A requested import goes before the neighbouring cells still waiting; a request already started is never cut off.
+ */
+const waiting: { background: boolean; start: () => void }[] = []
+let running = false
+/** Imports in progress (`holdBackground`): neighbouring cells wait for them even between two of their requests. */
+let holds = 0
+
+function startNext() {
+  if (running) return
+  const imported = waiting.findIndex((w) => !w.background)
+  const at = imported >= 0 ? imported : holds === 0 ? 0 : -1
+  if (at < 0 || at >= waiting.length) return
+  running = true
+  waiting.splice(at, 1)[0].start()
+}
+
+async function inTurn<T>(background: boolean, task: () => Promise<T>): Promise<T> {
+  await new Promise<void>((start) => {
+    waiting.push({ background, start })
+    startNext()
+  })
+  try {
+    return await task()
+  } finally {
+    running = false
+    startNext()
+  }
+}
+
+/**
+ * Keeps the neighbouring cells waiting until the returned function is called, so an import's requests (streets, then
+ * context) follow each other without a neighbouring cell slipping in between. Calling the function again does nothing.
+ */
+export function holdBackground(): () => void {
+  holds++
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    holds--
+    startNext()
+  }
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export interface CellOptions {
+  proxyUrl?: string
+  timeoutMs?: number
+  /** Asks the Overpass servers when the proxy fails. Off in the web demo (`VITE_DEMO=1`), which keeps the proxy alone. */
+  fallback?: boolean
+  /** Neighbouring cells: waits behind the requested imports. */
+  background?: boolean
+  /** Seconds before the next attempt when every source is busy, then null when that attempt starts. */
+  onWait?: (seconds: number | null) => void
+}
+
+/**
+ * One kind of data for one 1 km cell, in the app's queue. With a proxy (`osmProxyUrl`: the desktop app and the web demo),
+ * asks it first, and it builds the Overpass query itself; when it fails, the desktop app asks the Overpass servers of
+ * `OVERPASS_URLS`, the web demo does not (no Overpass QL leaves its browser). Without a proxy, asks the Overpass servers. When every source is busy or unreachable,
+ * tries again after 10, 30 then 60 s, or after their `Retry-After` when longer.
  */
 export async function fetchCell(
   kind: QueryKind,
   bbox: Bbox,
   onBytes: (bytes: number) => void = () => {},
-  { proxyUrl = OSM_PROXY_URL, timeoutMs = OVERPASS_SERVER_TIMEOUT_MS } = {},
+  { proxyUrl = osmProxyUrl(), timeoutMs = OVERPASS_SERVER_TIMEOUT_MS, fallback = import.meta.env?.VITE_DEMO !== '1', background = false, onWait }: CellOptions = {},
 ): Promise<OverpassResponse> {
-  if (!proxyUrl) return fetchOverpass(kind === 'streets' ? streetsQuery(bbox) : contextQuery(bbox), onBytes, timeoutMs)
-  const unavailable = () => new Error('Le serveur OpenStreetMap ne répond pas pour le moment. Réessayez dans une minute.')
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(`${proxyUrl}/api/cell?type=${PROXY_TYPE[kind]}&bbox=${bbox.join(',')}`, { signal: controller.signal }).catch(() => null)
-    if (response?.status === 429) throw new Error('Trop d’imports en peu de temps. Attendez une minute, puis réessayez.')
-    if (!response?.ok) throw unavailable()
-    const proxyHash = response.headers.get(QUERY_HASH_HEADER)
-    if (proxyHash && proxyHash !== queryHash(kind === 'streets' ? streetsQuery(bbox) : contextQuery(bbox))) {
-      throw new Error('Le serveur OpenStreetMap n’est pas à jour avec cette version de l’application : les données reçues seraient incomplètes. Réessayez plus tard.')
-    }
-    const text = await readWithProgress(response, onBytes).catch(() => {
-      throw unavailable()
-    })
-    try {
-      return JSON.parse(text) as OverpassResponse
-    } catch {
-      throw unavailable()
-    }
-  } finally {
-    clearTimeout(timer)
+  const query = kind === 'streets' ? streetsQuery(bbox) : contextQuery(bbox)
+  const proxy: Source = {
+    url: `${proxyUrl}/api/cell?type=${PROXY_TYPE[kind]}&bbox=${bbox.join(',')}`,
+    statusMessage: (status) => (status === 429 ? 'Trop d’imports en peu de temps. Attendez une minute, puis réessayez.' : null),
+    reject: (response) => {
+      const proxyHash = response.headers.get(QUERY_HASH_HEADER)
+      return proxyHash && proxyHash !== queryHash(query)
+        ? 'Le serveur OpenStreetMap n’est pas à jour avec cette version de l’application : les données reçues seraient incomplètes. Réessayez plus tard.'
+        : null
+    },
+    down: PROXY_DOWN,
   }
+  const sources = [...(proxyUrl ? [proxy] : []), ...(!proxyUrl || fallback ? overpassSources(query) : [])]
+  return inTurn(background, async () => {
+    for (let retry = 0; ; retry++) {
+      const result = await firstAnswer(sources, onBytes, timeoutMs)
+      if ('response' in result) return result.response
+      const { failures } = result
+      if (retry >= RETRY_DELAYS_MS.length || !failures.some((f) => f.retryable)) throw new Error(failures.at(-1)!.message)
+      const wait = Math.max(RETRY_DELAYS_MS[retry], ...failures.map((f) => f.retryAfterMs))
+      onWait?.(Math.ceil(wait / 1000))
+      await sleep(wait)
+      onWait?.(null)
+    }
+  })
 }
+
+/**
+ * Posted speeds read from `maxspeed`, in km/h after any mph conversion. A number outside them is taken as a tagging error
+ * and the street gets the default of its class: below 5 km/h (also the lowest calming speed one can enter) the travel
+ * time grows without limit, and no road in Québec is posted above 100 km/h (130 leaves a margin).
+ */
+export const MIN_MAXSPEED_KMH = 5
+export const MAX_MAXSPEED_KMH = 130
 
 export function parseMaxspeed(value: string | undefined): number | null {
   if (!value) return null
   const zones: Record<string, number> = { 'CA:urban': 50, 'CA:rural': 80, 'CA:QC:urban': 50, 'CA:QC:rural': 90, walk: 10 }
-  if (value in zones) return zones[value]
+  if (Object.hasOwn(zones, value)) return zones[value]
   const match = /^(\d+(?:\.\d+)?)\s*(mph|km\/h|kmh)?/.exec(value.trim())
   if (!match) return null
-  const speed = Number(match[1])
-  return match[2] === 'mph' ? Math.round(speed * 1.609) : speed
+  const speed = match[2] === 'mph' ? Math.round(Number(match[1]) * 1.609) : Number(match[1])
+  return speed >= MIN_MAXSPEED_KMH && speed <= MAX_MAXSPEED_KMH ? speed : null
 }
 
 type Travel = 'both' | 'forward' | 'backward'
@@ -237,7 +376,7 @@ function ringArea(ring: LngLat[], proj: LocalProjection): number {
  * and the last node inside becomes a gateway where outside traffic enters and leaves.
  */
 interface Parsed {
-  roadWays: { way: OverpassWay; coords: LngLat[] }[]
+  roadWays: { way: OverpassWay; coords: LngLat[]; highway: NonNullable<ReturnType<typeof parseHighway>> }[]
   buildings: Building[]
   activityPoints: ActivityPoint[]
   parkingLots: ParkingLot[]
@@ -276,16 +415,11 @@ function activityKind(amenity: string | undefined): ActivityKind {
 function parseElements(response: OverpassResponse, area: StudyArea, proj: LocalProjection): Parsed {
   const inside = (lon: number, lat: number) => inStudyArea(area, lon, lat)
   const out: Parsed = { roadWays: [], buildings: [], activityPoints: [], parkingLots: [], relations: [], signalPoints: [], stopPoints: [], calmingPoints: [], levelCrossingPoints: [], crossingPoints: [], busStops: [], bikeStations: [], zones: [] }
-  // A way matching two queries (`building=parking` + `amenity=parking`) comes back twice.
-  const seenWays = new Set<number>()
-  for (const element of response.elements) {
-    if (element.type === 'way') {
-      if (seenWays.has(element.id)) continue
-      seenWays.add(element.id)
-    }
+  for (const element of onceEach(response.elements)) {
     if (element.type === 'node') {
       if (!inside(element.lon, element.lat)) continue
-      if (element.tags?.traffic_calming) out.calmingPoints.push({ at: [element.lon, element.lat], kind: calmingKind(element.tags.traffic_calming) ?? 'other' })
+      const calming = calmingKind(element.tags?.traffic_calming)
+      if (calming) out.calmingPoints.push({ at: [element.lon, element.lat], kind: calming })
       if (element.tags?.highway === 'traffic_signals') out.signalPoints.push([element.lon, element.lat])
       else if (element.tags?.highway === 'stop') out.stopPoints.push({ at: [element.lon, element.lat], all: element.tags.stop === 'all', yield: false })
       else if (element.tags?.highway === 'give_way') out.stopPoints.push({ at: [element.lon, element.lat], all: false, yield: true })
@@ -297,27 +431,35 @@ function parseElements(response: OverpassResponse, area: StudyArea, proj: LocalP
       else if (element.tags?.amenity === 'bicycle_rental') {
         const capacity = Number(element.tags.capacity)
         out.bikeStations.push({ at: [element.lon, element.lat], name: element.tags.name ?? '', ...(Number.isFinite(capacity) && capacity > 0 ? { capacity } : {}) })
-      } else if (element.tags?.amenity === 'parking') out.parkingLots.push(parkingLot(element.id, [element.lon, element.lat], element.tags, null))
-      else if (!element.tags?.traffic_calming) out.activityPoints.push({ at: [element.lon, element.lat], kind: activityKind(element.tags?.amenity) })
+      } else if (element.tags?.amenity === 'parking') out.parkingLots.push(parkingLot('node', element.id, [element.lon, element.lat], element.tags, null))
+      // A device is not a place of activity. `traffic_calming=no` says there is none, so a shop, office or amenity still counts.
+      else if (!element.tags?.traffic_calming || (!calming && (element.tags.amenity || element.tags.shop || element.tags.office))) out.activityPoints.push({ at: [element.lon, element.lat], kind: activityKind(element.tags?.amenity) })
     } else if (element.type === 'relation') out.relations.push(element)
     else if (element.type === 'way' && element.geometry) {
       const tags = element.tags ?? {}
       const coords = element.geometry.map((g) => [g.lon, g.lat] as LngLat)
       if (tags.amenity === 'parking' && coords.length >= 4) {
         const center: LngLat = [coords.reduce((a, c) => a + c[0], 0) / coords.length, coords.reduce((a, c) => a + c[1], 0) / coords.length]
-        if (inside(center[0], center[1])) out.parkingLots.push(parkingLot(element.id, center, tags, ringArea(coords, proj)))
+        if (inside(center[0], center[1])) out.parkingLots.push(parkingLot('way', element.id, center, tags, ringArea(coords, proj)))
       }
       if (tags.building) {
         const kind = buildingKind(tags.building)
         if (!kind || coords.length < 4) continue
         const center: LngLat = [coords.reduce((a, c) => a + c[0], 0) / coords.length, coords.reduce((a, c) => a + c[1], 0) / coords.length]
         if (!inside(center[0], center[1])) continue
+        const areaM2 = ringArea(coords, proj)
+        // `building:levels` whose floor area overflows counts as unreadable.
         const levels = Number(tags['building:levels'])
-        const floors = Number.isFinite(levels) && levels > 0 ? levels : kind === 'residential' ? 2 : 1
-        out.buildings.push({ id: element.id, kind, center, floorM2: ringArea(coords, proj) * floors, ring: coords })
+        const floors = levels > 0 && Number.isFinite(areaM2 * levels) ? levels : kind === 'residential' ? 2 : 1
+        out.buildings.push({ id: element.id, kind, center, floorM2: areaM2 * floors, ring: coords })
       } else if (tags.landuse) {
         if (coords.length >= 4) out.zones.push({ landuse: tags.landuse, ring: coords })
-      } else if (tags.highway && element.nodes.length === coords.length) out.roadWays.push({ way: element, coords })
+      }
+      // A way the network refuses, or of less than two distinct nodes, is no street: it must not cut one that holds its node.
+      else if (tags.highway && element.nodes.length === coords.length && new Set(element.nodes).size > 1) {
+        const highway = parseHighway(tags.highway, tags)
+        if (highway && tags.access !== 'no' && tags.access !== 'private') out.roadWays.push({ way: element, coords, highway })
+      }
     }
   }
   for (const b of out.buildings) {
@@ -354,15 +496,15 @@ export const DEFAULT_PARKING_LEVELS = 2
 
 const PARKING_KINDS: Record<string, ParkingKind> = { surface: 'surface', 'multi-storey': 'multi-storey', underground: 'underground' }
 
-/** A car park from its tags. `areaM2` is the polygon area, null for a mapped point. A point without `capacity` has no basis for an estimate: 0, flagged as estimated. */
-function parkingLot(id: number, center: LngLat, tags: Record<string, string>, areaM2: number | null): ParkingLot {
-  const kind = PARKING_KINDS[tags.parking ?? ''] ?? 'other'
+/** A car park from its tags. `areaM2` is the polygon area, null for a mapped point. A point without `capacity` has no basis for an estimate: 0, flagged as estimated. `parking:levels` whose floor area overflows counts as unreadable. */
+function parkingLot(osmType: 'node' | 'way', id: number, center: LngLat, tags: Record<string, string>, areaM2: number | null): ParkingLot {
+  const kind = Object.hasOwn(PARKING_KINDS, tags.parking ?? '') ? PARKING_KINDS[tags.parking] : 'other'
   const mapped = Number(tags.capacity)
   const hasCapacity = Number.isFinite(mapped) && mapped > 0
   const levels = Number(tags['parking:levels'])
-  const floors = kind === 'multi-storey' ? (Number.isFinite(levels) && levels > 0 ? levels : DEFAULT_PARKING_LEVELS) : 1
+  const floors = kind === 'multi-storey' ? (levels > 0 && Number.isFinite((areaM2 ?? 0) * levels) ? levels : DEFAULT_PARKING_LEVELS) : 1
   const capacity = hasCapacity ? Math.round(mapped) : areaM2 === null ? 0 : Math.round((areaM2 * floors) / PARKING_M2_PER_SPACE)
-  return { id, center, kind, capacity, capacityEstimated: !hasCapacity, access: tags.access ?? '' }
+  return { id, osmType, center, kind, capacity, capacityEstimated: !hasCapacity, access: tags.access ?? '' }
 }
 
 /** Lane widths kept from OpenStreetMap, metres: the range the HCM lane width factor covers. */
@@ -419,15 +561,17 @@ function transitLinesOf(relations: OverpassRelation[], segments: Segment[]): Tra
       ref: r.tags?.ref ?? '',
       name: r.tags?.name ?? r.tags?.ref ?? 'Ligne',
       wayIds: r.members.filter((m) => m.type === 'way').map((m) => m.ref),
+      ...(r.tags?.network !== undefined && { network: r.tags.network }),
+      ...(r.tags?.operator !== undefined && { operator: r.tags.operator }),
     }))
     .filter((l) => l.wayIds.some((id) => roadWayIds.has(id)))
 }
 
-/** Adds the second download (buildings, shops, bus routes) to a sector built from its streets. */
+/** Adds the second download (buildings, shops, bus routes) to a sector built from its streets. Timetables imported before it move to its lines. */
 export function addContext(network: Network, response: OverpassResponse): Network {
   const [w, s, e, n] = network.bbox
   const parsed = parseElements(response, studyCells(network), new LocalProjection((w + e) / 2, (s + n) / 2))
-  return {
+  return carryGtfs(network, {
     ...network,
     buildings: parsed.buildings,
     activityPoints: parsed.activityPoints,
@@ -438,7 +582,7 @@ export function addContext(network: Network, response: OverpassResponse): Networ
     transitLines: transitLinesOf(parsed.relations, network.segments),
     contextLoaded: true,
     importedAt: new Date().toISOString(),
-  }
+  })
 }
 
 /**
@@ -450,32 +594,36 @@ export function buildNetwork(response: OverpassResponse, bbox: Bbox, citySignals
 }
 
 /** Most cells a group of sectors holds. */
-export const MAX_GROUP_CELLS = 4
+export const MAX_GROUP_CELLS = 10
+
+/**
+ * Each element once, in the order it first appears. An element matching two statements of a query comes back twice: of two
+ * copies that differ, keeps the longer (a node read with its tags rather than its bare position), then the first in text order.
+ */
+function onceEach(elements: OverpassResponse['elements']): OverpassResponse['elements'] {
+  const kept = new Map<string, OverpassResponse['elements'][number]>()
+  for (const element of elements) {
+    const key = `${element.type}:${element.id}`
+    const current = kept.get(key)
+    if (!current) {
+      kept.set(key, element)
+      continue
+    }
+    const a = JSON.stringify(current)
+    const b = JSON.stringify(element)
+    if (b.length > a.length || (b.length === a.length && b < a)) kept.set(key, element)
+  }
+  return [...kept.values()]
+}
 
 /**
  * The answers of several cells as one, each element once: a street crossing the limit between two cells comes back from
- * both. Elements are sorted by type then id, so the order of the answers changes nothing. Two copies of one element that
- * differ keep the longer (a node read with its tags rather than its bare position), then the first in text order.
+ * both. Elements are sorted by type then id, so the order of the answers changes nothing. Copies are chosen as in `onceEach`.
  */
 export function mergeResponses(responses: readonly OverpassResponse[]): OverpassResponse {
-  type Element = OverpassResponse['elements'][number]
-  const kept = new Map<string, Element>()
-  for (const response of responses) {
-    if (response.remark !== undefined) throw new Error('Une réponse OpenStreetMap est incomplète : le serveur s’est arrêté en cours de route.')
-    for (const element of response.elements) {
-      const key = `${element.type}:${element.id}`
-      const current = kept.get(key)
-      if (!current) {
-        kept.set(key, element)
-        continue
-      }
-      const a = JSON.stringify(current)
-      const b = JSON.stringify(element)
-      if (b.length > a.length || (b.length === a.length && b < a)) kept.set(key, element)
-    }
-  }
-  const rank: Record<Element['type'], number> = { node: 0, way: 1, relation: 2 }
-  return { elements: [...kept.values()].sort((a, b) => rank[a.type] - rank[b.type] || a.id - b.id) }
+  if (responses.some((r) => r.remark !== undefined)) throw new Error('Une réponse OpenStreetMap est incomplète : le serveur s’est arrêté en cours de route.')
+  const rank = { node: 0, way: 1, relation: 2 }
+  return { elements: onceEach(responses.flatMap((r) => r.elements)).sort((a, b) => rank[a.type] - rank[b.type] || a.id - b.id) }
 }
 
 /**
@@ -531,14 +679,11 @@ function buildIn(response: OverpassResponse, area: StudyArea, bbox: Bbox, citySi
   }
 
   const segments: Segment[] = []
-  for (const { way, coords } of roadWays) {
+  for (const { way, coords, highway } of roadWays) {
     const tags = way.tags ?? {}
-    const highway = parseHighway(tags.highway, tags)
-    if (!highway) continue
-    if (tags.access === 'no' || tags.access === 'private') continue
     const spec = ROAD_CLASSES[highway.roadClass]
     const travel = spec.cars ? carTravel(tags, highway.roadClass === 'motorway' && !highway.ramp) : 'both'
-    const speedKmh = parseMaxspeed(tags.maxspeed) ?? (highway.ramp ? Math.min(spec.speedKmh, 60) : spec.speedKmh)
+    const speedKmh = parseMaxspeed(tags.maxspeed) ?? defaultSpeedKmh(highway.roadClass, highway.ramp)
     const fallbackLanes = highway.ramp ? 1 : spec.lanesPerDirection
     const bike: BikeInfra = highway.roadClass === 'cycleway' ? 'path' : bikeInfra(tags)
     const truckAccess = parseTruckAccess(tags)
@@ -555,9 +700,10 @@ function buildIn(response: OverpassResponse, area: StudyArea, bbox: Bbox, citySi
     let ids: (number | undefined)[] = []
     const gates: number[] = []
     const nodeAt = (k: number) => (ids[k] === undefined ? edgeNode(pts[k]) : graphNode(ids[k]!, pts[k]))
-    const pushSegment = (piece: LngLat[], a: number, b: number, onEdge: boolean) => {
-      const length = polylineLengthM(piece)
-      if (a === b || length === 0 || (length < 0.5 && !onEdge)) return
+    // A piece between two OSM nodes is the link between them, however short: only one that starts or ends where the way
+    // crosses the edge may be dropped, when it has no length.
+    const pushSegment = (piece: LngLat[], a: number, b: number, atCrossing: boolean) => {
+      if (a === b || (atCrossing && polylineLengthM(piece) === 0)) return
       segments.push({
         id: segments.length,
         from: a,
@@ -589,14 +735,14 @@ function buildIn(response: OverpassResponse, area: StudyArea, bbox: Bbox, citySi
           if (!isSplit) continue
           const a = nodeAt(start)
           const b = nodeAt(k)
-          const onEdge = ids[start] === undefined || ids[k] === undefined
+          const atCrossing = ids[start] === undefined || ids[k] === undefined
           if (a === b && k - start >= 2) {
             // A loop tied to the network by one node: cut it at a middle node so it keeps its two halves.
             const mid = (start + k) >> 1
             const m = nodeAt(mid)
-            pushSegment(pts.slice(start, mid + 1), a, m, onEdge)
-            pushSegment(pts.slice(mid, k + 1), m, b, onEdge)
-          } else pushSegment(pts.slice(start, k + 1), a, b, onEdge)
+            pushSegment(pts.slice(start, mid + 1), a, m, atCrossing)
+            pushSegment(pts.slice(mid, k + 1), m, b, atCrossing)
+          } else pushSegment(pts.slice(start, k + 1), a, b, atCrossing)
           start = k
         }
       }
@@ -647,6 +793,13 @@ function buildIn(response: OverpassResponse, area: StudyArea, bbox: Bbox, citySi
     flush()
   }
 
+  // A crossing marks its node before its piece may be dropped, and another street can keep that node: only now is it
+  // known which nodes end a car street.
+  const carEnds = new Set(segments.filter((sg) => ROAD_CLASSES[sg.roadClass].cars).flatMap((sg) => [sg.from, sg.to]))
+  nodes.forEach((node, i) => {
+    if (!carEnds.has(i)) node.gateway = false
+  })
+
   attachSlowing(segments, calmingPoints, levelCrossingPoints, proj)
 
   return {
@@ -657,7 +810,7 @@ function buildIn(response: OverpassResponse, area: StudyArea, bbox: Bbox, citySi
     segments,
     buildings,
     activityPoints,
-    crossings: crossingsAtIntersections(nodes, segments, crossingPoints, proj),
+    crossings: crossingsOnStreets(segments, crossingPoints, proj),
     busStops,
     bikeStations,
     landuseZones: zones,
@@ -673,36 +826,77 @@ const lerp = (p: LngLat, q: LngLat, t: number): LngLat => (t === 0 ? p : t === 1
 
 /** Metres from a device or crossing to the street it belongs to: further than this, it belongs to another street. */
 const SLOWING_SNAP_M = 15
+/** Streets this close to the nearest one are as near as it: at a junction, rounding can part two equal distances. */
+const SNAP_TIE_M = 0.001
 
-/** Pins each mapped device or level crossing to the nearest street open to cars. A device keeps the slowest kind found; crossings are counted. */
+/**
+ * The street of `streets` nearest to `p` and under `reachM` from it. Between streets as near, the smallest way id, and the
+ * first piece along that way (the pieces of a way come in that order in `streets`): never by the order of the ways.
+ */
+function nearestStreet(p: LngLat, streets: Segment[], reachM: number, proj: LocalProjection): Segment | undefined {
+  const reached: { sg: Segment; d: number }[] = []
+  for (const sg of streets) {
+    let d = Infinity
+    for (let k = 1; k < sg.coords.length; k++) d = Math.min(d, distToSegment(p, sg.coords[k - 1], sg.coords[k], proj))
+    if (d < reachM) reached.push({ sg, d })
+  }
+  // Compared with the minimum over all streets, not the best met so far, which would depend on their order.
+  const limit = Math.min(...reached.map((r) => r.d)) + SNAP_TIE_M
+  let found: Segment | undefined
+  for (const { sg, d } of reached) {
+    if (d <= limit && (!found || sg.wayId < found.wayId)) found = sg
+  }
+  return found
+}
+
+/** Side of the cells that file the streets for `streetFinder`, metres. */
+const SNAP_CELL_M = 100
+
+/**
+ * `nearestStreet` over `streets`, reading only those with a piece whose bounding box shares a cell with the square of
+ * `reachM` around the point: every street under `reachM` is one of them. They keep their order in `streets`.
+ */
+function streetFinder(streets: Segment[], proj: LocalProjection): (p: LngLat, reachM: number) => Segment | undefined {
+  const cells = new Map<string, number[]>()
+  const eachCell = (x0: number, x1: number, y0: number, y1: number, read: (key: string) => void) => {
+    for (let cx = Math.floor(x0 / SNAP_CELL_M); cx <= Math.floor(x1 / SNAP_CELL_M); cx++) {
+      for (let cy = Math.floor(y0 / SNAP_CELL_M); cy <= Math.floor(y1 / SNAP_CELL_M); cy++) read(`${cx}:${cy}`)
+    }
+  }
+  streets.forEach((sg, i) => {
+    for (let k = 1; k < sg.coords.length; k++) {
+      const [a, b] = [sg.coords[k - 1], sg.coords[k]]
+      const [ax, ay, bx, by] = [proj.x(a[0]), proj.y(a[1]), proj.x(b[0]), proj.y(b[1])]
+      eachCell(Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by), (key) => {
+        const filed = cells.get(key)
+        if (!filed) cells.set(key, [i])
+        else if (filed[filed.length - 1] !== i) filed.push(i)
+      })
+    }
+  })
+  return (p, reachM) => {
+    const [x, y] = [proj.x(p[0]), proj.y(p[1])]
+    const around = new Set<number>()
+    eachCell(x - reachM, x + reachM, y - reachM, y + reachM, (key) => cells.get(key)?.forEach((i) => around.add(i)))
+    return nearestStreet(p, [...around].sort((a, b) => a - b).map((i) => streets[i]), reachM, proj)
+  }
+}
+
+/**
+ * Pins each mapped device or level crossing to the nearest street open to cars; crossings are counted. A `traffic_calming`
+ * tagged on the street itself wins over nodes. Otherwise a piece with several devices keeps the slowest kind at the default
+ * speeds, and between equal speeds the first of `CALMING_KINDS`, which lists the slowest first. Speeds set by the user
+ * do not change the kind: it is fixed at import.
+ * Between streets as near, `nearestStreet` decides.
+ */
 function attachSlowing(segments: Segment[], calming: { at: LngLat; kind: CalmingKind }[], crossings: LngLat[], proj: LocalProjection) {
-  const distance = (p: LngLat, coords: LngLat[]) => {
-    let best = Infinity
-    for (let i = 0; i + 1 < coords.length; i++) {
-      const [ax, ay, bx, by] = [proj.x(coords[i][0]), proj.y(coords[i][1]), proj.x(coords[i + 1][0]), proj.y(coords[i + 1][1])]
-      const [px, py] = [proj.x(p[0]), proj.y(p[1])]
-      const len2 = (bx - ax) ** 2 + (by - ay) ** 2
-      const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len2))
-      best = Math.min(best, Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay))))
-    }
-    return best
-  }
-  const nearest = (p: LngLat) => {
-    let found: Segment | undefined
-    let bestD = SLOWING_SNAP_M
-    for (const sg of segments) {
-      if (!ROAD_CLASSES[sg.roadClass].cars) continue
-      const d = distance(p, sg.coords)
-      if (d < bestD) {
-        bestD = d
-        found = sg
-      }
-    }
-    return found
-  }
+  const find = streetFinder(segments.filter((sg) => ROAD_CLASSES[sg.roadClass].cars), proj)
+  const nearest = (p: LngLat) => find(p, SLOWING_SNAP_M)
+  const rank = (kind: CalmingKind) => CALMING_KINDS.findIndex((c) => c.kind === kind)
+  const taggedOnStreet = new Set(segments.filter((sg) => sg.calming))
   for (const { at, kind } of calming) {
     const sg = nearest(at)
-    if (sg && !sg.calming) sg.calming = kind
+    if (sg && !taggedOnStreet.has(sg) && (!sg.calming || rank(kind) < rank(sg.calming))) sg.calming = kind
   }
   for (const at of crossings) {
     const sg = nearest(at)
@@ -710,31 +904,57 @@ function attachSlowing(segments: Segment[], calming: { at: LngLat; kind: Calming
   }
 }
 
+/** The segments open to cars at each node, in the order of `segments`: the pieces of a way stay in their order along it. */
+function carSegmentsByNode(segments: Segment[]): Map<number, Segment[]> {
+  const incident = new Map<number, Segment[]>()
+  for (const sg of segments) {
+    if (!ROAD_CLASSES[sg.roadClass].cars) continue
+    for (const n of [sg.from, sg.to]) incident.set(n, [...(incident.get(n) ?? []), sg])
+  }
+  return incident
+}
+
+/**
+ * Finds the intersection (three car segments or more) nearest to a point and under `reachM` from it. Between intersections
+ * within SNAP_TIE_M of the nearest: the westmost, then the southmost, and at the same coordinates the one whose sorted way
+ * ids come first. Never by the order of the ways.
+ */
+function intersectionFinder(nodes: RoadNode[], incident: Map<number, Segment[]>, proj: LocalProjection): (p: LngLat, reachM: number) => number | undefined {
+  const intersections = [...incident].filter(([, segs]) => segs.length >= 3).map(([node]) => node)
+  const wayIds = (n: number) => incident.get(n)!.map((sg) => sg.wayId).sort((a, b) => a - b)
+  const byWayIds = (a: number[], b: number[]) => {
+    const k = a.findIndex((id, i) => id !== b[i])
+    return k === -1 ? a.length - b.length : a[k] - (b[k] ?? -Infinity)
+  }
+  const order = (a: number, b: number) => nodes[a].lon - nodes[b].lon || nodes[a].lat - nodes[b].lat || byWayIds(wayIds(a), wayIds(b))
+  return (p, reachM) => {
+    const reached: { node: number; d: number }[] = []
+    for (const node of intersections) {
+      const d = Math.hypot(proj.x(nodes[node].lon) - proj.x(p[0]), proj.y(nodes[node].lat) - proj.y(p[1]))
+      if (d < reachM) reached.push({ node, d })
+    }
+    // Compared with the minimum over all intersections, as in `nearestStreet`.
+    const limit = Math.min(...reached.map((r) => r.d)) + SNAP_TIE_M
+    let found: number | undefined
+    for (const { node, d } of reached) {
+      if (d <= limit && (found === undefined || order(node, found) < 0)) found = node
+    }
+    return found
+  }
+}
+
 /**
  * OSM puts signals on the intersection node or just before it on each approach: snap them to intersections.
  * The city's points come second: one that lands on an intersection OSM already equips creates nothing.
+ * Between intersections as near (within 1 mm of the nearest), the westmost, then the southmost, then by way ids (`intersectionFinder`).
  */
 function signalsAtIntersections(nodes: RoadNode[], segments: Segment[], osmPoints: LngLat[], cityPoints: LngLat[], proj: LocalProjection): SignalPlan[] {
-  const degree = new Int32Array(nodes.length)
-  for (const sg of segments) {
-    if (!ROAD_CLASSES[sg.roadClass].cars) continue
-    degree[sg.from]++
-    degree[sg.to]++
-  }
-  const intersections = nodes.map((_, i) => i).filter((i) => degree[i] >= 3)
+  const find = intersectionFinder(nodes, carSegmentsByNode(segments), proj)
   const found = new Map<number, SignalSource>()
   const snap = (points: LngLat[], source: SignalSource) => {
     for (const p of points) {
-      let best = -1
-      let bestD = 30
-      for (const i of intersections) {
-        const d = Math.hypot(proj.x(nodes[i].lon) - proj.x(p[0]), proj.y(nodes[i].lat) - proj.y(p[1]))
-        if (d < bestD) {
-          bestD = d
-          best = i
-        }
-      }
-      if (best === -1 || found.has(best)) continue
+      const best = find(p, 30)
+      if (best === undefined || found.has(best)) continue
       // Dual carriageways give two intersections a few metres apart: an OSM signal at either one covers the junction.
       if (source !== 'osm' && [...found].some(([i, src]) => src === 'osm' && Math.hypot(proj.x(nodes[i].lon) - proj.x(p[0]), proj.y(nodes[i].lat) - proj.y(p[1])) < 30)) continue
       found.set(best, source)
@@ -747,46 +967,32 @@ function signalsAtIntersections(nodes: RoadNode[], segments: Segment[], osmPoint
 
 /**
  * OSM puts a stop sign on the approaching street, a few metres before the intersection.
- * The approach is the car segment at the nearest intersection whose shape passes closest to the sign;
- * a sign on a street that brings no car to the intersection is dropped.
+ * The approach is the car segment at the nearest intersection whose shape passes closest to the sign.
+ * Between intersections as near (within 1 mm of the nearest), the westmost, then the southmost, then by way ids (`intersectionFinder`).
+ * Between approaches as near, those that bring cars to the intersection come first, then the smallest way id, then the first
+ * piece along that way. A sign is dropped only when none of the nearest segments brings a car to the intersection.
  */
 function stopsAtApproaches(nodes: RoadNode[], segments: Segment[], points: { at: LngLat; all: boolean; yield: boolean }[], proj: LocalProjection): StopControl[] {
-  const incident = new Map<number, Segment[]>()
-  for (const sg of segments) {
-    if (!ROAD_CLASSES[sg.roadClass].cars) continue
-    for (const n of [sg.from, sg.to]) incident.set(n, [...(incident.get(n) ?? []), sg])
-  }
+  const incident = carSegmentsByNode(segments)
+  const find = intersectionFinder(nodes, incident, proj)
   const dist = (a: LngLat, b: LngLat) => Math.hypot(proj.x(a[0]) - proj.x(b[0]), proj.y(a[1]) - proj.y(b[1]))
   const byNode = new Map<number, Set<number>>()
   const stopIds = new Map<number, Set<number>>()
   for (const { at, all, yield: yields } of points) {
-    let node = -1
-    let best = 35
-    for (const [n, segs] of incident) {
-      if (segs.length < 3) continue
-      const d = dist(at, [nodes[n].lon, nodes[n].lat])
-      if (d < best) {
-        best = d
-        node = n
-      }
-    }
-    if (node === -1) continue
+    const node = find(at, 35)
+    if (node === undefined) continue
     const segs = incident.get(node)!
     // Only the streets that bring cars to the intersection are approaches: a sign read on a one-way street leaving it controls nothing.
-    const arrives = (sg: Segment) => (sg.to === node ? sg.lanesForward : sg.lanesBackward) > 0
     const reached: number[] = []
-    if (all) reached.push(...segs.filter(arrives).map((sg) => sg.id))
+    if (all) reached.push(...segs.filter((sg) => isApproach(sg, node)).map((sg) => sg.id))
     else {
-      let approach = segs[0]
-      let closest = Infinity
-      for (const sg of segs) {
-        const d = Math.min(...sg.coords.map((c) => dist(at, c)))
-        if (d < closest) {
-          closest = d
-          approach = sg
-        }
+      const near = segs.map((sg) => ({ sg, d: Math.min(...sg.coords.map((c) => dist(at, c))) }))
+      const limit = Math.min(...near.map((r) => r.d)) + SNAP_TIE_M
+      let approach: Segment | undefined
+      for (const { sg, d } of near) {
+        if (d <= limit && isApproach(sg, node) && (!approach || sg.wayId < approach.wayId)) approach = sg
       }
-      if (arrives(approach)) reached.push(approach.id)
+      if (approach) reached.push(approach.id)
     }
     if (reached.length === 0) continue
     const set = byNode.get(node) ?? new Set<number>()
@@ -807,43 +1013,14 @@ function stopsAtApproaches(nodes: RoadNode[], segments: Segment[], points: { at:
   })
 }
 
-/** Metres from a point to the segment a-b. */
-function distToSegment(p: LngLat, a: LngLat, b: LngLat, proj: LocalProjection): number {
-  const [px, py, ax, ay, bx, by] = [proj.x(p[0]), proj.y(p[1]), proj.x(a[0]), proj.y(a[1]), proj.x(b[0]), proj.y(b[1])]
-  const len2 = (bx - ax) ** 2 + (by - ay) ** 2
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len2))
-  return Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay)))
-}
-
-/** Each crossing inside the sector is tied to the nearest car-street intersection within 35 m and to the nearest car segment within 35 m. */
-function crossingsAtIntersections(nodes: RoadNode[], segments: Segment[], points: { at: LngLat; kind?: string; signalised: boolean }[], proj: LocalProjection): Crossing[] {
+/**
+ * Each crossing inside the sector is tied to the nearest car segment within 35 m. Between segments within 1 mm of the
+ * nearest, it goes to the smallest way id, and to the first piece along that way.
+ */
+function crossingsOnStreets(segments: Segment[], points: { at: LngLat; kind?: string; signalised: boolean }[], proj: LocalProjection): Crossing[] {
   const carSegs = segments.filter((sg) => ROAD_CLASSES[sg.roadClass].cars)
-  const degree = new Map<number, number>()
-  for (const sg of carSegs) for (const n of [sg.from, sg.to]) degree.set(n, (degree.get(n) ?? 0) + 1)
-  const dist = (a: LngLat, b: LngLat) => Math.hypot(proj.x(a[0]) - proj.x(b[0]), proj.y(a[1]) - proj.y(b[1]))
-  return points.map(({ at, kind, signalised }) => {
-    let node = -1
-    let nodeD = 35
-    for (const [n, d] of degree) {
-      if (d < 3) continue
-      const dd = dist(at, [nodes[n].lon, nodes[n].lat])
-      if (dd < nodeD) {
-        nodeD = dd
-        node = n
-      }
-    }
-    let segId = -1
-    let segD = 35
-    for (const sg of carSegs) {
-      let dd = Infinity
-      for (let k = 1; k < sg.coords.length; k++) dd = Math.min(dd, distToSegment(at, sg.coords[k - 1], sg.coords[k], proj))
-      if (dd < segD) {
-        segD = dd
-        segId = sg.id
-      }
-    }
-    return { at, ...(kind ? { kind } : {}), signalised, node, segId }
-  })
+  const find = streetFinder(carSegs, proj)
+  return points.map(({ at, kind, signalised }) => ({ at, ...(kind ? { kind } : {}), signalised, segId: find(at, 35)?.id ?? -1 }))
 }
 
 /**

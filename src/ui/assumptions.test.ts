@@ -1,6 +1,7 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_DEMAND } from '../engine/demand'
-import type { DemandParams } from '../engine/types'
+import { buildingKindIn, DEFAULT_DEMAND } from '../engine/demand'
+import type { Building, BuildingKind, DemandParams } from '../engine/types'
 import sidebar from './Sidebar.tsx?raw'
 import { withDefaultParams } from '../state/projectFile'
 import { addLanduse, ASSUMPTION_KEYS, defaultText, differsFromDefault, resetField, removeLanduse, renameLanduse, resetParams, setHour, setLanduseKind } from './assumptions'
@@ -100,5 +101,89 @@ describe('assumptions panel', () => {
   it('keeps a removed landuse row removed when the project is reopened', () => {
     const { retail: _r, ...fewer } = DEFAULT_DEMAND.landuseKinds
     expect(withDefaultParams({ ...DEFAULT_DEMAND, landuseKinds: fewer }).landuseKinds).toEqual(fewer)
+  })
+})
+
+describe('renameLanduse', () => {
+  const INHERITED = Object.getOwnPropertyNames(Object.prototype)
+  const kind = fc.constantFrom<BuildingKind>('residential', 'commercial', 'industrial', 'other')
+  /** Integers around the array index limit, and near misses that are plain text keys. */
+  const NUMERIC = ['0', '12', '4294967294', '4294967295', '012', '-1', '1.5']
+  const name = fc.oneof(fc.constantFrom(...INHERITED, ...NUMERIC, 'retail', 'farm'), fc.integer({ min: 0, max: 2 ** 33 }).map(String), fc.string())
+  const typed = fc.oneof(name, name.map((n) => `  ${n} `), fc.constantFrom('', '   '))
+  // Built with `Object.fromEntries`, so that `__proto__` is an own row like any other.
+  const table = fc.uniqueArray(fc.tuple(name, kind), { minLength: 1, maxLength: 8, selector: ([n]) => n }).map((rows) => Object.fromEntries(rows))
+  /** A table, one of its rows, and the text typed in that row's field: free text, or the name of any row. */
+  const renaming = table.chain((t) => fc.tuple(fc.constant(t), fc.constantFrom(...Object.keys(t)), fc.oneof(typed, fc.constantFrom(...Object.keys(t)))))
+  // Asks the JavaScript engine itself: an array index is listed before a text key written earlier.
+  const isArrayIndex = (n: string) => n !== '-' && Object.keys(Object.fromEntries([['-', 0], [n, 0]]))[0] === n
+  const refused = (t: Record<string, BuildingKind>, from: string, key: string) => !key || isArrayIndex(key) || (key !== from && Object.keys(t).includes(key))
+  const start = DEFAULT_DEMAND.landuseKinds
+  const examples = [...INHERITED, ...NUMERIC].map((n): [[Record<string, BuildingKind>, string, string]] => [[start, 'retail', n]])
+
+  it('takes every name inherited from Object.prototype, at the same place with the same kind', () => {
+    for (const to of INHERITED) {
+      const expected = Object.entries(start).map(([k, v]) => [k === 'retail' ? to : k, v])
+      expect(Object.entries(renameLanduse(start, 'retail', to)), to).toEqual(expected)
+    }
+  })
+
+  it('refuses an array index, which JavaScript would move to the head of the table', () => {
+    for (const to of ['12', '0', ' 12 ', '4294967294']) expect(renameLanduse(start, 'retail', to), to).toBe(start)
+    for (const to of ['012', '-1', '1.5', '4294967295']) expect(Object.keys(renameLanduse(start, 'retail', to)), to).toEqual(['residential', 'commercial', to, 'industrial'])
+  })
+
+  it('property: refuses only an empty name, an array index or the name of another row, and then returns the same table', () => {
+    fc.assert(
+      fc.property(renaming, ([t, from, to]) => {
+        expect(renameLanduse(t, from, to) === t).toBe(refused(t, from, to.trim()))
+      }),
+      { examples },
+    )
+  })
+
+  it('property: an accepted rename keeps every row and kind and overwrites no other row', () => {
+    fc.assert(
+      fc.property(renaming, ([t, from, to]) => {
+        const key = to.trim()
+        fc.pre(!refused(t, from, key))
+        const next = renameLanduse(t, from, to)
+        const expected = Object.entries(t).map(([k, v]) => [k === from ? key : k, v])
+        expect(Object.entries(next).sort()).toEqual(expected.sort())
+      }),
+      { examples },
+    )
+  })
+
+  it('property: a text row stays in its place, whatever the name typed and the other rows', () => {
+    fc.assert(
+      fc.property(renaming, ([t, from, to]) => {
+        fc.pre(!isArrayIndex(from))
+        const next = renameLanduse(t, from, to)
+        const key = next === t ? from : to.trim()
+        expect(Object.keys(next)).toEqual(Object.keys(t).map((k) => (k === from ? key : k)))
+      }),
+      { examples },
+    )
+  })
+
+  it('property: never changes the table it receives', () => {
+    fc.assert(
+      fc.property(renaming, ([t, from, to]) => {
+        const before = Object.entries(t)
+        renameLanduse(t, from, to)
+        expect(Object.entries(t)).toEqual(before)
+      }),
+      { examples },
+    )
+  })
+
+  it('keeps an inherited name through a save and a reopening, and the engine gives it the chosen kind', () => {
+    for (const to of INHERITED) {
+      const landuseKinds = renameLanduse(setLanduseKind(addLanduse(start), 'nouveau', 'industrial'), 'nouveau', to)
+      const reopened = withDefaultParams(JSON.parse(JSON.stringify({ ...DEFAULT_DEMAND, landuseKinds })))
+      expect(Object.entries(reopened.landuseKinds), to).toEqual([...Object.entries(start), [to, 'industrial']])
+      expect(buildingKindIn({ kind: 'other', landuse: to } as Building, reopened), to).toBe('industrial')
+    }
   })
 })

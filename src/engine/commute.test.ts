@@ -77,7 +77,8 @@ describe('work trip distance properties', () => {
     const next = rng(98)
     for (let c = 0; c < CASES; c++) {
       const zs = randomZones(next)
-      const decays = Array.from({ length: 5 }, () => next() * 5).sort((a, b) => a - b)
+      // Five usual decays, then five up to 1e308, spread over their orders of magnitude.
+      const decays = Array.from({ length: 10 }, (_, k) => (k < 5 ? next() * 5 : 10 ** (next() * 308))).sort((a, b) => a - b)
       const medians = decays.map((d) => workTripDistance(zs, buildDemand(zs, { ...DEFAULT_DEMAND, distanceDecayPerKm: d }).outbound)?.medianKm)
       if (medians[0] === undefined) continue
       for (let k = 1; k < medians.length; k++) expect(medians[k]!, `case ${c}, decay ${decays[k]}`).toBeLessThanOrEqual(medians[k - 1]! + 1e-9)

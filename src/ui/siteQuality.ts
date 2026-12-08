@@ -33,7 +33,7 @@ export function siteQuality(site: CountSite, fit: SiteFit | undefined, hour: num
     const gap = Math.round(((model - site.daily) / site.daily) * 100)
     return {
       color: Math.abs(gap) <= 15 ? '#0aac23' : Math.abs(gap) <= 30 ? '#fbb315' : '#dc3c3d',
-      text: `${source}, DJMA ${site.year ?? ''} : ${site.daily.toLocaleString('fr-CA')} véh./jour. Modèle : ${model.toLocaleString('fr-CA')} (${gap > 0 ? '+' : ''}${gap} %).`,
+      text: `${source}, DJMA ${site.year ?? ''} : ${site.daily.toLocaleString('fr-CA')} véh./jour. Modèle : ${model.toLocaleString('fr-CA')}${Number.isFinite(gap) ? ` (${gap > 0 ? '+' : ''}${gap} %)` : ''}.`,
       geh: null,
     }
   }

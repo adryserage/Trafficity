@@ -97,6 +97,8 @@ export type ParkingKind = 'surface' | 'multi-storey' | 'underground' | 'other'
 /** An off-street car park (`amenity=parking`), as a polygon centre or a mapped point. */
 export interface ParkingLot {
   id: number
+  /** Whether `id` is that of an OSM node or way, numbered apart. Absent from networks saved before this field. */
+  osmType?: 'node' | 'way'
   center: LngLat
   kind: ParkingKind
   /** Number of spaces: from OSM `capacity`, or estimated from the polygon area when `capacityEstimated`. */
@@ -145,15 +147,13 @@ export interface Segment {
   laneWidthM?: number
 }
 
-/** A pedestrian crossing (`highway=crossing`) near an intersection. Not a trip generator. */
+/** A pedestrian crossing (`highway=crossing`). Not a trip generator. */
 export interface Crossing {
   at: LngLat
   /** OSM `crossing` value (`traffic_signals`, `uncontrolled`, `marked`…), when mapped. */
   kind?: string
   /** Signalised crossing (`crossing=traffic_signals` or `crossing:signals=yes`). */
   signalised: boolean
-  /** Nearest intersection node, or -1 when none is within reach. */
-  node: number
   /** Nearest car segment, or -1. */
   segId: number
 }
@@ -175,6 +175,9 @@ export interface TransitLine {
   name: string
   /** OSM ways the line runs on; matched to segments through `Segment.wayId`. */
   wayIds: number[]
+  /** `network` and `operator` tags of the OSM relation, when it has them: they tell which agency runs the line. */
+  network?: string
+  operator?: string
   /** Real timetable from a GTFS import. A line without it uses `DemandParams.busesPerHour`. */
   gtfs?: LineTimetable
 }
@@ -182,6 +185,8 @@ export interface TransitLine {
 /** What a GTFS feed says about one line on a typical weekday. */
 export interface LineTimetable {
   routeId: string
+  /** `route_short_name` of the feed line, when it has one. The `ref` of an OpenStreetMap line may differ. */
+  shortName?: string
   /** Departures per hour in one direction (mean of the two directions), 24 values. */
   passagesByHour: number[]
   /** Scheduled minutes per kilometre between stops, or null when the feed has too few stops to tell. */
@@ -192,15 +197,50 @@ export interface LineTimetable {
 
 /** Where the timetables of a sector come from. */
 export interface GtfsImport {
+  /** Name of the zip, or for a preload a summary an older version of the app can show: agencies and dates of their files. */
   source: string
   importedAt: string
-  /** Weekday the timetable describes (YYYY-MM-DD). */
+  /** Weekday the timetable describes (YYYY-MM-DD). A preload gives the distinct days of its agencies, separated by commas. */
   serviceDate: string
   matched: number
   /** Lines the feed has and OSM did not know, built from the streets their stops sit on. */
   created: number
   /** Feed lines with no street in this sector (name and number). */
   unmatched: string[]
+  /** Kept only while the context is missing: the unmatched lines OpenStreetMap may still know by their number. */
+  waiting?: WaitingRoute[]
+  /** `preload` when the app asked the timetables of the cells itself; absent or `file` for a zip imported by hand. */
+  origin?: 'file' | 'preload'
+  /** For a preload, each agency of the cells, with what its lines gave. */
+  agencies?: GtfsAgencyInfo[]
+  /** Kept only while the context is missing: the numbers of the feed that end like a direction (`34E`), and those they extend (`34`). */
+  directionNumbers?: string[]
+}
+
+/** An agency whose timetables a preload put on the sector. */
+export interface GtfsAgencyInfo {
+  id: string
+  name: string
+  /** Notice its licence asks for, shown as text. */
+  attribution: string
+  /** Date of its file (YYYY-MM-DD). */
+  fileDate: string
+  /** Typical weekday read in its file (YYYY-MM-DD). */
+  serviceDate: string
+  matched: number
+  created: number
+}
+
+/** A feed line with a number, two stops or more in the sector and no street near any of them. */
+export interface WaitingRoute {
+  /** Its index in `unmatched`. */
+  unmatchedAt: number
+  /** Lines created from the feed rows before it: with `unmatchedAt`, its place in the feed. */
+  createdBefore: number
+  ref: string
+  /** Long name in the feed, possibly empty. */
+  name: string
+  gtfs: LineTimetable
 }
 
 export interface BusStop {
@@ -330,6 +370,8 @@ export interface DemandParams {
   attraction: Record<BuildingKind, number> & { point: number } & Record<PoleKind, number>
   /** Relative weight of each hour of the day for the trips going to and from a school, college, university or hospital. Only the shape matters: each profile is scaled to a mean of 1. */
   poleProfiles: Record<PoleKind, number[]>
+  /** Most floor area in m² the demand counts for one building: a huge `building:levels` of OpenStreetMap overflows the volumes. */
+  maxBuildingFloorM2: number
   /** Share of a residential-equivalent weight that `other` buildings carry as homes. */
   otherHomeShare: number
   /** Building kind given to an untyped OSM building (`building=yes`) inside a zone of each `landuse` value. */
@@ -460,13 +502,16 @@ export interface ModeHourStats {
 }
 
 /** Cars at one movement of a controlled intersection: arriving on `inSlot`, leaving on `outSlot`. */
+/** Suffix of a movement code, by `TurnResult.kind`: straight, left, right. */
+export const TURN_SUFFIX = ['T', 'LT', 'RT']
+
 export interface TurnResult {
   node: number
   inSlot: number
   outSlot: number
   /** 0 straight, 1 left, 2 right. */
   kind: 0 | 1 | 2
-  /** Direction of travel and turn, as Montréal counts name them: `NBLT`, `EBT`, `SBRT`… */
+  /** Direction of travel and turn, as Montréal counts name them: `NBLT`, `EBT`, `SBRT`… In the agglomeration of Montréal the direction is that of the street grid, elsewhere it is geographic. */
   code: string
   /** Cars per hour, by hour. */
   vph: Float32Array

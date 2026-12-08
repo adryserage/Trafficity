@@ -1,39 +1,43 @@
 import type { LngLat } from './types'
 
 /**
- * Rough outline of the island of Montréal, clockwise from its western tip. Precise to a few hundred metres:
- * enough to tell the island from Laval, Longueuil and the rest of the province.
+ * Agglomeration of Montréal: the territory of the 15 municipalities where right turn on red is banned.
+ * Boundary from OpenStreetMap (relation 8508277, © OpenStreetMap contributors, ODbL), simplified to about 100 m.
+ * It runs through the water, so it keeps Île-des-Sœurs, L'Île-Bizard and the islands of the St. Lawrence.
  */
-const ISLAND_OF_MONTREAL: LngLat[] = [
-  [-73.97, 45.43],
-  [-73.87, 45.5],
-  [-73.72, 45.55],
-  [-73.62, 45.6],
-  [-73.57, 45.65],
-  [-73.5, 45.7],
-  [-73.48, 45.65],
-  [-73.52, 45.58],
-  [-73.55, 45.5],
-  [-73.62, 45.43],
-  [-73.68, 45.42],
-  [-73.78, 45.43],
-  [-73.83, 45.42],
-  [-73.92, 45.4],
+export const MONTREAL_AGGLOMERATION: LngLat[] = [
+  [-73.9958, 45.45702], [-73.98652, 45.43466], [-73.98526, 45.42115], [-73.95828, 45.40396], [-73.94559, 45.40043], [-73.92291, 45.40126],
+  [-73.91035, 45.40366], [-73.89409, 45.40963], [-73.88783, 45.4102], [-73.86849, 45.40515], [-73.80529, 45.39848], [-73.79176, 45.40877],
+  [-73.76514, 45.41893], [-73.72299, 45.42178], [-73.68691, 45.42248], [-73.67491, 45.42137], [-73.65411, 45.41667], [-73.64257, 45.41226],
+  [-73.62785, 45.41008], [-73.56464, 45.41472], [-73.55007, 45.4175], [-73.53954, 45.42152], [-73.5398, 45.42805], [-73.5297, 45.43715],
+  [-73.52417, 45.44576], [-73.5188, 45.46462], [-73.52557, 45.48682], [-73.52906, 45.49175], [-73.51912, 45.4951], [-73.51852, 45.49696],
+  [-73.53066, 45.53751], [-73.5208, 45.54531], [-73.50034, 45.57475], [-73.49867, 45.58544], [-73.5018, 45.60322], [-73.50052, 45.60943],
+  [-73.48257, 45.63506], [-73.47764, 45.64523], [-73.47854, 45.65234], [-73.48626, 45.66191], [-73.48811, 45.67151], [-73.48588, 45.6853],
+  [-73.4743, 45.70221], [-73.47621, 45.70441], [-73.4883, 45.70343], [-73.49033, 45.70479], [-73.49493, 45.70442], [-73.5235, 45.69927],
+  [-73.53017, 45.68636], [-73.53866, 45.6788], [-73.55209, 45.67374], [-73.56345, 45.66628], [-73.61429, 45.64182], [-73.61806, 45.63672],
+  [-73.62521, 45.63295], [-73.63404, 45.62524], [-73.64523, 45.60099], [-73.66036, 45.5831], [-73.66538, 45.58041], [-73.66909, 45.57112],
+  [-73.66653, 45.56937], [-73.66717, 45.56738], [-73.67715, 45.55493], [-73.68252, 45.55148], [-73.69801, 45.54892], [-73.7067, 45.54498],
+  [-73.71332, 45.53988], [-73.72129, 45.53793], [-73.72773, 45.5332], [-73.74178, 45.5272], [-73.74762, 45.51975], [-73.75588, 45.51814],
+  [-73.76371, 45.5119], [-73.79495, 45.51238], [-73.79963, 45.51533], [-73.81065, 45.51774], [-73.82015, 45.5159], [-73.83026, 45.51872],
+  [-73.84437, 45.51856], [-73.85318, 45.51149], [-73.86358, 45.51998], [-73.87833, 45.52061], [-73.88448, 45.52225], [-73.88865, 45.52109],
+  [-73.89614, 45.52555], [-73.89536, 45.52659], [-73.90107, 45.52531], [-73.90987, 45.5204], [-73.92146, 45.51044], [-73.94225, 45.50012],
+  [-73.9497, 45.49434], [-73.96694, 45.47141], [-73.98242, 45.46021],
 ]
 
 export function onIslandOfMontreal(lon: number, lat: number): boolean {
   let inside = false
-  for (let i = 0, j = ISLAND_OF_MONTREAL.length - 1; i < ISLAND_OF_MONTREAL.length; j = i++) {
-    const [xi, yi] = ISLAND_OF_MONTREAL[i]
-    const [xj, yj] = ISLAND_OF_MONTREAL[j]
+  for (let i = 0, j = MONTREAL_AGGLOMERATION.length - 1; i < MONTREAL_AGGLOMERATION.length; j = i++) {
+    const [xi, yi] = MONTREAL_AGGLOMERATION[i]
+    const [xj, yj] = MONTREAL_AGGLOMERATION[j]
     if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside
   }
   return inside
 }
 
 /**
- * Right turn on red: allowed across Québec (Code de la sécurité routière, art. 359) except on the island of Montréal,
- * where it is banned. A sign can ban it elsewhere, which the user records as a rule on the intersection.
+ * Right turn on red: allowed across Québec (Code de la sécurité routière, art. 359) except in the territories the
+ * minister designates under art. 359.1. Regulation C-24.2, r. 9.1 designates the 15 municipalities of the agglomeration
+ * of Montréal. A sign can ban it elsewhere, which the user records as a rule on the intersection.
  */
 export function rightOnRedDefault(lon: number, lat: number): boolean {
   return !onIslandOfMontreal(lon, lat)

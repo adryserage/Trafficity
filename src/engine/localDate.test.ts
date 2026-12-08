@@ -56,3 +56,15 @@ describe('localDateOf', () => {
     expect(localDateOf('pas une date')).toBe('pas une da')
   })
 })
+
+describe('localDateOf, any text', () => {
+  it('returns a text without throwing', () => {
+    const text = fc.oneof(fc.string(), fc.string({ unit: 'binary' }), fc.date({ noInvalidDate: true }).map((d) => d.toISOString()))
+    fc.assert(
+      fc.property(text, (t) => {
+        expect(typeof localDateOf(t)).toBe('string')
+      }),
+      { numRuns: 1000 },
+    )
+  })
+})

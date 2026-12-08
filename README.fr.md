@@ -42,6 +42,8 @@ npm run dev
 
 Ouvrez ensuite http://localhost:5173.
 
+Tous les réglages sont facultatifs. Les variables d'environnement de l'application et du proxy OSM, avec leurs valeurs par défaut, sont listées dans [`.env.example`](.env.example) et sur la page [Configuration](https://github.com/adryserage/Trafficity/wiki/fr-Configuration) du Wiki.
+
 Autres commandes :
 
 - `npx vitest run src/engine` : tests du moteur.

@@ -20,7 +20,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "font-src": "'self' data:",
         "img-src": "'self' data: blob: https://tiles.openfreemap.org",
-        "connect-src": "'self' ipc: http://ipc.localhost https://tiles.openfreemap.org https://overpass-api.de https://maps.mail.ru https://donnees.montreal.ca https://ws.mapserver.transports.gouv.qc.ca https://api.github.com https://github.com https://objects.githubusercontent.com https://release-assets.githubusercontent.com"
+        "connect-src": "'self' ipc: http://ipc.localhost https://tiles.openfreemap.org https://trafficity-osm.pages.dev https://overpass-api.de https://maps.mail.ru https://donnees.montreal.ca https://ws.mapserver.transports.gouv.qc.ca https://api.github.com https://github.com https://objects.githubusercontent.com https://release-assets.githubusercontent.com"
       }
     }
   },

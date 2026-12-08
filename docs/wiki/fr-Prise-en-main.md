@@ -81,6 +81,6 @@ Cliquez « Rapport » dans la section du même nom. Le bouton reste inactif tant
 
 ## Et ensuite
 
-- Enregistrer votre travail (application de bureau) : menu « Enregistrer sous… », qui crée un fichier `.trafficity`. « Ouvrir un projet » le relit.
+- Enregistrer votre travail (application de bureau) : menu « Enregistrer sous… », qui crée un fichier `.trafficity`. « Ouvrir un projet » le relit. Un fichier avec une valeur hors de ses bornes ou un élément brisé est refusé avec un message qui le nomme ; un détail illisible, comme l'horaire d'un autobus, est retiré. La sauvegarde gardée par le navigateur est plutôt réparée : une valeur hors de ses bornes revient à sa valeur par défaut, et seul l'élément fautif est retiré.
 - Rapprocher le modèle de la réalité : importez des comptages, des horaires GTFS ou une matrice Origine-Destination ([Les données](fr-Les-donnees)).
 - Comprendre un résultat : [Le modèle](fr-Le-modele) explique chaque étape du calcul et la section « Hypothèses du modèle » du panneau de gauche montre chaque valeur.

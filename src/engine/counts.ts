@@ -1,9 +1,13 @@
+import { isDay } from './communityCounts'
 import { LocalProjection, PointIndex, polylineLengthM, polylineMidpoint } from './geo'
 import type { ScenarioNetwork } from './graph'
 import { inStudyArea, studyCells } from './studyArea'
-import { COMPASS, MODES, type ApproachFit, type CalibrationFactors, type Compass, type CountSite, type EdgeSection, type LngLat, type Mode, type SiteFit, type TurnFit, type TurnResult } from './types'
+import { COMPASS, MODES, TURN_SUFFIX, type ApproachFit, type CalibrationFactors, type Compass, type CountSite, type EdgeSection, type LngLat, type Mode, type SiteFit, type TurnFit, type TurnResult } from './types'
 
 type Bbox = [number, number, number, number]
+
+/** Every possible position, limits included. NaN and infinities are outside. */
+const WORLD: Bbox = [-180, -90, 180, 90]
 
 const inBbox = ([w, s, e, n]: Bbox, lon: number, lat: number) => lon >= w && lon <= e && lat >= s && lat <= n
 
@@ -32,23 +36,39 @@ export function splitCsvLine(line: string, separator = ','): string[] {
 
 export function csvRows(text: string): { header: string[]; rows: string[][]; separator: string } {
   const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim() !== '')
-  const separator = (lines[0].match(/;/g)?.length ?? 0) > (lines[0].match(/,/g)?.length ?? 0) ? ';' : ','
-  const header = splitCsvLine(lines[0], separator).map((h) => h.trim())
+  // A text without any line gets a header without columns: each reader then says which ones it expects.
+  const first = lines[0] ?? ''
+  const separator = (first.match(/;/g)?.length ?? 0) > (first.match(/,/g)?.length ?? 0) ? ';' : ','
+  const header = splitCsvLine(first, separator).map((h) => h.trim())
   return { header, rows: lines.slice(1).map((l) => splitCsvLine(l, separator)), separator }
 }
 
+// Number('') is 0: a blank cell is a missing value, not a zero.
+const num = (cell = '') => (cell.trim() === '' ? NaN : Number(cell))
+
 const MONTREAL_MOVEMENTS = ['NBLT', 'NBT', 'NBRT', 'SBLT', 'SBT', 'SBRT', 'EBLT', 'EBT', 'EBRT', 'WBLT', 'WBT', 'WBRT']
-/** Direction of travel of each group of three movements in MONTREAL_MOVEMENTS. */
-const MONTREAL_APPROACHES: Compass[] = ['N', 'S', 'E', 'W']
-/** Code_Banque to mode: autos and motos count as cars, camions porteurs (15) and articulés (16) as trucks; 10 (piétons) is ignored. */
+/** Code_Banque to mode: autos and motos count as cars, camions porteurs (15) and articulés (16) as trucks. */
 const MONTREAL_MODE: Record<string, Mode> = { '0': 'car', '15': 'truck', '16': 'truck', '17': 'car', '11': 'bike', '12': 'transit' }
+/** Counted for no mode and completes no quarter hour, but its rows still make the campaign, and so the site. */
+const MONTREAL_PEDESTRIANS = '10'
+
+/** The day of a Date cell: a real AAAA-MM-JJ, alone or followed by a time after `T` or a space. '' for anything else. */
+function campaignDay(cell: string): string {
+  const day = /^(\d{4}-\d{2}-\d{2})(?:[T ]\d{1,2}:\d{2}.*)?$/.exec(cell)?.[1]
+  return day && isDay(day) ? day : ''
+}
 
 export const MONTREAL_COUNTS_URL =
   'https://donnees.montreal.ca/dataset/584de76b-13b9-47ea-af12-0c37b8eb5de5/resource/c1447072-882a-4fec-878c-9dff4bc4b134/download/comptages_vehicules_cyclistes_pietons_2026_2028.csv'
 
 /**
  * Ville de Montréal, « Comptages des véhicules, cyclistes et piétons aux intersections munies de feux ».
- * One row per 15 minutes, vehicle class and count campaign. Keeps the latest campaign per intersection.
+ * One row per 15 minutes, vehicle class and count campaign. A campaign is one Id_Reference at one intersection on one date.
+ * The three cells that make a campaign, Id_Reference, Id_Intersection and Date, are read without the spaces around them.
+ * Keeps the campaign of the latest day per intersection. A campaign whose Date names no day comes after every dated one.
+ * Between two of the same day, the highest Id_Reference wins, then the highest Date cell (both as text).
+ * Among the counted rows of a campaign, the name is the smallest non-blank one (as text) and the position the smallest (longitude, then latitude).
+ * `bbox` keeps or drops whole sites, borders included: a site is inside when that position of its kept campaign is. Rows and older campaigns elsewhere change nothing.
  */
 export function parseMontrealCounts(text: string, bbox: Bbox | null): CountSite[] {
   const { header, rows } = csvRows(text)
@@ -71,71 +91,129 @@ export function parseMontrealCounts(text: string, bbox: Bbox | null): CountSite[
   }
 
   interface Campaign {
+    ref: string
     intersection: string
     name: string
     date: string
+    day: string
     lon: number
     lat: number
     totals: Record<Mode, number[]>
-    approaches: Record<Compass, number[]>
     /** Cars per hour for each movement. */
     turns: Record<string, number[]>
-    quarters: Set<string>[]
+    /** For each mode and hour, the quarters that have a row of that mode. */
+    quarters: Record<Mode, Set<number>[]>
+    /** Hour, quarter and Code_Banque of each counted row. */
+    seen: Set<string>
+    /** Hours where one of them came twice. */
+    duplicated: Set<number>
   }
   const campaigns = new Map<string, Campaign>()
+  const noQuarters = () => Array.from({ length: 24 }, () => new Set<number>())
+  // Code_Banque, Heure and Minute each have their own check below; a row may stop before the name.
+  const required = [c.ref, c.intersection, c.date, c.lon, c.lat, ...c.movements]
   for (const row of rows) {
-    const lon = Number(row[c.lon])
-    const lat = Number(row[c.lat])
-    if (bbox && !inBbox(bbox, lon, lat)) continue
-    const hour = Number(row[c.hour])
-    if (!(hour >= 0 && hour < 24)) continue
-    let campaign = campaigns.get(row[c.ref])
+    const lon = num(row[c.lon])
+    const lat = num(row[c.lat])
+    // A row without a readable position within `WORLD` counts for nothing, with or without a bbox.
+    if (!inBbox(WORLD, lon, lat)) continue
+    // A row cut short of a required column counts for nothing: it would complete a quarter hour with zeros, or make a site without an id or a position.
+    // An empty cell is kept, except Id_Intersection below; an empty or unreadable date gives a campaign without a year.
+    if (required.some((i) => row[i] === undefined)) continue
+    // Id_Intersection names the site: a blank one names none.
+    const intersection = row[c.intersection].trim()
+    if (intersection === '') continue
+    // Checked before the campaign is created: a campaign without any readable quarter hour must not replace an older one.
+    const hour = num(row[c.hour])
+    if (!(Number.isInteger(hour) && hour >= 0 && hour < 24)) continue
+    const minute = num(row[c.minute])
+    if (![0, 15, 30, 45].includes(minute)) continue
+    // A row of an unknown, empty or missing class counts for nothing either.
+    const code = row[c.code] ?? ''
+    const mode = Object.hasOwn(MONTREAL_MODE, code) ? MONTREAL_MODE[code] : null
+    if (!mode && code !== MONTREAL_PEDESTRIANS) continue
+    const ref = row[c.ref].trim()
+    const date = row[c.date].trim()
+    // JSON keeps two different triplets apart, whatever their cells hold.
+    const id = JSON.stringify([ref, intersection, date])
+    let campaign = campaigns.get(id)
     if (!campaign) {
       campaign = {
-        intersection: row[c.intersection],
-        name: row[c.name],
-        date: row[c.date],
+        ref,
+        intersection,
+        name: '',
+        date,
+        day: campaignDay(date),
         lon,
         lat,
         totals: { car: new Array(24).fill(0), bike: new Array(24).fill(0), transit: new Array(24).fill(0), truck: new Array(24).fill(0) },
-        approaches: { N: new Array(24).fill(0), S: new Array(24).fill(0), E: new Array(24).fill(0), W: new Array(24).fill(0) },
         turns: Object.fromEntries(MONTREAL_MOVEMENTS.map((code) => [code, new Array(24).fill(0)])),
-        quarters: Array.from({ length: 24 }, () => new Set<string>()),
+        quarters: { car: noQuarters(), bike: noQuarters(), transit: noQuarters(), truck: noQuarters() },
+        seen: new Set(),
+        duplicated: new Set(),
       }
-      campaigns.set(row[c.ref], campaign)
+      campaigns.set(id, campaign)
     }
-    campaign.quarters[hour].add(row[c.minute])
-    const mode = MONTREAL_MODE[row[c.code]]
+    // The smallest values, not those of the first row: the order of the file must not matter.
+    // A truncated row may stop before the name column.
+    const name = row[c.name] ?? ''
+    if (name.trim() !== '' && (campaign.name === '' || name < campaign.name)) campaign.name = name
+    if (lon < campaign.lon || (lon === campaign.lon && lat < campaign.lat)) {
+      campaign.lon = lon
+      campaign.lat = lat
+    }
     if (!mode) continue
+    campaign.quarters[mode][hour].add(minute)
+    const key = `${hour} ${minute} ${code}`
+    if (campaign.seen.has(key)) campaign.duplicated.add(hour)
+    campaign.seen.add(key)
     c.movements.forEach((m, k) => {
-      const count = Number(row[m]) || 0
+      const value = Number(row[m])
+      // A cell that is negative or above `Number.MAX_SAFE_INTEGER` counts for 0, like an unreadable one: the other movements of the row stay.
+      // The upper bound keeps the sums and their GEH finite.
+      const count = value > 0 && value <= Number.MAX_SAFE_INTEGER ? value : 0
       campaign.totals[mode][hour] += count
-      if (mode === 'car') campaign.approaches[MONTREAL_APPROACHES[Math.floor(k / 3)]][hour] += count
+      if (mode === 'car') campaign.turns[MONTREAL_MOVEMENTS[k]][hour] += count
     })
   }
 
+  // The first text that differs decides. Two campaigns of one intersection differ by their reference or their Date cell, so the file order never does.
+  const supersedes = (a: Campaign, b: Campaign) => {
+    if (a.day !== b.day) return a.day > b.day
+    if (a.ref !== b.ref) return a.ref > b.ref
+    return a.date > b.date
+  }
   const latest = new Map<string, Campaign>()
   for (const campaign of campaigns.values()) {
     const current = latest.get(campaign.intersection)
-    if (!current || campaign.date > current.date) latest.set(campaign.intersection, campaign)
+    if (!current || supersedes(campaign, current)) latest.set(campaign.intersection, campaign)
   }
-  return [...latest.values()].map((k) => ({
-    id: `montreal:${k.intersection}`,
-    source: 'montreal' as const,
-    name: k.name,
-    lon: k.lon,
-    lat: k.lat,
-    target: 'node' as const,
-    hourly: Object.fromEntries(
-      MODES.map((m) => [m, k.totals[m].map((total, h) => (k.quarters[h].size === 4 ? total : null))]),
-    ),
-    approaches: Object.fromEntries(
-      COMPASS.map((d) => [d, k.approaches[d].map((total, h) => (k.quarters[h].size === 4 ? total : null))]),
-    ),
-    daily: null,
-    year: Number(k.date.slice(0, 4)) || null,
-    turns: Object.fromEntries(MONTREAL_MOVEMENTS.map((code) => [code, k.turns[code].map((total, h) => (k.quarters[h].size === 4 ? total : null))])),
-  }))
+  // Filtered here, not row by row: a bbox must not split a campaign or bring an older one back.
+  const wanted = [...latest.values()].filter((k) => !bbox || inBbox(bbox, k.lon, k.lat))
+  return wanted.map((k) => {
+    // A mode is published when each of the four quarters has one of its rows: another mode's rows say nothing about it.
+    // An hour with a row given twice is withheld for every mode: keeping either row would make the total depend on the file order.
+    const publish = (mode: Mode, series: number[]) => series.map((total, h) => (k.quarters[mode][h].size === 4 && !k.duplicated.has(h) ? total : null))
+    return {
+      id: `montreal:${k.intersection}`,
+      source: 'montreal' as const,
+      name: k.name,
+      lon: k.lon,
+      lat: k.lat,
+      target: 'node' as const,
+      hourly: Object.fromEntries(MODES.map((m) => [m, publish(m, k.totals[m])])),
+      approaches: Object.fromEntries(
+        COMPASS.map((d) => {
+          // The first letter of a movement code is its direction of travel: NBLT belongs to N.
+          const codes = MONTREAL_MOVEMENTS.filter((code) => code.startsWith(d))
+          return [d, publish('car', k.totals.car.map((_, h) => codes.reduce((total, code) => total + k.turns[code][h], 0)))]
+        }),
+      ),
+      daily: null,
+      year: Number(k.day.slice(0, 4)) || null,
+      turns: Object.fromEntries(MONTREAL_MOVEMENTS.map((code) => [code, publish('car', k.turns[code])])),
+    }
+  })
 }
 
 /** WFS query for the MTMD « Débit de circulation » layer. bbox is [west, south, east, north]. */
@@ -153,7 +231,7 @@ export function mtmdUrl([w, s, e, n]: Bbox): string {
 }
 
 interface MtmdFeature {
-  id?: number | string
+  id?: number | string | null
   properties: Record<string, string | number | null>
   geometry: { type: 'LineString' | 'MultiLineString'; coordinates: LngLat[] | LngLat[][] } | null
 }
@@ -162,13 +240,29 @@ interface MtmdFeature {
 function latestDjma(properties: MtmdFeature['properties']): { daily: number; year: number | null } | null {
   for (let k = 1; k <= 10; k++) {
     const value = Number(properties[`val_djma_annee_${k}`])
-    if (properties[`val_djma_annee_${k}`] !== '' && Number.isFinite(value) && value > 0) return { daily: value, year: Number(properties[`djma_annee_${k}`]) || null }
+    // Above `Number.MAX_SAFE_INTEGER` the year is skipped like an unreadable one: a DJMA of 1e308 left the simulation without a car.
+    // An infinite year is no year: JSON would write it back as null.
+    const year = Number(properties[`djma_annee_${k}`])
+    if (value > 0 && value <= Number.MAX_SAFE_INTEGER) return { daily: value, year: Number.isFinite(year) && year !== 0 ? year : null }
   }
   return null
 }
 
+/** The lines of a section that have at least one point; none when the section draws nothing. */
 const sectionParts = (geometry: NonNullable<MtmdFeature['geometry']>) =>
-  geometry.type === 'LineString' ? [geometry.coordinates as LngLat[]] : (geometry.coordinates as LngLat[][])
+  (geometry.type === 'LineString' ? [geometry.coordinates as LngLat[]] : (geometry.coordinates as LngLat[][])).filter((part) => part.length > 0)
+
+const isNamed = (value: number | string | null | undefined) => value !== undefined && value !== null && value !== ''
+
+/**
+ * Id of a section, from the section alone: `ide_sectn_trafc`, else the feature id, else the lines it draws (`sectionParts`).
+ * The two fallbacks have their own prefix, which no numeric `ide_sectn_trafc` can give.
+ */
+function sectionId(f: MtmdFeature, parts: LngLat[][]): string {
+  const own = f.properties.ide_sectn_trafc
+  if (isNamed(own)) return `mtmd:${own}`
+  return isNamed(f.id) ? `mtmd:id:${f.id}` : `mtmd:trace:${JSON.stringify(parts)}`
+}
 
 function sectionName(properties: MtmdFeature['properties']): string {
   const start = String(properties.des_debut_sous_route ?? '').trim()
@@ -183,9 +277,11 @@ export function parseMtmdSections(geojson: { features: MtmdFeature[] }): CountSi
     if (!f.geometry) continue
     const djma = latestDjma(f.properties)
     if (!djma) continue
-    const id = `mtmd:${f.properties.ide_sectn_trafc ?? f.id}`
+    const parts = sectionParts(f.geometry)
+    if (!parts.length) continue
+    const id = sectionId(f, parts)
     if (sites.has(id)) continue
-    const longest = sectionParts(f.geometry).reduce((a, b) => (polylineLengthM(b) > polylineLengthM(a) ? b : a))
+    const longest = parts.reduce((a, b) => (polylineLengthM(b) > polylineLengthM(a) ? b : a))
     const [lon, lat] = polylineMidpoint(longest)
     sites.set(id, {
       id,
@@ -202,15 +298,23 @@ export function parseMtmdSections(geojson: { features: MtmdFeature[] }): CountSi
   return [...sites.values()]
 }
 
-/** The same sections with their whole geometry, for the volumes entering the sector at its gateways. */
+/**
+ * The same sections with their whole geometry, for the volumes entering the sector at its gateways. One section per id: name and DJMA
+ * of the first usable copy, lines of every usable copy.
+ */
 export function parseMtmdEdgeSections(geojson: { features: MtmdFeature[] }): EdgeSection[] {
-  const sections: EdgeSection[] = []
+  const sections = new Map<string, EdgeSection>()
   for (const f of geojson.features) {
     const djma = f.geometry ? latestDjma(f.properties) : null
     if (!f.geometry || !djma) continue
-    sections.push({ id: `mtmd:${f.properties.ide_sectn_trafc ?? f.id}`, name: sectionName(f.properties), daily: djma.daily, year: djma.year, lines: sectionParts(f.geometry) })
+    const lines = sectionParts(f.geometry)
+    if (!lines.length) continue
+    const id = sectionId(f, lines)
+    const known = sections.get(id)
+    if (known) known.lines = known.lines.concat(lines)
+    else sections.set(id, { id, name: sectionName(f.properties), daily: djma.daily, year: djma.year, lines })
   }
-  return sections
+  return [...sections.values()]
 }
 
 /** Farthest a gateway may sit from a section's line and still take its DJMA: about one carriageway apart on a divided road. */
@@ -218,9 +322,14 @@ export const EDGE_SECTION_MAX_M = 40
 /** Largest angle between the road at the gateway and the section, so a street crossing a numbered road never takes its DJMA. */
 export const EDGE_SECTION_MAX_ANGLE_DEG = 30
 
+/** Total order between sections at the same distance of a gateway, positive when `a` goes first (see `matchEdgeSection`). */
+const compareEdgeSections = (a: EdgeSection, b: EdgeSection) => (a.year ?? 0) - (b.year ?? 0) || a.daily - b.daily || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+
 /**
  * The section a road leaving the sector at `at`, heading `headingDeg` (degrees from east, counter-clockwise), lies on:
  * the nearest within `EDGE_SECTION_MAX_M` whose line runs the same way, either direction. Null when none does.
+ * At the same distance, whatever the order of `sections` (unique ids): the most recent year (no year last), then the highest DJMA,
+ * then the first id in text order.
  */
 export function matchEdgeSection(sections: EdgeSection[], at: LngLat, headingDeg: number): EdgeSection | null {
   if (!Number.isFinite(headingDeg)) return null
@@ -232,15 +341,19 @@ export function matchEdgeSection(sections: EdgeSection[], at: LngLat, headingDeg
       for (let i = 1; i < line.length; i++) {
         const ax = proj.x(line[i - 1][0])
         const ay = proj.y(line[i - 1][1])
-        const dx = proj.x(line[i][0]) - ax
-        const dy = proj.y(line[i][1]) - ay
+        const bx = proj.x(line[i][0])
+        const by = proj.y(line[i][1])
+        const dx = bx - ax
+        const dy = by - ay
         const len2 = dx * dx + dy * dy
         if (len2 === 0) continue
         const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2))
-        const d = Math.hypot(ax + t * dx, ay + t * dy)
-        if (d > bestD) continue
+        // `ax + dx` may round away from `bx`: two segments meeting at a vertex must be at the same distance of it.
+        const d = t === 1 ? Math.hypot(bx, by) : Math.hypot(ax + t * dx, ay + t * dy)
+        if (d > bestD || (d === bestD && best && compareEdgeSections(section, best) <= 0)) continue
         const angle = ((((Math.atan2(dy, dx) * 180) / Math.PI - headingDeg) % 180) + 180) % 180
-        if (Math.min(angle, 180 - angle) > EDGE_SECTION_MAX_ANGLE_DEG) continue
+        // The tolerance absorbs rounding, so that a heading and its opposite agree on a segment exactly at the limit.
+        if (Math.min(angle, 180 - angle) > EDGE_SECTION_MAX_ANGLE_DEG + 1e-9) continue
         bestD = d
         best = section
       }
@@ -271,15 +384,15 @@ export function parseGenericCounts(text: string): CountSite[] {
     if (v.startsWith('bus') || v.startsWith('autobus') || v.startsWith('t')) return 'transit'
     return 'car'
   }
-  // Number('') is 0: a blank cell is a missing value, not a zero.
-  const num = (cell = '') => (cell.trim() === '' ? NaN : Number(cell))
   const sites = new Map<string, CountSite>()
   for (const row of rows) {
     const la = num(row[lat])
     const lo = num(row[lon])
     const h = Math.floor(num(row[hour]))
     const v = num(row[count])
-    if (!Number.isFinite(la) || !Number.isFinite(lo) || !(h >= 0 && h < 24) || !Number.isFinite(v)) continue
+    // The upper bound on the count keeps the sums and their GEH finite. NaN fails both comparisons.
+    // The position is checked as read: `90.000001` would round to a possible key.
+    if (!inBbox(WORLD, lo, la) || !(h >= 0 && h < 24) || !(v >= 0 && v <= Number.MAX_SAFE_INTEGER)) continue
     const key = `${la.toFixed(5)},${lo.toFixed(5)}`
     let site = sites.get(key)
     if (!site) {
@@ -469,9 +582,13 @@ function edgeStreetFinder(net: ScenarioNetwork): (site: CountSite) => { segment:
   }
 }
 
-/** The sites of `current` with those of `source` replaced by `incoming`. Sites of other sources keep their order. */
+/**
+ * The sites of `current` with those of `source` replaced by `incoming`. A site of another source gives way to an incoming
+ * one of the same id; the rest keep their order.
+ */
 export function replaceSourceSites(current: CountSite[], source: CountSite['source'], incoming: CountSite[]): CountSite[] {
-  return [...current.filter((site) => site.source !== source), ...incoming]
+  const loaded = new Set(incoming.map((site) => site.id))
+  return [...current.filter((site) => site.source !== source && !loaded.has(site.id)), ...incoming]
 }
 
 /** Keeps the counts of the study area, plus the counts of the surrounding ring that sit on a street crossing its outer edge. */
@@ -524,14 +641,20 @@ export function fitSites(
 
 /**
  * Modelled against counted cars for each movement of a site's intersection, by hour. Needs a site with per-movement counts
- * (Montréal's) matched to an intersection; movements with the same code on the same approach add up.
+ * (Montréal's) matched to an intersection; movements with the same code add up. A movement is named after the direction
+ * `matchSites` gives its approach, on the grid of the counts, and not after `TurnResult.code`, which follows the node's position.
  */
 export function fitTurns(site: CountSite, match: SiteMatch, turns: TurnResult[]): TurnFit[] {
-  if (!site.turns || match.slots.length === 0) return []
-  const approaches = new Set(match.slots)
+  const { slots, directions } = match
+  if (!site.turns || !directions || slots.length === 0) return []
+  const approaches = new Map(slots.map((slot, k) => [slot, directions[k]]))
+  const named = turns.flatMap((t) => {
+    const direction = approaches.get(t.inSlot)
+    return direction ? [{ code: `${direction}B${TURN_SUFFIX[t.kind]}`, vph: t.vph }] : []
+  })
   return Object.entries(site.turns).map(([code, observed]) => {
     const modeled = new Array<number>(24).fill(0)
-    for (const t of turns) if (t.code === code && approaches.has(t.inSlot)) for (let h = 0; h < 24; h++) modeled[h] += t.vph[h]
+    for (const t of named) if (t.code === code) for (let h = 0; h < 24; h++) modeled[h] += t.vph[h]
     return { code, observed, modeled, geh: observed.map((obs, h) => (obs === null ? null : geh(modeled[h], obs))) }
   })
 }
@@ -580,7 +703,9 @@ export function calibrationFactors(sites: CountSite[], fits: SiteFit[], outlierR
   const dailyFactor = dailyModel > 0 ? clampFactor(dailyObs / dailyModel) : null
   const hourly = hourObs.map((obs, h) => (hourModel[h] > 0 && obs > 0 ? clampFactor(obs / hourModel[h]) : null))
   const known = hourly.filter((f): f is number => f !== null)
-  const fallback = dailyFactor ?? (known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1)
+  // Rounding can put the mean of factors outside their range, below CALIBRATION_FACTOR_MIN for instance.
+  const mean = () => Math.min(Math.max(...known), Math.max(Math.min(...known), known.reduce((a, b) => a + b, 0) / known.length))
+  const fallback = dailyFactor ?? (known.length ? mean() : 1)
 
   const through: number[] = []
   const local: number[] = []

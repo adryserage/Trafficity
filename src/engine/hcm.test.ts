@@ -1,3 +1,4 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { controlDelay, moveExtras, routeTimes, stopCapacity, stopDelay, STOP_CRITICAL_GAP_S, STOP_FOLLOW_UP_S } from './assign'
 import { DEFAULT_DEMAND } from './demand'
@@ -106,6 +107,48 @@ describe('lane width', () => {
     const capacity = (net: Network, hcm: HcmParams) => arrivingCapacity(graph(net, [signal(net)], hcm), net, west)
     expect(capacity(narrow, ON)).toBeLessThan(capacity(known, ON))
     expect(capacity(narrow, OFF)).toBe(capacity(known, OFF))
+  })
+})
+
+describe('lane width from a project file', () => {
+  const net = crossroads()
+  const params = { ...DEFAULT_DEMAND, hcm: ON }
+  /** The simulated day of the signalized crossroads, once saved with `width` on its main street and opened again. */
+  const day = (width: unknown) => {
+    const segments = net.segments.map((sg) => (sg.name === 'Principale' && width !== undefined ? { ...sg, laneWidthM: width } : sg))
+    const sector = { id: '1:2', name: 'Principale et Secondaire', tile: { x: 1, y: 2 }, edits: [signal(net)], sites: [], network: { ...net, segments } }
+    const project = parseProject(JSON.stringify({ format: 'trafficity', version: PROJECT_FILE_VERSION, project: { sectors: [sector], activeId: '1:2', params, calibrate: false } }))
+    const read = project.sectors[0]
+    return simulate({ scenarioKey: 'width', network: read.network, edits: read.edits, params: project.params, sites: [], factors: null, calibrate: false }).result
+  }
+
+  it('simulates an unreadable width like no width at all', () => {
+    const bare = day(undefined)
+    expect(bare.hours[8].carDelayHours).toBeGreaterThan(0)
+    for (const width of [-5.4, 'x']) {
+      const result = day(width)
+      expect({ ...result, elapsedMs: 0 }).toEqual({ ...bare, elapsedMs: 0 })
+      // Both are indexed by hour then by slot; a slot cars cannot travel holds NaN by design.
+      const numbers = [...result.carTime, ...result.carControlDelay]
+        .flatMap((values) => [...values].filter((_, slot) => result.carEndNode[slot] >= 0))
+        .concat(result.hours.map((h) => h.carDelayHours))
+      expect(numbers.length).toBeGreaterThan(result.hours.length)
+      expect(numbers.filter((v) => !Number.isFinite(v))).toEqual([])
+    }
+  })
+
+  it('property: a wider lane never lowers the capacity of a link', () => {
+    const width = fc.double({ min: 2.4, max: 4.8, noNaN: true })
+    const reference = fc.double({ min: 2.4, max: 4.8, noNaN: true })
+    const capacities = (laneWidth: number, hcm: HcmParams) => graph({ ...net, segments: net.segments.map((sg) => ({ ...sg, laneWidthM: laneWidth })) }, [signal(net)], hcm).capacity
+    fc.assert(
+      fc.property(width, width, reference, fc.constantFrom(0, 1), (a, b, referenceLaneWidthM, adjust) => {
+        const hcm = { ...OFF, adjust, referenceLaneWidthM }
+        const wide = capacities(Math.max(a, b), hcm)
+        expect([...capacities(Math.min(a, b), hcm)].filter((v, link) => v > wide[link])).toEqual([])
+      }),
+      { examples: [[2.4, 4.8, 3.6, 1]], numRuns: 200 },
+    )
   })
 })
 

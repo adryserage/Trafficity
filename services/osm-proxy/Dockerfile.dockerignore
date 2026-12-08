@@ -3,6 +3,14 @@
 !src/engine/overpassQueries.ts
 !src/engine/queryHash.ts
 !src/engine/studyArea.ts
+!src/engine/gtfs.ts
+!src/engine/geo.ts
+!src/engine/roadClasses.ts
+!src/engine/zip.ts
+!src/engine/gtfsCell.ts
+!src/engine/gtfsSources.ts
 !src/state/tiles.ts
 !services/osm-proxy/proxy.ts
 !services/osm-proxy/server.ts
+!services/osm-proxy/gtfs-volume.ts
+!services/osm-proxy/gtfs-worker.ts

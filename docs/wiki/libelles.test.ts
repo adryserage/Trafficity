@@ -36,9 +36,82 @@ const etapes = (texte: string) => [...texte.matchAll(/^## (\d+)\. /gm)].map((m) 
 /** The label the code must contain: a quote ending a sentence keeps its period in the page only. */
 const libelle = (citation: string) => citation.replace(/\.$/, '')
 
-function libellesAbsents(citations: string[], texteCode: string): string[] {
-  return citations.filter((c) => !EXCEPTIONS.has(c) && !texteCode.includes(libelle(c)))
+/** The code searched for labels: a string, or a stand-in that counts the searches. */
+type Code = Pick<string, 'includes'>
+
+/** Answers of `includes`, per code then per label: each search reads the whole code. */
+const recherches = new Map<Code, Map<string, boolean>>()
+
+function libellesAbsents(citations: string[], texteCode: Code): string[] {
+  const connus = recherches.get(texteCode) ?? new Map<string, boolean>()
+  recherches.set(texteCode, connus)
+  return citations.filter((c) => {
+    if (EXCEPTIONS.has(c)) return false
+    const cherche = libelle(c)
+    let present = connus.get(cherche)
+    if (present === undefined) connus.set(cherche, (present = texteCode.includes(cherche)))
+    return !present
+  })
 }
+
+describe('libellesAbsents et libelle', () => {
+  // A tiny alphabet, so that generated labels repeat and are sometimes found in the generated code.
+  const texte = (maxLength: number) => fc.string({ unit: fc.constantFrom('a', 'b', ' ', '.'), maxLength })
+  const citation = fc.oneof(texte(4), fc.constantFrom(...EXCEPTIONS))
+  const listes = fc.array(fc.array(citation, { maxLength: 12 }), { maxLength: 6 })
+  const sansCache = (citations: string[], texteCode: string) =>
+    citations.filter((c) => !EXCEPTIONS.has(c) && !texteCode.includes(libelle(c)))
+
+  it('cherche chaque libellé distinct au plus une fois dans un même code', () => {
+    fc.assert(
+      fc.property(listes, texte(30), (suite, contenu) => {
+        const cherches: string[] = []
+        const compteur: Code = { includes: (l) => (cherches.push(l), contenu.includes(l)) }
+        for (const citations of suite) libellesAbsents(citations, compteur)
+        expect(cherches.length).toBe(new Set(cherches).size)
+      }),
+    )
+  })
+
+  it("rend les mêmes citations qu'une version sans cache, dans l'ordre et avec les répétitions", () => {
+    fc.assert(
+      fc.property(listes, texte(30), (suite, contenu) => {
+        for (const citations of suite) {
+          expect(libellesAbsents(citations, contenu)).toEqual(sansCache(citations, contenu))
+        }
+      }),
+    )
+  })
+
+  it('ne partage aucune réponse entre deux codes interrogés en alternance', () => {
+    fc.assert(
+      fc.property(listes, texte(30), texte(30), (suite, un, autre) => {
+        for (const citations of suite) {
+          for (const contenu of [un, autre, un]) {
+            expect(libellesAbsents(citations, contenu)).toEqual(sansCache(citations, contenu))
+          }
+        }
+      }),
+    )
+  })
+
+  it('ne signale jamais une exception', () => {
+    fc.assert(
+      fc.property(fc.array(citation), texte(30), (citations, contenu) => {
+        expect(libellesAbsents(citations, contenu).filter((c) => EXCEPTIONS.has(c))).toEqual([])
+      }),
+    )
+  })
+
+  it('libelle retire au plus un point final', () => {
+    fc.assert(
+      fc.property(fc.oneof(fc.string(), texte(8)), (x) => {
+        expect(libelle(`${x}.`)).toBe(x)
+        expect(libelle(x)).toBe(x.endsWith('.') ? x.slice(0, -1) : x)
+      }),
+    )
+  })
+})
 
 describe('Prise en main : libellés cités', () => {
   const fr = page('fr-Prise-en-main.md')

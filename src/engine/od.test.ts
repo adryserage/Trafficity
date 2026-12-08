@@ -1,6 +1,7 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_DEMAND, hourShare, type Zone } from './demand'
-import { clipOdMatrix, OD_MAX_ROWS, OD_MAX_TEXT_BYTES, OD_MAX_ZONES, odOverride, odTotals, parseOdFile, placeZones, readSavedOd, type OdMatrix, type OdRow } from './od'
+import { activityAtHour, DEFAULT_DEMAND, hourShare, type Zone } from './demand'
+import { clipOdMatrix, OD_MAX_ROWS, OD_MAX_TEXT_BYTES, OD_MAX_ZONES, odOverride, odTotals, overlaps, parseOdFile, placeZones, readSavedOd, ringBox, type OdMatrix, type OdRow } from './od'
 import { buildGroupNetwork, buildNetwork, type OverpassResponse } from './osm'
 import type { Bbox } from './overpassQueries'
 import { inStudyArea } from './studyArea'
@@ -320,13 +321,21 @@ describe('demand from an Origin-Destination matrix', () => {
     expect(totals.ignored).toBeCloseTo(500 + 100 - used)
     expect(totals.parts).toEqual([])
   })
+
+  it('keeps the covered pairs in the assignment when every hourly weight is 0', () => {
+    const od = matrix(['N', 'S'], [row('N', 'S', 8, 'carDriver', 100)])
+    const sim = simulate(input({ od, params: { ...params, hourlyProfile: Array<number>(24).fill(0) } }))
+    const used = sum(sim.demand.od!.person[8])
+    expect(used).toBeGreaterThan(0)
+    expect(residents(sim.result.hours[8])).toBeCloseTo(used)
+  })
 })
 
 describe('animation trips from an Origin-Destination matrix', () => {
   const base = simulate(input())
   /** Weight of each pair, back from the cumulative sums. */
   const pairWeights = (sim: typeof base, hour: number) => {
-    const cumulative = tripWeights(sim.demand, params, hour)
+    const cumulative = tripWeights(sim.demand, params, hour, sim.result.calibrationFactors)
     return Array.from(cumulative, (v, k) => v - (k > 0 ? cumulative[k - 1] : 0))
   }
 
@@ -339,7 +348,7 @@ describe('animation trips from an Origin-Destination matrix', () => {
     for (let k = 0; k < w.length; k++) {
       if (!od.covered[k]) continue
       covered++
-      expect(w[k]).toBeCloseTo(od.person[8][k] / (2 * hourShare(params, 8)) + od.external[8][k] / hourShare(params, 8))
+      expect(w[k]).toBeCloseTo(od.person[8][k] / 2 + od.external[8][k])
     }
     expect(covered).toBeGreaterThan(0)
     // The matrix has persons only from N to S: every covered pair that does not start in N and end in S weighs nothing.
@@ -360,6 +369,14 @@ describe('animation trips from an Origin-Destination matrix', () => {
     expect(pairWeights(sim, 3).every((v, k) => !od.covered[k] || v === 0)).toBe(true)
   })
 
+  it('ne garde que le transit quand le recalage retire les déplacements locaux, paires de la matrice comprises', () => {
+    const sim = simulate(input({ od: matrix(), factors: { local: Array<number>(24).fill(0), through: Array<number>(24).fill(1) } }))
+    const w = pairWeights(sim, 8)
+    expect(sim.demand.od!.covered.some((v) => v > 0)).toBe(true)
+    expect(w.some((v) => v > 0)).toBe(true)
+    w.forEach((v, k) => expect(v > 0).toBe(sim.demand.through[k] > 0))
+  })
+
   it('keeps the gravity weights of the pairs the matrix does not cover', () => {
     const sim = simulate(input({ od: matrix(['N'], [row('N', 'N', 8, 'carDriver', 60)]) }))
     const od = sim.demand.od!
@@ -372,9 +389,8 @@ describe('animation trips from an Origin-Destination matrix', () => {
     const sim = simulate(input({ od: matrix(['N'], [row('N', 'N', 8, 'carDriver', 60)]) }))
     const { od, zones, external } = sim.demand
     const n = zones.length
-    const s = hourShare(params, 8)
     const w = pairWeights(sim, 8)
-    // Between internal zones the outside cars are nil, so the gravity weight and the assignment trips differ only by the factor 2 * share.
+    // Between internal zones the outside cars are nil, so a gravity weight is half the persons the assignment gives the pair.
     let drawn = 0
     let drawnCovered = 0
     let trips = 0
@@ -387,10 +403,89 @@ describe('animation trips from an Origin-Destination matrix', () => {
         drawnCovered += w[k]
         tripsCovered += od!.person[8][k] + od!.external[8][k]
         trips += od!.person[8][k] + od!.external[8][k]
-      } else trips += 2 * s * w[k]
+      } else trips += 2 * w[k]
     }
     expect(tripsCovered).toBeGreaterThan(0)
     expect(drawnCovered / drawn).toBeCloseTo(tripsCovered / trips)
+  })
+
+  it('propriété : à une heure de part positive, deux paires pèsent dans le même rapport que dans l’affectation', () => {
+    const withEdge = simulate(input({ od: matrix() }))
+    const value = (max: number) => fc.double({ min: 0.01, max, noNaN: true })
+    const series = (max: number) => fc.array(value(max), { minLength: 24, maxLength: 24 })
+    const pair = fc.nat({ max: withEdge.demand.zones.length ** 2 - 1 })
+    const factor = fc.oneof(fc.constant(0), fc.double({ min: 0.1, max: 10, noNaN: true }))
+    fc.assert(
+      fc.property(fc.boolean(), series(100), series(1), fc.integer({ min: 0, max: 23 }), pair, pair, factor, factor, (covered, hourlyProfile, outboundShare, hour, a, b, local, through) => {
+        const { demand } = covered ? withEdge : base
+        const p = { ...params, hourlyProfile, outboundShare }
+        const share = hourShare(p, hour)
+        const out = outboundShare[hour]
+        const n = demand.zones.length
+        /** `person / 2 + externe + transit` de l'affectation, facteurs de recalage compris, écrit à part du moteur. */
+        const assigned = (k: number) => {
+          const transit = through * share * demand.through[k]
+          if (demand.od?.covered[k]) return local * (demand.od.person[hour][k] / 2 + demand.od.external[hour][k]) + transit
+          const to = activityAtHour(demand.zones[k % n], hour)
+          const from = activityAtHour(demand.zones[Math.floor(k / n)], hour, 'from')
+          return local * share * (out * demand.outbound[k] * to + (1 - out) * demand.inbound[k] * from + demand.external[k]) + transit
+        }
+        const cumulative = tripWeights(demand, p, hour, { local: Array<number>(24).fill(local), through: Array<number>(24).fill(through) })
+        const weight = (k: number) => cumulative[k] - (k > 0 ? cumulative[k - 1] : 0)
+        // Un poids est une différence de cumuls : l'arrondi se mesure sur le total.
+        const slack = 1e-12 * cumulative[cumulative.length - 1] * (assigned(a) + assigned(b))
+        expect(Math.abs(weight(a) * assigned(b) - weight(b) * assigned(a))).toBeLessThanOrEqual(slack)
+      }),
+      { numRuns: 300 },
+    )
+  })
+
+  describe('à une heure de poids 0', () => {
+    const zero = { ...params, hourlyProfile: params.hourlyProfile.map((v, h) => (h === 8 ? 0 : v)) }
+    const run = (od: OdMatrix) => simulate(input({ params: zero, od }))
+    const weightsAt8 = (sim: typeof base) => {
+      const cumulative = tripWeights(sim.demand, zero, 8, sim.result.calibrationFactors)
+      return Array.from(cumulative, (v, k) => v - (k > 0 ? cumulative[k - 1] : 0))
+    }
+    /** Une paire pèse ses déplacements de la matrice si elle est couverte, rien sinon. */
+    const expectMatrixWeights = (sim: typeof base) => {
+      const od = sim.demand.od!
+      weightsAt8(sim).forEach((w, k) => {
+        const trips = od.covered[k] ? od.person[8][k] / 2 + od.external[8][k] : 0
+        expect(Number.isFinite(w)).toBe(true)
+        if (trips === 0) expect(w).toBe(0)
+        else expect(w).toBeCloseTo(trips)
+      })
+    }
+
+    it.each<[string, (keyof typeof ZONES)[], OdRow]>([
+      ['N→S', ['N', 'S'], row('N', 'S', 8, 'carDriver', 100)],
+      ['E→N', ['E', 'N'], row('E', 'N', 8, 'carDriver', 50)],
+    ])('anime les paires couvertes %s', (_, zones, trips) => {
+      const sim = run(matrix(zones, [trips]))
+      expect(sim.result.hours[8].modes.car.trips).toBeGreaterThan(0)
+      expectMatrixWeights(sim)
+      expect(weightsAt8(sim).some((w) => w > 0)).toBe(true)
+      expect(sampleTrips(sim, zero, 8, 400).trips.some((t) => t.mode === 'car')).toBe(true)
+    })
+
+    it('n’anime rien quand la matrice n’a que des piétons', () => {
+      const sim = run(matrix(['N', 'S'], [row('N', 'S', 8, 'walk', 100)]))
+      expectMatrixWeights(sim)
+      expect(sampleTrips(sim, zero, 8, 400).trips).toEqual([])
+    })
+
+    it('propriété : les poids suivent la matrice, finis, quelles que soient ses lignes', () => {
+      const zone = fc.constantFrom<keyof typeof ZONES>('N', 'S', 'E')
+      const rows = fc.array(fc.tuple(zone, zone, fc.constantFrom<OdRow['mode']>('carDriver', 'transit', 'walk'), fc.double({ min: 0, max: 500, noNaN: true })), { minLength: 1, maxLength: 5 })
+      fc.assert(
+        fc.property(rows, (list) => {
+          const sim = run(matrix(['N', 'S', 'E'], list.map(([o, d, mode, trips]) => row(o, d, 8, mode, trips))))
+          expectMatrixWeights(sim)
+        }),
+        { numRuns: 15 },
+      )
+    })
   })
 
   it('draws the same trips without a covered pair', () => {
@@ -639,5 +734,36 @@ describe('groupe : matrice sur une union de cases en L', () => {
     const totals = odTotals(groupZones, od, cells, 1)
     expect(totals.persons).toBeCloseTo(4.5, 6)
     expect(totals.cars).toBeCloseTo(9, 6)
+  })
+})
+
+describe('boxes', () => {
+  const finite = fc.double({ noNaN: true, noDefaultInfinity: true })
+
+  it('bounds every point of a ring, with a point on each side', () => {
+    fc.assert(
+      fc.property(fc.array(fc.tuple(finite, finite), { minLength: 1 }), (ring) => {
+        const [w, s, e, n] = ringBox(ring)
+        expect(ring.every(([x, y]) => x >= w && x <= e && y >= s && y <= n)).toBe(true)
+        expect([ring.some((p) => p[0] === w), ring.some((p) => p[1] === s), ring.some((p) => p[0] === e), ring.some((p) => p[1] === n)]).toEqual([true, true, true, true])
+      }),
+    )
+  })
+
+  it('overlaps exactly when two boxes have a point in common, edges included, whatever their order', () => {
+    // Small integers make shared edges and corners frequent.
+    const coordinate = fc.oneof(fc.integer({ min: -3, max: 3 }), finite)
+    const side = fc.tuple(coordinate, coordinate).map(([a, b]) => (a <= b ? [a, b] : [b, a]))
+    const box = fc.tuple(side, side).map(([[w, e], [s, n]]): Bbox => [w, s, e, n])
+    fc.assert(
+      fc.property(box, box, (a, b) => {
+        // If the two boxes share any point, they share the one at the larger of their west and of their south sides.
+        const x = Math.max(a[0], b[0])
+        const y = Math.max(a[1], b[1])
+        const common = [a, b].every(([w, s, e, n]) => x >= w && x <= e && y >= s && y <= n)
+        expect(overlaps(a, b)).toBe(common)
+        expect(overlaps(b, a)).toBe(common)
+      }),
+    )
   })
 })

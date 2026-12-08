@@ -70,6 +70,7 @@ export const DEFAULT_DEMAND: DemandParams = {
   tripsPer100m2Home: 3,
   attraction: { residential: 0.3, commercial: 4, industrial: 1.2, other: 1.5, point: 3, school: 3, college: 3, university: 3, hospital: 3 },
   poleProfiles: DEFAULT_POLE_PROFILES,
+  maxBuildingFloorM2: 10_000_000,
   otherHomeShare: 0.4,
   landuseKinds: { residential: 'residential', commercial: 'commercial', retail: 'commercial', industrial: 'industrial' },
   edgeTrafficFactor: 1,
@@ -169,13 +170,27 @@ export interface Demand {
 
 /** The kind a building counts as: an untyped one inside a `landuse` zone takes the kind the table gives that zone. */
 export function buildingKindIn(b: Building, params: DemandParams): BuildingKind {
-  return b.kind === 'other' && b.landuse ? (params.landuseKinds?.[b.landuse] ?? 'other') : b.kind
+  if (b.kind !== 'other' || !b.landuse) return b.kind
+  return params.landuseKinds && Object.hasOwn(params.landuseKinds, b.landuse) ? params.landuseKinds[b.landuse] : 'other'
 }
 
 /** Cars per day at each gateway node, entering the sector and leaving it. */
 export interface GatewayDaily {
   entering: Map<number, number>
   leaving: Map<number, number>
+}
+
+/**
+ * Ids of the segments each line's buses drive on, in the order of `Network.transitLines`: the open segments with a car lane
+ * on the ways of the line. Ways come in the order of their first appearance in `wayIds`, the segments of a way by id.
+ */
+export function busSegments(net: ScenarioNetwork): number[][] {
+  const byWay = new Map<number, number[]>()
+  for (const sg of net.segments) {
+    if (sg.status !== 'open' || !(sg.lanesForward > 0 || sg.lanesBackward > 0)) continue
+    byWay.set(sg.wayId, [...(byWay.get(sg.wayId) ?? []), sg.id])
+  }
+  return net.transitLines.map((line) => [...new Set(line.wayIds)].flatMap((way) => byWay.get(way) ?? []))
 }
 
 /**
@@ -271,7 +286,7 @@ export function buildZones(net: ScenarioNetwork, routable: Uint8Array,
     cells.set(key, cell)
   }
   for (const b of net.buildings) {
-    const hundreds = b.floorM2 / 100
+    const hundreds = Math.min(b.floorM2, params.maxBuildingFloorM2) / 100
     const kind = buildingKindIn(b, params)
     const homes = kind === 'residential' ? hundreds : kind === 'other' ? hundreds * params.otherHomeShare : 0
     add(b.center, homes, hundreds * params.attraction[kind])
@@ -281,10 +296,8 @@ export function buildZones(net: ScenarioNetwork, routable: Uint8Array,
     add(p.at, 0, pole ? params.attraction[pole] : params.attraction.point, pole)
   }
 
-  const transitPoints = net.transitLines.map((line) => {
-    const ways = new Set(line.wayIds)
-    return net.segments.filter((sg) => sg.status === 'open' && ways.has(sg.wayId)).map((sg) => polylineMidpoint(sg.coords))
-  })
+  // A line serves only from where its buses drive.
+  const transitPoints = busSegments(net).map((ids) => ids.map((id) => polylineMidpoint(net.segments[id].coords)))
 
   // A zone loads onto its node: its truck share is the highest of the open streets that meet there.
   const nodeTruckShare = new Float64Array(net.nodes.length)
@@ -365,20 +378,26 @@ function hourlyActivity(activity: number, poles: Partial<Record<PoleKind, number
   const kinds = (Object.keys(poles) as PoleKind[]).filter((k) => (poles[k] ?? 0) > 0)
   if (!kinds.length || activity <= 0) return null
   const poleTotal = kinds.reduce((sum, k) => sum + (poles[k] ?? 0), 0)
+  // Only the shape of a profile matters: scaled by its largest weight, its sum stays finite. A flat one when every weight is 0.
+  const shapes = kinds.map((k) => {
+    const profile = params.poleProfiles[k]
+    const largest = Math.max(...profile)
+    const scaled = largest > 0 ? profile.map((w) => w / largest) : profile.map(() => 1)
+    return { weight: poles[k] ?? 0, scaled, total: scaled.reduce((a, b) => a + b, 0) }
+  })
   const raw = Array.from({ length: 24 }, (_, h) => {
-    let weighted = activity - poleTotal
-    for (const k of kinds) {
-      const profile = params.poleProfiles[k]
-      const total = profile.reduce((a, b) => a + b, 0)
-      weighted += total > 0 ? ((poles[k] ?? 0) * profile[h] * profile.length) / total : poles[k] ?? 0
-    }
+    // The two sums add the same weights in another order: rounding must not make the rest negative.
+    let weighted = Math.max(activity - poleTotal, 0)
+    for (const { weight, scaled, total } of shapes) weighted += (weight * scaled[h] * scaled.length) / total
     return weighted / activity
   })
   const normalised = (direction: (h: number) => number) => {
     const weights = raw.map((_, h) => hourShare(params, h) * direction(h))
     const mass = weights.reduce((a, b) => a + b, 0)
     const pulled = weights.reduce((sum, w, h) => sum + w * raw[h], 0)
-    return mass > 0 && pulled > 0 ? raw.map((f) => (f * mass) / pulled) : raw
+    const rescaled = raw.map((f) => (f * mass) / pulled)
+    // No finite factor when nobody travels at the hours the place pulls, or next to nobody: the raw pull stays.
+    return rescaled.every(Number.isFinite) ? rescaled : raw
   }
   return { to: normalised((h) => params.outboundShare[h]), from: normalised((h) => 1 - params.outboundShare[h]) }
 }
@@ -388,17 +407,34 @@ export function activityAtHour(zone: Zone, hour: number, direction: 'to' | 'from
   return zone.hourly ? zone.hourly[direction][hour] : 1
 }
 
+/**
+ * Half the persons the gravity model sends from zone `i` to zone `j` at an hour holding `share` of the day's trips, `out` of them leaving home.
+ * The share and the direction multiply the zone factor first: that product stays small however large the factor, so nothing overflows.
+ */
+export function halfGravityPersons(zones: Zone[], { outbound, inbound }: Pick<Demand, 'outbound' | 'inbound'>, i: number, j: number, hour: number, share: number, out: number): number {
+  const k = i * zones.length + j
+  return outbound[k] * (share * out * activityAtHour(zones[j], hour)) + inbound[k] * (share * (1 - out) * activityAtHour(zones[i], hour, 'from'))
+}
+
 function gravity(zones: Zone[], origin: (z: Zone) => number, destination: (z: Zone) => number, decay: number, total: number): Float64Array {
   const n = zones.length
   const m = new Float64Array(n * n)
   for (let i = 0; i < n; i++) {
     const produced = origin(zones[i])
     if (produced <= 0) continue
+    // Distances count from the nearest destination: the shares stay the same, and a strong decay cannot bring every term to 0.
+    const km = new Float64Array(n).fill(Infinity)
+    let nearest = Infinity
+    for (let j = 0; j < n; j++) {
+      if (i === j || destination(zones[j]) <= 0) continue
+      km[j] = haversineM(zones[i].center, zones[j].center) / 1000
+      nearest = Math.min(nearest, km[j])
+    }
     let denom = 0
     const row = new Float64Array(n)
     for (let j = 0; j < n; j++) {
-      if (i === j) continue
-      row[j] = destination(zones[j]) * Math.exp((-decay * haversineM(zones[i].center, zones[j].center)) / 1000)
+      if (km[j] === Infinity) continue
+      row[j] = destination(zones[j]) * Math.exp(-decay * (km[j] - nearest))
       denom += row[j]
     }
     if (denom > 0) for (let j = 0; j < n; j++) m[i * n + j] = (produced * total * row[j]) / denom
@@ -447,6 +483,9 @@ export function buildDemand(zones: Zone[], params: DemandParams): Demand {
   return { zones, outbound, inbound, external, through }
 }
 
+/** Part of the day's trips at this hour: 0 when every weight is 0. Weights are scaled by the largest so that their sum stays finite. */
 export function hourShare(params: DemandParams, hour: number): number {
-  return params.hourlyProfile[hour] / params.hourlyProfile.reduce((a, b) => a + b, 0)
+  const largest = Math.max(...params.hourlyProfile)
+  if (largest <= 0) return 0
+  return params.hourlyProfile[hour] / largest / params.hourlyProfile.reduce((sum, w) => sum + w / largest, 0)
 }

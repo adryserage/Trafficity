@@ -13,6 +13,7 @@ Understand
 - [The model](The-model)
 - [Data](Data)
 - [FAQ and glossary](FAQ-and-glossary)
+- [Configuration](Configuration)
 
 File formats
 
@@ -38,6 +39,7 @@ Take part
 - [Le modèle](fr-Le-modele)
 - [Les données](fr-Les-donnees)
 - [FAQ et glossaire](fr-FAQ-et-glossaire)
+- [Configuration](fr-Configuration)
 - [Comptages (CSV)](fr-Format-comptages)
 - [Plans de feux (CSV)](fr-Format-plans-de-feux)
 - [Horaires (GTFS)](fr-Format-GTFS)

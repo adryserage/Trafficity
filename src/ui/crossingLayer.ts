@@ -12,7 +12,7 @@ const KIND_LABELS: Record<string, string> = {
 
 export function crossingKindLabel(kind: string | undefined): string {
   if (!kind) return 'non précisé'
-  return KIND_LABELS[kind] ?? kind
+  return Object.hasOwn(KIND_LABELS, kind) ? KIND_LABELS[kind] : kind
 }
 
 export function crossingTip(c: Crossing, segments: Pick<Segment, 'name'>[]): string {

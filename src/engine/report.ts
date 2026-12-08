@@ -104,8 +104,9 @@ function streetName(n: Network, segId: number): string {
   return (segId < n.segments.length ? n.segments[segId]?.name : '') || 'rue sans nom'
 }
 
-export function describeEdit(edit: Edit, n: Network): string {
-  const street = (segId: number) => streetName(n, segId)
+/** `cut` shortens each name the text holds: a street's, or the one a renaming gives. */
+export function describeEdit(edit: Edit, n: Network, cut: (name: string) => string = (name) => name): string {
+  const street = (segId: number) => cut(streetName(n, segId))
   switch (edit.kind) {
     case 'close':
       return `Fermer ${street(edit.segId)}`
@@ -120,13 +121,13 @@ export function describeEdit(edit: Edit, n: Network): string {
     case 'speed':
       return `${street(edit.segId)} : ${edit.speedKmh} km/h`
     case 'bike':
-      return `${street(edit.segId)} : ${edit.bike === 'none' ? 'sans aménagement cyclable' : edit.bike === 'lane' ? 'bande cyclable' : 'piste séparée'}`
+      return `${street(edit.segId)} : ${edit.bike === 'none' ? 'sans aménagement cyclable' : BIKE_INFRA[edit.bike].label.toLowerCase()}`
     case 'add':
       return `Nouvelle rue (${ROAD_CLASSES[edit.roadClass].label.toLowerCase()})`
     case 'node':
       return edit.onSeg === null ? 'Nouveau point de rue' : `Nouvelle intersection sur ${street(edit.onSeg)}`
     case 'rename':
-      return `Renommer une rue : ${edit.name || 'sans nom'}`
+      return `Renommer une rue : ${cut(edit.name || 'sans nom')}`
     case 'reshape':
       return `Nouveau tracé pour ${street(edit.segId)}`
     case 'moveNode':
@@ -150,11 +151,11 @@ export function describeEdit(edit: Edit, n: Network): string {
   }
 }
 
-/** "Rue A / Rue B": the names of the streets meeting at a node, three at most; '' when none is named. */
-export function streetsAt(net: Network, node: number): string {
+/** "Rue A / Rue B": the names of the streets meeting at a node, three at most, each through `cut`; '' when none is named. */
+export function streetsAt(net: Network, node: number, cut: (name: string) => string = (name) => name): string {
   const names = new Set<string>()
   for (const s of net.segments) if ((s.from === node || s.to === node) && s.name) names.add(s.name)
-  return [...names].slice(0, 3).join(' / ')
+  return [...names].slice(0, 3).map(cut).join(' / ')
 }
 
 /** The streets meeting at a node with its coordinates, or the coordinates alone when none is named. */
@@ -172,6 +173,7 @@ const PARAM_LABEL: Record<string, string> = {
   'attraction.industrial': 'Attraction : 100 m² d’industrie',
   'attraction.other': 'Attraction : 100 m² d’autre usage',
   'attraction.point': 'Attraction : un commerce ou bureau cartographié',
+  maxBuildingFloorM2: 'Surface de plancher maximale comptée par immeuble (m²)',
   otherHomeShare: 'Part de logement des immeubles « autre »',
   edgeTrafficFactor: 'Trafic qui entre par les bords (multiplicateur)',
   rampEdgeFactor: 'Trafic de bord d’une bretelle, part du volume de sa classe',
@@ -290,6 +292,7 @@ function assumptionRows(input: ReportInput): Cell[][] {
   }
   rows.push(...engineConstantRows(params.hcm))
   rows.push(['Sources', 'Réseau, immeubles et feux', '© les contributeurs d’OpenStreetMap', 'ODbL 1.0, openstreetmap.org/copyright'])
+  for (const a of n.gtfs?.agencies ?? []) rows.push(['Sources', `Horaires d’autobus : ${a.name}`, `fichier du ${a.fileDate}, jour de service ${a.serviceDate}`, a.attribution])
   return rows
 }
 
@@ -323,7 +326,7 @@ function edgeRows(network: Network, params: DemandParams): Cell[][] {
   const byClass = 'Voies de la classe au plus, multipliées par le trafic de bord par voie de la classe, et par le coefficient bretelle sur une bretelle'
   if (!network.edgeSections) return [[section, 'Source', 'calcul par classe', `Débits du MTMD non lus pour ce secteur. ${byClass}`]]
   const rows: Cell[][] = [
-    [section, 'Source', `DJMA du MTMD : ${mtmd.length} entrée${mtmd.length > 1 ? 's' : ''} ; calcul par classe : ${volumes.length - mtmd.length}`, `Une entrée prend la moitié de la DJMA de la section à moins de ${EDGE_SECTION_MAX_M} m et à moins de ${EDGE_SECTION_MAX_ANGLE_DEG}° de sa direction. Ailleurs : ${byClass.toLowerCase()}`],
+    [section, 'Source', `DJMA du MTMD : ${mtmd.length} entrée${mtmd.length > 1 ? 's' : ''} ; calcul par classe : ${volumes.length - mtmd.length}`, `Une entrée prend la moitié de la DJMA de la section la plus proche, à moins de ${EDGE_SECTION_MAX_M} m et à moins de ${EDGE_SECTION_MAX_ANGLE_DEG}° de sa direction. À distance égale : l’année la plus récente, puis la DJMA la plus élevée, puis le premier identifiant. Ailleurs : ${byClass.toLowerCase()}`],
   ]
   for (const [node, v] of mtmd) rows.push([section, nodeLabel(network, node), Math.round(v.daily), `Véhicules par jour et par sens, DJMA ${v.section!.year ?? ''} du MTMD / 2, section ${v.section!.name}`])
   return rows
@@ -373,7 +376,7 @@ function engineConstantRows(hcm: HcmParams): Cell[][] {
     ['Import GTFS', 'Part d’arrêts proches du réseau pour qu’une ligne s’y appuie', SHARE_NEAR_STOPS, `${note}, utilisée seulement à l’import`],
     ['Comptages', 'Rayon d’appariement à une intersection (m)', NODE_RADIUS_M, 'Au-delà, le site est non apparié'],
     ['Comptages', 'Rayon d’appariement à un tronçon (m)', SEGMENT_RADIUS_M, 'Au-delà, le site est non apparié'],
-    ['Comptages', 'Rotation de la grille de rues (°)', MONTREAL_GRID_ROTATION_DEG, 'Comptages de Montréal seulement : décide la direction des approches'],
+    ['Comptages', 'Rotation de la grille de rues (°)', MONTREAL_GRID_ROTATION_DEG, 'Décide la direction des approches des comptages de Montréal et des codes de mouvement dans l’agglomération de Montréal'],
   )
   return rows
 }
@@ -539,9 +542,12 @@ export function buildReport(input: ReportInput): Report {
 export const CSV_SEPARATOR = ';'
 const BOM = '\uFEFF'
 
+// Excel reads a cell that starts with one of these as a formula, and street or site names come from outside sources.
+const FORMULA_START = /^[=+\-@\t\r\n]/
+
 export function csvField(cell: Cell): string {
   if (cell === null) return ''
-  const text = typeof cell === 'number' ? (Number.isFinite(cell) ? decimalComma(cell) : '') : cell
+  const text = typeof cell === 'number' ? (Number.isFinite(cell) ? decimalComma(cell) : '') : cell.replace(FORMULA_START, "'$&")
   return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 

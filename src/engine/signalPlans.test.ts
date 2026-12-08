@@ -110,3 +110,12 @@ describe("plans de feux", () => {
     expect(() => parseSignalPlans("a,b\n1,2\n")).toThrow(/Colonnes attendues/);
   });
 });
+
+describe("plans de feux : fichier vide ou blanc", () => {
+  it.each(["", "   ", "\n\n", " \t\r\n  \n", "\r", "\uFEFF", "\uFEFF\r\n"])(
+    "répond que le fichier est vide : %j",
+    (text) => {
+      expect(() => parseSignalPlans(text)).toThrow("Le fichier est vide.");
+    },
+  );
+});

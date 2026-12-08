@@ -1,3 +1,4 @@
+import type { Limits } from '../engine/paramLimits'
 import { BUILDING_KIND_LABELS, DEFAULT_DEMAND } from '../engine/demand'
 import type { BuildingKind, DemandParams } from '../engine/types'
 
@@ -6,6 +7,7 @@ export const ASSUMPTION_KEYS: (keyof DemandParams)[] = [
   'tripsPer100m2Home',
   'attraction',
   'poleProfiles',
+  'maxBuildingFloorM2',
   'otherHomeShare',
   'landuseKinds',
   'edgeTrafficFactor',
@@ -31,7 +33,7 @@ export const ASSUMPTION_KEYS: (keyof DemandParams)[] = [
 
 export { BUILDING_KIND_LABELS } from '../engine/demand'
 
-export const clamp = (v: number, min: number, max = Infinity) => Math.min(max, Math.max(min, v))
+export const clamp = (v: number, { min, max }: Limits) => Math.min(max, Math.max(min, v))
 
 /** Puts the given keys back to `DEFAULT_DEMAND`; every other key keeps its value. */
 export function resetParams(params: DemandParams, keys: (keyof DemandParams)[]): DemandParams {
@@ -40,10 +42,13 @@ export function resetParams(params: DemandParams, keys: (keyof DemandParams)[]):
   return next
 }
 
-/** Replaces the `landuse` key of one row without moving the row. */
+/** JavaScript lists these keys before all the others, whatever order they were written in. */
+const isArrayIndex = (key: string) => /^(0|[1-9]\d*)$/.test(key) && Number(key) <= 4294967294
+
+/** Replaces the `landuse` key of one row without moving the row. Returns the same table when the name is refused. */
 export function renameLanduse(table: Record<string, BuildingKind>, from: string, to: string): Record<string, BuildingKind> {
   const key = to.trim()
-  if (!key || (key !== from && key in table)) return table
+  if (!key || isArrayIndex(key) || (key !== from && Object.hasOwn(table, key))) return table
   return Object.fromEntries(Object.entries(table).map(([k, v]) => [k === from ? key : k, v]))
 }
 

@@ -28,7 +28,7 @@ Un fichier JSON par lieu compté, dans `comptages/`, nommé en minuscules sans e
 | `date` | oui | Jour du comptage, au format AAAA-MM-JJ. |
 | `methode` | oui | `manuel`, `tube` (tube pneumatique) ou `camera`. |
 | `auteur` | oui | Nom ou identifiant GitHub de la personne qui propose le comptage. |
-| `debits` | oui | Véhicules par heure, par mode : `auto`, `velo`, `bus`, `camion`. Chaque mode a 24 valeurs, de 0 h à 23 h, avec `null` pour une heure non comptée. Au moins une valeur est un nombre. |
+| `debits` | oui | Véhicules par heure, par mode : `auto`, `velo`, `bus`, `camion`. Chaque mode a 24 valeurs, de 0 h à 23 h, avec `null` pour une heure non comptée. Au moins une valeur est un nombre. Chaque nombre va de 0 à 9007199254740991. |
 
 Un champ inconnu, vide ou mal formé fait échouer le chargement avec le nom du fichier et du champ : un comptage n'est jamais ignoré en silence.
 

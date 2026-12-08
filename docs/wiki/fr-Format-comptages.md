@@ -32,6 +32,8 @@ Les noms de colonnes ne tiennent pas compte des majuscules. Le séparateur est l
 
 - Les lignes du même lieu (mêmes coordonnées à 5 décimales près), de la même heure et du même mode s'additionnent.
 - Une ligne dont la latitude, la longitude, l'heure ou le nombre ne se lit pas est ignorée.
+- Une ligne à la latitude hors de -90 à 90 ou à la longitude hors de -180 à 180 est ignorée. Les bornes elles-mêmes sont acceptées.
+- Une ligne au nombre de véhicules négatif ou supérieur à 9007199254740991 est ignorée.
 - Il manque une colonne obligatoire : le fichier est refusé avec la liste des colonnes attendues.
 - Chaque lieu est rattaché au nœud ou au tronçon le plus proche, à moins de 60 m. Un lieu plus loin n'est pas comparé.
 

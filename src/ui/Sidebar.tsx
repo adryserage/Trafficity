@@ -1,12 +1,15 @@
 import { Trash2, Undo2, Upload } from './icons'
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { STOP_MAX_DELAY_S, STOP_MIN_CAPACITY } from '../engine/assign'
+import { decimalComma } from '../engine/decimal'
+import { DEFAULT_PARKING_LEVELS, PARKING_M2_PER_SPACE } from '../engine/osm'
 import { simulatedShares, surveyFor, surveyTarget } from '../engine/modalSplit'
 import { COMMUTE_TARGETS, decayDefaultNote, WORK_TRIP_RULE } from '../engine/commute'
 import { ROAD_CLASSES } from '../engine/roadClasses'
 import { localDateOf } from '../engine/localDate'
 import { describeEdit } from '../engine/report'
 import { edgeVolumes } from '../engine/simulate'
+import { PARAM_LIMITS } from '../engine/paramLimits'
 import { applyEdits } from '../engine/graph'
 import { CALMING_KINDS, POLES, type BuildingKind, type DemandParams, type Network, type RoadClass } from '../engine/types'
 import {
@@ -21,6 +24,7 @@ import {
   loadSignalPlans,
   openProject,
   removeGroup,
+  removeGtfs,
   removeSector,
   resetProject,
   saveProject,
@@ -87,7 +91,10 @@ export function ProjectFiles() {
   return (
     <>
       <section className="panel-section project-files">
-        <button onClick={() => void openProject()}>Ouvrir un projet</button>
+        {/* Disabled while a job runs, like the reset below: it would write in the project opened. */}
+        <button disabled={busy} onClick={() => void openProject()}>
+          Ouvrir un projet
+        </button>
         {!isDemo() && (
           <button disabled={!hasSectors} onClick={() => void saveProject()}>
             Enregistrer sous…
@@ -122,7 +129,7 @@ function Progress({ label, share }: { label: string; share: number | null }) {
   )
 }
 
-function JobStatus() {
+export function JobStatus() {
   const job = useStore((s) => s.job)
   const run = useStore(activeRun)
   const activeId = useStore((s) => s.activeId)
@@ -139,7 +146,7 @@ function JobStatus() {
           </button>
         </div>
       )}
-      {run.context !== null && <Progress label="Étape 2 sur 2 : immeubles, commerces et lignes d’autobus" share={run.context} />}
+      {run.context !== null && <Progress label={run.contextWait ?? 'Étape 2 sur 2 : immeubles, commerces et lignes d’autobus'} share={run.contextWait ? null : run.context} />}
       {run.neighbors && <Progress label={`Cases voisines : ${run.neighbors.done} sur ${run.neighbors.total}`} share={run.neighbors.total ? run.neighbors.done / run.neighbors.total : 1} />}
       {run.running && <Progress label="Simulation de la journée, heure par heure" share={run.progress} />}
       {run.warning && <div className="status" role="status">{run.warning}</div>}
@@ -363,33 +370,35 @@ function Changes() {
 const PARKING_ROWS = 50
 
 /** Car parks read from OpenStreetMap, with the capacity each one uses. A capacity OSM does not give is estimated from the area and can be changed here. */
-function Parking() {
+export function Parking() {
   const sector = useStore(activeSector)
   const updateSector = useStore((s) => s.updateSector)
   const lots = sector?.network.parkingLots ?? []
   if (!sector || lots.length === 0) return null
-  const setCapacity = (id: number, capacity: number) =>
+  // A car park is named by its place in the list: an OSM node and an OSM way can carry the same id.
+  const setCapacity = (index: number, capacity: number) =>
     updateSector(sector.id, {
       network: {
         ...sector.network,
-        parkingLots: lots.map((l) => (l.id === id ? { ...l, capacity, capacityEstimated: false, edited: true } : l)),
+        parkingLots: lots.map((l, i) => (i === index ? { ...l, capacity, capacityEstimated: false, edited: true } : l)),
       },
     })
-  const total = lots.reduce((sum, l) => sum + l.capacity, 0)
+  // Finite capacities can still add up past the largest number.
+  const total = Math.min(Number.MAX_VALUE, lots.reduce((sum, l) => sum + l.capacity, 0))
   const estimated = lots.filter((l) => l.capacityEstimated).length
-  const sorted = [...lots].sort((a, b) => b.capacity - a.capacity)
+  const sorted = lots.map((lot, index) => ({ lot, index })).sort((a, b) => b.lot.capacity - a.lot.capacity)
   return (
     <details className="panel-section">
       <summary>Stationnement hors rue</summary>
       <p className="note">
-        {fmt(lots.length)} stationnements, {fmt(total)} places
+        {fmt(lots.length)} stationnement{lots.length > 1 ? 's' : ''}, {fmt(total)} place{Math.round(total) > 1 ? 's' : ''}
         {estimated > 0 &&
-          `, dont ${fmt(estimated)} à capacité estimée (aire du polygone ÷ 25 m² par place, 2 étages par défaut pour un stationnement étagé ; 0 pour un point sans capacité)`}
+          `, dont ${fmt(estimated)} à capacité estimée (aire du polygone ÷ ${decimalComma(PARKING_M2_PER_SPACE)} m² par place, ${decimalComma(DEFAULT_PARKING_LEVELS)} étages par défaut pour un stationnement étagé ; 0 pour un point sans capacité)`}
         .
       </p>
       <ul className="edit-list">
-        {sorted.slice(0, PARKING_ROWS).map((l) => (
-          <li key={l.id}>
+        {sorted.slice(0, PARKING_ROWS).map(({ lot: l, index }) => (
+          <li key={index}>
             <label className="field">
               {PARKING_KIND[l.kind]}
               {l.access && ` (accès : ${l.access})`}
@@ -400,7 +409,7 @@ function Parking() {
                 min={0}
                 step={1}
                 value={l.capacity}
-                onChange={(e) => Number.isFinite(e.target.valueAsNumber) && setCapacity(l.id, Math.max(0, Math.round(e.target.valueAsNumber)))}
+                onChange={(e) => Number.isFinite(e.target.valueAsNumber) && setCapacity(index, Math.max(0, Math.round(e.target.valueAsNumber)))}
               />
             </label>
           </li>
@@ -486,7 +495,7 @@ const GTFS_SOURCES = [
   ['STL', 'https://stlaval.ca/a-propos/diffusion/donnees-ouvertes'],
 ] as const
 
-function Timetables() {
+export function Timetables() {
   const sector = useStore(activeSector)
   const busy = useStore((s) => s.job.kind === 'busy')
   const file = useRef<HTMLInputElement>(null)
@@ -503,7 +512,7 @@ function Timetables() {
         <input ref={file} type="file" accept=".zip,application/zip" hidden onChange={(e) => e.target.files?.[0] && void loadGtfsFile(e.target.files[0])} />
       </div>
       <p className="note">
-        Les sociétés ne permettent pas le téléchargement direct depuis un navigateur : téléchargez le zip sur la page officielle, puis importez-le.{' '}
+        Téléchargez le zip sur la page officielle de la société, puis importez-le.{' '}
         {GTFS_SOURCES.map(([name, url], i) => (
           <span key={name}>
             {i > 0 && ', '}
@@ -513,24 +522,46 @@ function Timetables() {
           </span>
         ))}
         . Le GTFS peut être celui d’une autre société que celle du secteur : les lignes sans arrêt dans le secteur sont listées plus bas. Un secteur garde un seul horaire : un
-        nouvel import remplace le précédent, lignes créées comprises.
+        nouvel import remplace le précédent, lignes créées et horaires préchargés compris.
       </p>
-      {gtfs && (
+      {gtfs?.origin === 'preload' ? (
         <>
+          <p className="fit">
+            Horaires chargés automatiquement le {localDateOf(gtfs.importedAt)}, pour chaque société de la case :
+          </p>
+          {gtfs.agencies ? (
+            <ul className="note">
+              {gtfs.agencies.map((a) => (
+                <li key={a.id}>
+                  {a.name}, fichier du {a.fileDate}, journée décrite : {a.serviceDate}. {a.matched} ligne{a.matched > 1 ? 's' : ''} reliée{a.matched > 1 ? 's' : ''} à OpenStreetMap,{' '}
+                  {a.created} créée{a.created > 1 ? 's' : ''} depuis les arrêts. {a.attribution}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="note">{gtfs.source}</p>
+          )}
+          <button disabled={busy} onClick={() => removeGtfs(sector.id)}>
+            Retirer les horaires préchargés
+          </button>
+        </>
+      ) : (
+        gtfs && (
           <p className="fit">
             Source : {gtfs.source}, importé le {localDateOf(gtfs.importedAt)}. Journée décrite : {gtfs.serviceDate}. {gtfs.matched} ligne
             {gtfs.matched > 1 ? 's' : ''} reliée{gtfs.matched > 1 ? 's' : ''} à OpenStreetMap, {gtfs.created} créée{gtfs.created > 1 ? 's' : ''} depuis les arrêts.
           </p>
-          {gtfs.unmatched.length > 0 && (
-            <details>
-              <summary>
-                {gtfs.unmatched.length} ligne
-                {gtfs.unmatched.length > 1 ? 's' : ''} du GTFS sans rue dans ce secteur
-              </summary>
-              <p className="note">{gtfs.unmatched.join(', ')}</p>
-            </details>
-          )}
-        </>
+        )
+      )}
+      {!gtfs && sector.gtfsRemoved && <p className="note">Horaires préchargés retirés : ils ne reviennent pas seuls. Un fichier GTFS importé en remet.</p>}
+      {gtfs && gtfs.unmatched.length > 0 && (
+        <details>
+          <summary>
+            {gtfs.unmatched.length} ligne
+            {gtfs.unmatched.length > 1 ? 's' : ''} du GTFS sans rue dans ce secteur
+          </summary>
+          <p className="note">{gtfs.unmatched.join(', ')}</p>
+        </details>
       )}
       {lines.length > 0 && (
         <ul className="note">
@@ -639,7 +670,7 @@ export function Assumptions() {
       {def && resetButton(def.key, def.sub)}
     </label>
   )
-  const series = (label: string, key: 'hourlyProfile' | 'outboundShare' | 'busesPerHour', help: string, min: number, max?: number) => (
+  const series = (label: string, key: 'hourlyProfile' | 'outboundShare' | 'busesPerHour', help: string) => (
     <fieldset className="field">
       <legend>{label}</legend>
       {params[key].map((v, h) => (
@@ -647,14 +678,14 @@ export function Assumptions() {
           {h} h
           <input
             type="number"
-            min={min}
-            max={max}
+            min={PARAM_LIMITS[key].min}
+            max={Number.isFinite(PARAM_LIMITS[key].max) ? PARAM_LIMITS[key].max : undefined}
             step={key === 'busesPerHour' ? 1 : 0.01}
             value={v}
             onChange={(e) =>
               Number.isFinite(e.target.valueAsNumber) &&
               update({
-                [key]: setHour(params[key], h, clamp(e.target.valueAsNumber, min, max)),
+                [key]: setHour(params[key], h, clamp(e.target.valueAsNumber, PARAM_LIMITS[key])),
               })
             }
           />
@@ -677,79 +708,125 @@ export function Assumptions() {
         Charger les 8 cases voisines et lire leurs comptages
         <span className="note">Les cases voisines ne sont pas simulées. Seuls les comptages tout près du bord de la case servent au recalage.</span>
       </label>
-      {number('Déplacements par jour pour 100 m² de logement', params.tripsPer100m2Home, (v) => update({ tripsPer100m2Home: v }), 0.1, undefined, { key: 'tripsPer100m2Home' }, 0)}
+      {number(
+        'Déplacements par jour pour 100 m² de logement',
+        params.tripsPer100m2Home,
+        (v) => update({ tripsPer100m2Home: clamp(v, PARAM_LIMITS.tripsPer100m2Home) }),
+        0.1,
+        undefined,
+        { key: 'tripsPer100m2Home' },
+        PARAM_LIMITS.tripsPer100m2Home.min,
+        PARAM_LIMITS.tripsPer100m2Home.max,
+      )}
       {number(
         'Trafic qui entre par les bords (multiplicateur)',
         params.edgeTrafficFactor,
-        (v) => update({ edgeTrafficFactor: v }),
+        (v) => update({ edgeTrafficFactor: clamp(v, PARAM_LIMITS.edgeTrafficFactor) }),
         0.1,
         edgeSource ?? undefined,
         { key: 'edgeTrafficFactor' },
-        0,
+        PARAM_LIMITS.edgeTrafficFactor.min,
+        PARAM_LIMITS.edgeTrafficFactor.max,
       )}
       {number(
         'Trafic de bord d’une bretelle, part du volume de sa classe',
         params.rampEdgeFactor,
-        (v) => update({ rampEdgeFactor: v }),
+        (v) => update({ rampEdgeFactor: clamp(v, PARAM_LIMITS.rampEdgeFactor) }),
         0.05,
         'Une bretelle coupée au bord du secteur porte cette part du trafic de bord de sa classe.',
         { key: 'rampEdgeFactor' },
-        0,
+        PARAM_LIMITS.rampEdgeFactor.min,
+        PARAM_LIMITS.rampEdgeFactor.max,
       )}
       {number(
         'Part du trafic de bord qui traverse le secteur (0 à 1)',
         params.throughShare,
-        (v) => update({ throughShare: Math.min(1, Math.max(0, v)) }),
+        (v) => update({ throughShare: clamp(v, PARAM_LIMITS.throughShare) }),
         0.05,
         'Le reste s’arrête dans le secteur. Plus bas, moins de transit dans les rues locales.',
         { key: 'throughShare' },
-        0,
-        1,
+        PARAM_LIMITS.throughShare.min,
+        PARAM_LIMITS.throughShare.max,
       )}
       {number(
         'Matrice O-D : part dans le secteur à partir de laquelle une zone compte entière (0 à 1)',
         params.odWholeZoneShare,
-        (v) => update({ odWholeZoneShare: Math.min(1, Math.max(0, v)) }),
+        (v) => update({ odWholeZoneShare: clamp(v, PARAM_LIMITS.odWholeZoneShare) }),
         0.01,
         'Une zone d’enquête qui a au moins cette part de sa surface dans le secteur y compte entière, sans porte : un contour tracé à la main qui dépasse de quelques mètres ne fait pas passer les échanges aux portes sur la matrice. À 1, seule une zone entièrement dans le secteur compte entière.',
         { key: 'odWholeZoneShare' },
-        0,
-        1,
+        PARAM_LIMITS.odWholeZoneShare.min,
+        PARAM_LIMITS.odWholeZoneShare.max,
       )}
       {number(
         'Écart maximal d’un site au recalage (rapport modèle / comptage)',
         params.outlierRatio,
-        (v) => update({ outlierRatio: Math.max(1, v) }),
+        (v) => update({ outlierRatio: clamp(v, PARAM_LIMITS.outlierRatio) }),
         0.5,
         'Un site modélisé à plus de ce multiple de son comptage (ou à moins de son inverse) est ignoré pour l’heure, tant qu’un autre site reste dans la borne. Un site dont le modèle ou le comptage est nul compte toujours.',
         { key: 'outlierRatio' },
-        1,
+        PARAM_LIMITS.outlierRatio.min,
       )}
       <CommuteDistance />
       <ModalSplit />
       {number(
         'Préférence pour le vélo',
         params.modeConstants.bike,
-        (v) => update({ modeConstants: { ...params.modeConstants, bike: v } }),
+        (v) => update({ modeConstants: { ...params.modeConstants, bike: clamp(v, PARAM_LIMITS.modeConstants) } }),
         0.1,
         'Constante du choix modal. Plus bas, moins de vélo.',
         { key: 'modeConstants', sub: 'bike' },
+        PARAM_LIMITS.modeConstants.min,
+        PARAM_LIMITS.modeConstants.max,
       )}
-      {number('Préférence pour l’autobus', params.modeConstants.transit, (v) => update({ modeConstants: { ...params.modeConstants, transit: v } }), 0.1, undefined, {
-        key: 'modeConstants',
-        sub: 'transit',
-      })}
-      {number('Poids d’une minute de trajet', params.timeWeightPerMin, (v) => update({ timeWeightPerMin: v }), 0.01, undefined, { key: 'timeWeightPerMin' }, 0)}
-      {number('Vitesse à vélo (km/h)', params.bikeSpeedKmh, (v) => update({ bikeSpeedKmh: v }), 1, undefined, { key: 'bikeSpeedKmh' }, 1)}
-      {number('Marche jusqu’à l’arrêt (m)', params.walkAccessM, (v) => update({ walkAccessM: v }), 50, undefined, { key: 'walkAccessM' }, 0)}
+      {number(
+        'Préférence pour l’autobus',
+        params.modeConstants.transit,
+        (v) => update({ modeConstants: { ...params.modeConstants, transit: clamp(v, PARAM_LIMITS.modeConstants) } }),
+        0.1,
+        undefined,
+        { key: 'modeConstants', sub: 'transit' },
+        PARAM_LIMITS.modeConstants.min,
+        PARAM_LIMITS.modeConstants.max,
+      )}
+      {number(
+        'Poids d’une minute de trajet',
+        params.timeWeightPerMin,
+        (v) => update({ timeWeightPerMin: clamp(v, PARAM_LIMITS.timeWeightPerMin) }),
+        0.01,
+        undefined,
+        { key: 'timeWeightPerMin' },
+        PARAM_LIMITS.timeWeightPerMin.min,
+        PARAM_LIMITS.timeWeightPerMin.max,
+      )}
+      {number(
+        'Vitesse à vélo (km/h)',
+        params.bikeSpeedKmh,
+        (v) => update({ bikeSpeedKmh: clamp(v, PARAM_LIMITS.bikeSpeedKmh) }),
+        1,
+        undefined,
+        { key: 'bikeSpeedKmh' },
+        PARAM_LIMITS.bikeSpeedKmh.min,
+        PARAM_LIMITS.bikeSpeedKmh.max,
+      )}
+      {number(
+        'Marche jusqu’à l’arrêt (m)',
+        params.walkAccessM,
+        (v) => update({ walkAccessM: clamp(v, PARAM_LIMITS.walkAccessM) }),
+        50,
+        undefined,
+        { key: 'walkAccessM' },
+        PARAM_LIMITS.walkAccessM.min,
+      )}
       {number(
         'Équivalent voiture d’un camion',
         params.truckPce,
-        (v) => update({ truckPce: v }),
+        (v) => update({ truckPce: clamp(v, PARAM_LIMITS.truckPce) }),
         0.1,
         'Un camion charge les liens comme tant de voitures et ralentit celles-ci.',
         { key: 'truckPce' },
-        1,
+        PARAM_LIMITS.truckPce.min,
+        PARAM_LIMITS.truckPce.max,
       )}
       <fieldset className="field">
         <legend>Vitesse sur une rue apaisée (km/h)</legend>
@@ -774,15 +851,17 @@ export function Assumptions() {
             {resetButton('calmingSpeedKmh', kind)}
           </label>
         ))}
-        <span className="note">Lue sur OpenStreetMap (traffic_calming). Sans balise, la rue garde sa vitesse. Par défaut 30 km/h, comme en zone scolaire.</span>
+        <span className="note">Lue sur OpenStreetMap (traffic_calming). Sans balise, la rue garde sa vitesse. Par défaut 25 km/h pour un dos d’âne et 30 km/h pour les autres, comme en zone scolaire. Un tronçon à plusieurs ralentisseurs garde celui qui est noté sur la rue, sinon le plus lent aux vitesses par défaut (à égalité, le premier de la liste ci-dessus). Ce choix se fait à l’import.</span>
       </fieldset>
       {number(
         'Attente à un passage à niveau (s)',
         params.levelCrossingDelayS,
-        (v) => update({ levelCrossingDelayS: Math.max(0, v) }),
+        (v) => update({ levelCrossingDelayS: clamp(v, PARAM_LIMITS.levelCrossingDelayS) }),
         5,
         'Délai moyen ajouté à chaque passage à niveau de la rue.',
         { key: 'levelCrossingDelayS' },
+        PARAM_LIMITS.levelCrossingDelayS.min,
+        PARAM_LIMITS.levelCrossingDelayS.max,
       )}
       <ValueOfTimeParams />
       <HcmParams />
@@ -793,11 +872,13 @@ export function Assumptions() {
           params.attraction.point,
           (v) =>
             update({
-              attraction: { ...params.attraction, point: Math.max(0, v) },
+              attraction: { ...params.attraction, point: clamp(v, PARAM_LIMITS.attraction) },
             }),
           0.1,
           undefined,
           { key: 'attraction', sub: 'point' },
+          PARAM_LIMITS.attraction.min,
+          PARAM_LIMITS.attraction.max,
         )}
         {POLES.map(({ kind, label }) => (
           <Fragment key={kind}>
@@ -806,11 +887,13 @@ export function Assumptions() {
               params.attraction[kind],
               (v) =>
                 update({
-                  attraction: { ...params.attraction, [kind]: Math.max(0, v) },
+                  attraction: { ...params.attraction, [kind]: clamp(v, PARAM_LIMITS.attraction) },
                 }),
               0.1,
               undefined,
               { key: 'attraction', sub: kind },
+              PARAM_LIMITS.attraction.min,
+              PARAM_LIMITS.attraction.max,
             )}
           </Fragment>
         ))}
@@ -824,7 +907,7 @@ export function Assumptions() {
               {h} h
               <input
                 type="number"
-                min={0}
+                min={PARAM_LIMITS.poleProfiles.min}
                 step={0.1}
                 value={weight}
                 onChange={(e) =>
@@ -832,7 +915,7 @@ export function Assumptions() {
                   update({
                     poleProfiles: {
                       ...params.poleProfiles,
-                      [kind]: params.poleProfiles[kind].map((w, k) => (k === h ? Math.max(0, e.target.valueAsNumber) : w)),
+                      [kind]: params.poleProfiles[kind].map((w, k) => (k === h ? clamp(e.target.valueAsNumber, PARAM_LIMITS.poleProfiles) : w)),
                     },
                   })
                 }
@@ -855,8 +938,8 @@ export function Assumptions() {
               {ROAD_CLASSES[c].label}
               <input
                 type="number"
-                min={0}
-                max={50}
+                min={PARAM_LIMITS.truckShare.min * 100}
+                max={PARAM_LIMITS.truckShare.max * 100}
                 step={0.5}
                 value={Math.round(params.truckShare[c] * 1000) / 10}
                 onChange={(e) =>
@@ -864,7 +947,7 @@ export function Assumptions() {
                   update({
                     truckShare: {
                       ...params.truckShare,
-                      [c]: Math.min(0.5, Math.max(0, e.target.valueAsNumber / 100)),
+                      [c]: clamp(e.target.valueAsNumber / 100, PARAM_LIMITS.truckShare),
                     },
                   })
                 }
@@ -880,13 +963,13 @@ export function Assumptions() {
             {h} h
             <input
               type="number"
-              min={0}
+              min={PARAM_LIMITS.truckHourly.min}
               step={0.1}
               value={factor}
               onChange={(e) =>
                 Number.isFinite(e.target.valueAsNumber) &&
                 update({
-                  truckHourly: params.truckHourly.map((f, k) => (k === h ? Math.max(0, e.target.valueAsNumber) : f)),
+                  truckHourly: params.truckHourly.map((f, k) => (k === h ? clamp(e.target.valueAsNumber, PARAM_LIMITS.truckHourly) : f)),
                 })
               }
             />
@@ -895,32 +978,42 @@ export function Assumptions() {
         {resetButton('truckHourly')}
       </fieldset>
       {number(
+        'Surface de plancher maximale comptée par immeuble (m²)',
+        params.maxBuildingFloorM2,
+        (v) => update({ maxBuildingFloorM2: clamp(v, PARAM_LIMITS.maxBuildingFloorM2) }),
+        100_000,
+        'Au-delà, la demande ne compte que ce maximum : un nombre d’étages erroné dans OpenStreetMap ne fausse plus les débits sans limite.',
+        { key: 'maxBuildingFloorM2' },
+        PARAM_LIMITS.maxBuildingFloorM2.min,
+        PARAM_LIMITS.maxBuildingFloorM2.max,
+      )}
+      {number(
         'Part de logement d’un bâtiment « autre » (0 à 1)',
         params.otherHomeShare,
-        (v) => update({ otherHomeShare: clamp(v, 0, 1) }),
+        (v) => update({ otherHomeShare: clamp(v, PARAM_LIMITS.otherHomeShare) }),
         0.05,
         'Part du poids résidentiel que porte un bâtiment de type autre.',
         { key: 'otherHomeShare' },
-        0,
-        1,
+        PARAM_LIMITS.otherHomeShare.min,
+        PARAM_LIMITS.otherHomeShare.max,
       )}
       {number(
         'Déclin des déplacements avec la distance (par km)',
         params.distanceDecayPerKm,
-        (v) => update({ distanceDecayPerKm: Math.max(0, v) }),
+        (v) => update({ distanceDecayPerKm: clamp(v, PARAM_LIMITS.distanceDecayPerKm) }),
         0.05,
         `Plus haut, les déplacements restent plus courts. ${decayDefaultNote()}.`,
         { key: 'distanceDecayPerKm' },
-        0,
+        PARAM_LIMITS.distanceDecayPerKm.min,
       )}
       {number(
         'Taille d’une zone de demande (m)',
         params.zoneSizeM,
-        (v) => update({ zoneSizeM: Math.max(10, v) }),
+        (v) => update({ zoneSizeM: clamp(v, PARAM_LIMITS.zoneSizeM) }),
         25,
         'Côté des zones où les bâtiments sont regroupés. Plus petit, plus précis et plus lent.',
         { key: 'zoneSizeM' },
-        10,
+        PARAM_LIMITS.zoneSizeM.min,
       )}
       <fieldset className="field">
         <legend>Type donné à un bâtiment sans type, selon le landuse</legend>
@@ -969,9 +1062,9 @@ export function Assumptions() {
         <span className="note">Un bâtiment « building=yes » dans une zone de ce landuse prend le type choisi. Sans ligne, il reste « autre ».</span>
         {resetButton('landuseKinds')}
       </fieldset>
-      {series('Poids de chaque heure de la journée (profil des déplacements)', 'hourlyProfile', 'Seule la forme compte : le total quotidien reste celui des poids de lieu.', 0)}
-      {series('Part des déplacements qui partent de la maison, par heure (0 à 1)', 'outboundShare', 'Le reste est le retour vers la maison.', 0, 1)}
-      {series('Autobus par heure sur une ligne sans horaire GTFS', 'busesPerHour', 'Fréquence par défaut des lignes qui n’ont pas d’horaire importé.', 0)}
+      {series('Poids de chaque heure de la journée (profil des déplacements)', 'hourlyProfile', 'Seule la forme compte : le total quotidien reste celui des poids de lieu.')}
+      {series('Part des déplacements qui partent de la maison, par heure (0 à 1)', 'outboundShare', 'Le reste est le retour vers la maison.')}
+      {series('Autobus par heure sur une ligne sans horaire GTFS', 'busesPerHour', 'Fréquence par défaut des lignes qui n’ont pas d’horaire importé.')}
       <button type="button" onClick={() => reset(ASSUMPTION_KEYS)}>
         Rétablir toutes les hypothèses
       </button>

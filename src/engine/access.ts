@@ -26,6 +26,8 @@ export interface ZoneAccess {
 }
 
 const CELL_M = 100
+/** A piece whose bounding box covers more cells is read by every search instead of being filed in them. */
+const MAX_PIECE_CELLS = 64
 
 /**
  * Finds the street a place fronts: the nearest segment open to cars whose two ends lie in the same group of nodes, the one
@@ -37,10 +39,8 @@ export function frontageFinder(net: ScenarioNetwork, group: ArrayLike<number>): 
   const pieces: { seg: number; group: number; x0: number; y0: number; x1: number; y1: number; startM: number; lengthM: number }[] = []
   const segLength = new Map<number, number>()
   const buckets = new Map<string, number[]>()
-  let minCx = Infinity
-  let maxCx = -Infinity
-  let minCy = Infinity
-  let maxCy = -Infinity
+  // Pieces left out of the cells: too wide, or too far out to count cells. A far vertex then costs no more than another.
+  const unfiled: number[] = []
   for (const sg of net.segments) {
     if (sg.status !== 'open' || !ROAD_CLASSES[sg.roadClass].cars || !group[sg.from] || group[sg.from] !== group[sg.to]) continue
     let walked = 0
@@ -56,6 +56,11 @@ export function frontageFinder(net: ScenarioNetwork, group: ArrayLike<number>): 
       const bx = Math.floor(Math.max(x0, x1) / CELL_M)
       const ay = Math.floor(Math.min(y0, y1) / CELL_M)
       const by = Math.floor(Math.max(y0, y1) / CELL_M)
+      // Past the safe integers `cx++` no longer moves, and the loops below would never end.
+      if (![ax, bx, ay, by].every(Number.isSafeInteger) || (bx - ax + 1) * (by - ay + 1) > MAX_PIECE_CELLS) {
+        unfiled.push(index)
+        continue
+      }
       for (let cx = ax; cx <= bx; cx++) {
         for (let cy = ay; cy <= by; cy++) {
           const key = `${cx}:${cy}`
@@ -64,53 +69,60 @@ export function frontageFinder(net: ScenarioNetwork, group: ArrayLike<number>): 
           else buckets.set(key, [index])
         }
       }
-      minCx = Math.min(minCx, ax)
-      maxCx = Math.max(maxCx, bx)
-      minCy = Math.min(minCy, ay)
-      maxCy = Math.max(maxCy, by)
     }
     segLength.set(sg.id, walked)
   }
   return (p, wanted = 1) => {
-    if (!pieces.length) return null
     const x = proj.x(p[0])
     const y = proj.y(p[1])
     const cx = Math.floor(x / CELL_M)
     const cy = Math.floor(y / CELL_M)
-    const maxRing = Math.max(Math.abs(cx - minCx), Math.abs(cx - maxCx), Math.abs(cy - minCy), Math.abs(cy - maxCy))
     let best = -1
     let bestT = 0
     let bestD2 = Infinity
+    // A distance that is not finite is never kept. The nearest wins, then the lowest segment, then the first piece along
+    // it, whatever the order the pieces are read in.
+    const consider = (i: number) => {
+      const pc = pieces[i]
+      if (pc.group !== wanted) return
+      const dx = pc.x1 - pc.x0
+      const dy = pc.y1 - pc.y0
+      const len2 = dx * dx + dy * dy
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - pc.x0) * dx + (y - pc.y0) * dy) / len2)) : 0
+      const d2 = (pc.x0 + t * dx - x) ** 2 + (pc.y0 + t * dy - y) ** 2
+      if (d2 < bestD2 || (best >= 0 && d2 === bestD2 && (pc.seg - pieces[best].seg || i - best) < 0)) {
+        bestD2 = d2
+        best = i
+        bestT = t
+      }
+    }
     const seen = new Set<number>()
     const visit = (key: string) => {
       for (const i of buckets.get(key) ?? []) {
         if (seen.has(i)) continue
         seen.add(i)
-        const pc = pieces[i]
-        if (pc.group !== wanted) continue
-        const dx = pc.x1 - pc.x0
-        const dy = pc.y1 - pc.y0
-        const len2 = dx * dx + dy * dy
-        const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - pc.x0) * dx + (y - pc.y0) * dy) / len2)) : 0
-        const d2 = (pc.x0 + t * dx - x) ** 2 + (pc.y0 + t * dy - y) ** 2
-        if (d2 < bestD2 || (d2 === bestD2 && pc.seg < pieces[best].seg)) {
-          bestD2 = d2
-          best = i
-          bestT = t
-        }
+        consider(i)
       }
     }
-    // Cells beyond ring r lie at least r cells from the place: stop once the best piece is nearer than that.
-    for (let r = 0; r <= maxRing; r++) {
+    for (const i of unfiled) consider(i)
+    for (let r = 0; ; r++) {
+      // Each ring costs more than the last. Once their square holds more cells than there are pieces, read every piece
+      // instead: the search ends however far the place is.
+      if ((2 * r + 1) ** 2 > pieces.length) {
+        for (let i = 0; i < pieces.length; i++) consider(i)
+        break
+      }
       for (let dx = -r; dx <= r; dx++) {
         for (let dy = -r; dy <= r; dy++) if (Math.max(Math.abs(dx), Math.abs(dy)) === r) visit(`${cx + dx}:${cy + dy}`)
       }
+      // Cells beyond ring r lie at least r cells from the place: stop once the best piece is nearer than that.
       if (best >= 0 && Math.sqrt(bestD2) <= r * CELL_M) break
     }
     if (best < 0) return null
     const pc = pieces[best]
     const total = segLength.get(pc.seg) ?? 0
-    return { seg: pc.seg, at: total > 0 ? (pc.startM + bestT * pc.lengthM) / total : 0.5 }
+    // A street of no length, or of a length that is not finite, has no position along it: its middle stands for it.
+    return { seg: pc.seg, at: total > 0 && total < Infinity ? (pc.startM + bestT * pc.lengthM) / total : 0.5 }
   }
 }
 

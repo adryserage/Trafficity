@@ -1,11 +1,28 @@
 import fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+import { DEFAULT_DEMAND } from '../engine/demand'
 import { applyEdits, nextRef } from '../engine/graph'
 import { buildNetwork, type OverpassResponse } from '../engine/osm'
-import type { Edit, LngLat, Network, ParkingSide } from '../engine/types'
-import { PARKING_SIDE } from './format'
+import { ROAD_CLASSES } from '../engine/roadClasses'
+import type { Edit, LngLat, Network, ParkingSide, RoadClass, StopControl } from '../engine/types'
+import { controlHandles, stopOnApproach } from './controlHandles'
+import { fmt, PARKING_SIDE } from './format'
 import { withParking } from './parkingEdit'
+import { approachSign, firstSignedApproach, stopControlKind, stopsEdit, type ApproachSign } from './stopControl'
+
+/** Every `input` and `select` rendered, in source order: a server render fires no event, so the tests call the handlers. */
+const fields = vi.hoisted(() => [] as { type: string; name?: string; onChange?: (e: unknown) => void }[])
+vi.mock('react/jsx-dev-runtime', async (original) => {
+  const runtime = await original<{ jsxDEV: (...args: unknown[]) => unknown }>()
+  return {
+    ...runtime,
+    jsxDEV: (type: unknown, props: { type?: string; name?: string }, ...rest: unknown[]) => {
+      if (type === 'input' || type === 'select') fields.push({ ...props, type: type === 'select' ? 'select' : props.type! })
+      return runtime.jsxDEV(type, props, ...rest)
+    },
+  }
+})
 
 vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 // Importing the panel loads the store, which starts the simulation worker: a stub is enough, nothing is simulated here.
@@ -146,5 +163,182 @@ describe('fiche d’une rue coupée', () => {
 
     const fieldset = renderToStaticMarkup(<Inspector />).match(/Stationnement sur rue<\/legend>(.*?)<\/fieldset>/s)![1]
     expect([...fieldset.matchAll(/<option value="([^"]*)" selected/g)].map((m) => m[1])).toEqual(['parallel', 'diagonal'])
+  })
+})
+
+describe('fiche d’un immeuble : surface comptée par la demande', () => {
+  const ring = [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]].map(([x, y]) => ({ lon: LON0 + x * STEP, lat: LAT0 + y * STEP }))
+
+  it('propriété : la fiche dit la surface comptée au-delà du maximum, et là seulement', () => {
+    const network = buildNetwork({ elements: [{ type: 'way', id: 7, nodes: [1, 2, 3, 4, 1], geometry: ring, tags: { building: 'yes' } }] }, bbox)
+    const { floorM2 } = network.buildings[0]
+    const max = fc.oneof(fc.constantFrom(0, floorM2, 1e9), fc.double({ min: 0, max: 2 * floorM2, noNaN: true }))
+    fc.assert(
+      fc.property(max, (maxBuildingFloorM2) => {
+        const state = useStore.getInitialState()
+        Object.assign(state, { activeId: 's', selection: { kind: 'building', id: 7 }, params: { ...DEFAULT_DEMAND, maxBuildingFloorM2 } })
+        state.sectors = [{ id: 's', name: 'Secteur', tile: { x: 0, y: 0 }, network, edits: [], sites: [] }]
+        const card = renderToStaticMarkup(<Inspector />)
+        expect(card).toContain(`Surface de plancher estimée : ${fmt(floorM2)} m²`)
+        expect(card.includes(`La demande n’en compte que ${fmt(maxBuildingFloorM2)} m²`)).toBe(floorM2 > maxBuildingFloorM2)
+      }),
+      { numRuns: 100 },
+    )
+  })
+})
+
+describe('fiche d’une intersection : grille de rues de Montréal', () => {
+  it('propriété : la rotation des codes est dite dans l’agglomération, et là seulement', () => {
+    fc.assert(
+      fc.property(fc.boolean(), (outside) => {
+        const [lon, lat] = [LON0 + (outside ? 1 : 0), LAT0]
+        const response: OverpassResponse = { elements: [{ type: 'way', id: 1, nodes: [1, 2], geometry: [{ lon, lat }, { lon: lon + STEP, lat }], tags: { highway: 'residential' } }] }
+        const network = buildNetwork(response, [lon - STEP, lat - STEP, lon + 2 * STEP, lat + STEP])
+        const turn = { node: 0, inSlot: 0, outSlot: 1, kind: 0 as const, code: 'EBT', vph: new Float32Array(24).fill(10), delayS: new Float32Array(24) }
+        const state = useStore.getInitialState()
+        Object.assign(state, { activeId: 's', selection: { kind: 'node', id: 0 }, runs: { s: { base: { turns: [turn], intersections: [] }, scenario: null } } })
+        state.sectors = [{ id: 's', name: 'Secteur', tile: { x: 0, y: 0 }, network, edits: [], sites: [] }]
+        const card = renderToStaticMarkup(<Inspector />)
+        expect(card).toContain('(EBT)')
+        expect(card.includes('tournée de 57°')).toBe(!outside)
+      }),
+      { numRuns: 4 },
+    )
+  })
+})
+
+describe('fiche d’une intersection : approches', () => {
+  const NODES = 4
+  const template = buildNetwork({ elements: [{ type: 'way', id: 1, nodes: [1, 2], geometry: [0, 1].map((n) => ({ lon: at(n)[0], lat: at(n)[1] })), tags: { highway: 'residential' } }] }, bbox)
+
+  // Few nodes and many segments: streets share nodes, loop on one, and often meet 3 or more.
+  const node = fc.nat({ max: NODES - 1 })
+  const segment = fc.record({
+    from: node,
+    to: node,
+    roadClass: fc.constantFrom<RoadClass>('residential', 'primary', 'motorway', 'cycleway'),
+    lanesForward: fc.nat({ max: 2 }),
+    lanesBackward: fc.nat({ max: 2 }),
+  })
+  /** Closes, deletes and cuts: after a cut, a segment's reference for edits differs from its id. */
+  const step = fc.record({ kind: fc.constantFrom('close' as const, 'delete' as const, 'node' as const), pick: fc.nat() })
+  const intersections = fc.array(segment, { minLength: 1, maxLength: 9 }).chain((segments) => {
+    const segIds = fc.uniqueArray(fc.nat({ max: segments.length - 1 }), { maxLength: 4 })
+    const stop = fc.record({ node, segIds, yield: fc.boolean(), yieldSegIds: segIds })
+    return fc.record({ stops: fc.array(stop, { maxLength: 6 }), signalled: fc.array(node, { maxLength: 1 }), steps: fc.array(step, { maxLength: 4 }) }).map(({ stops, signalled, steps }) => {
+      const nodes = Array.from({ length: NODES }, (_, i) => ({ lon: at(i * 6)[0], lat: at(i * 6)[1], gateway: false }))
+      const network: Network = {
+        ...template,
+        nodes,
+        segments: segments.map((sg, id) => ({
+          ...template.segments[0],
+          ...sg,
+          id,
+          coords: [[nodes[sg.from].lon, nodes[sg.from].lat], at(id + 1), [nodes[sg.to].lon, nodes[sg.to].lat]] as LngLat[],
+        })),
+        stops: stops as StopControl[],
+        signals: signalled.map((n) => ({ node: n, cycleS: 90, mainGreenShare: 0.5 })),
+      }
+      const edits: Edit[] = []
+      for (const { kind, pick } of steps) {
+        const pieces = applyEdits(network, edits).segments
+        const piece = pieces[pick % pieces.length]
+        if (kind === 'node') edits.push({ kind, ref: nextRef(edits), onSeg: piece.ref, lon: piece.coords[1][0], lat: piece.coords[1][1] })
+        else edits.push({ kind, segId: piece.ref })
+      }
+      // The two halves of a cut share a name: one name per piece tells them apart in the card.
+      for (const piece of applyEdits(network, edits).segments) edits.push({ kind: 'rename', segId: piece.ref, name: `rue${piece.id}` })
+      return { network, edits }
+    })
+  })
+
+  const named = (html: string) => [...html.matchAll(/rue(\d+) \(/g)].map((m) => Number(m[1]))
+
+  /** The card of one node, with the edits its fields send. */
+  function card(network: Network, edits: Edit[], id: number) {
+    const sent: Edit[] = []
+    const state = useStore.getInitialState()
+    Object.assign(state, { activeId: 's', selection: { kind: 'node', id }, runs: {}, addEdit: (e: Edit) => sent.push(e) })
+    state.sectors = [{ id: 's', name: 'Secteur', tile: { x: 0, y: 0 }, network, edits, sites: [] }]
+    fields.length = 0
+    const html = renderToStaticMarkup(<Inspector />)
+    const send = (field: (typeof fields)[number], value?: string) => {
+      sent.length = 0
+      field.onChange!({ target: { value, checked: true } })
+      return [...sent]
+    }
+    return { html, fields: [...fields], send }
+  }
+
+  it('propriété : les rues, les approches, les sorties et les édits suivent le filtre de référence, dans l’ordre du réseau', () => {
+    const seen = new Set<string>()
+    fc.assert(
+      fc.property(intersections, ({ network, edits }) => {
+        const net = applyEdits(network, edits)
+        const handles = controlHandles(net, 'addStop')
+        net.nodes.forEach((_, id) => {
+          // The filter the card had of its own: the reference.
+          const segs = net.segments.filter((sg) => sg.status === 'open' && ROAD_CLASSES[sg.roadClass].cars && (sg.from === id || sg.to === id))
+          const arriving = segs.filter((sg) => (sg.to === id ? sg.lanesForward : sg.lanesBackward) > 0)
+          const leaving = segs.filter((sg) => (sg.from === id ? sg.lanesForward : sg.lanesBackward) > 0)
+          const ids = arriving.map((sg) => sg.id)
+          const signal = net.signals.some((sp) => sp.node === id)
+          const st = net.stops.find((s) => s.node === id)
+          const control = signal ? 'signal' : stopControlKind(st, ids)
+          seen.add(control)
+          if (segs.some((sg) => sg.from === sg.to)) seen.add('loop')
+          const { html, fields, send } = card(network, edits, id)
+
+          const streets = [...new Set(segs.map((sg) => sg.name))]
+          expect(html).toContain(`<h2>${streets.length ? streets.join(' / ') : 'Intersection'}</h2>`)
+          expect(html.includes('Contrôle de l’intersection')).toBe(segs.length >= 3)
+
+          const list = html.match(/<legend>(?:Approches avec [^<]*|Panneau de chaque approche)<\/legend>(.*?)<\/fieldset>/s)
+          const listed = control === 'stops' || control === 'yield' || control === 'mixed'
+          expect(!!list).toBe(listed)
+          if (list) expect(named(list[1])).toEqual(ids)
+
+          const turns = [...html.matchAll(/<legend>En arrivant par (.*?)<\/fieldset>/gs)].map((m) => named(m[1]))
+          const expected = arriving.length > 0 && leaving.length > 1 ? arriving.map((from) => [from.id, ...leaving.filter((to) => to.id !== from.id).map((to) => to.id)]) : []
+          expect(turns).toEqual(expected)
+
+          // The stop tool's handles are the approaches of the card that have no stop yet.
+          if (segs.length >= 3 && !signal) expect(handles.filter((h) => h.node === id).map((h) => h.segId)).toEqual(ids.filter((i) => approachSign(st, i) !== 'stop'))
+
+          const signedWith = (segId: number, sign: ApproachSign) => {
+            const approaches = [...new Set([...ids, ...(st?.segIds ?? [])])].map((i) => ({ id: i, ref: net.segments[i].ref }))
+            return stopsEdit(net.nodeRefs[id], approaches, (i) => (i === segId ? sign : approachSign(st, i)))
+          }
+          if (control === 'stops' || control === 'yield') {
+            const boxes = fields.filter((f) => f.type === 'checkbox').slice(0, ids.length)
+            arriving.forEach((sg, k) => {
+              const checked = st!.segIds.includes(sg.id)
+              const sign = checked ? 'none' : control === 'yield' ? 'yield' : 'stop'
+              expect(send(boxes[k])).toEqual([signedWith(sg.id, sign)])
+              // Checking « Arrêt » on the card and clicking the handle on the map write the same edit.
+              if (sign === 'stop') expect(send(boxes[k])).toEqual([stopOnApproach(net, id, sg.id)])
+            })
+          }
+          if (control === 'mixed') {
+            const menus = fields.filter((f) => f.type === 'select')
+            expect(menus).toHaveLength(ids.length)
+            arriving.forEach((sg, k) => {
+              for (const sign of ['stop', 'yield', 'none'] as const) expect(send(menus[k], sign)).toEqual([signedWith(sg.id, sign)])
+              expect(send(menus[k], 'stop')).toEqual([stopOnApproach(net, id, sg.id)])
+            })
+          }
+          if (segs.length >= 3 && !signal) {
+            // Radios in the order of the card: none, stops, yield, all-way, then mixed and signal.
+            const radios = fields.filter((f) => f.name === 'control')
+            if (control !== 'allStop') expect(send(radios[3])).toEqual([{ kind: 'stops', node: net.nodeRefs[id], segIds: arriving.map((sg) => sg.ref) }])
+            const first = firstSignedApproach(arriving)
+            if (control !== 'stops') expect(send(radios[1])).toEqual([{ kind: 'stops', node: net.nodeRefs[id], segIds: first ? [first.ref] : [], yield: false }])
+          }
+        })
+      }),
+      { numRuns: 500 },
+    )
+    // The generator reaches every case the property is about.
+    expect([...seen].sort()).toEqual(['allStop', 'loop', 'mixed', 'none', 'signal', 'stops', 'yield'])
   })
 })

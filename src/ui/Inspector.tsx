@@ -5,13 +5,15 @@ import { BIKE_INFRA, ROAD_CLASSES } from '../engine/roadClasses'
 import { turnLanesOf } from '../engine/turnLanes'
 import type { BikeInfra, Direction, ParkingSide, RunResult, Segment } from '../engine/types'
 import { RIGHT_ON_RED_RED_SHARE, LEFT_CRITICAL_GAP_S, LEFT_FOLLOW_UP_S } from '../engine/assign'
-import { rightOnRedDefault } from '../engine/rules'
+import { MONTREAL_GRID_ROTATION_DEG } from '../engine/counts'
+import { onIslandOfMontreal, rightOnRedDefault } from '../engine/rules'
 import { activeRun, activeSector, useStore } from '../state/store'
 import { DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
 import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE } from './format'
+import { approachesOf, carSegmentsByNode, signOnApproach } from './controlHandles'
 import { withParking } from './parkingEdit'
 import { BUILDING_LABELS, LOS_COLORS } from './roadLayer'
-import { approachSign, firstSignedApproach, removeLabel, stopControlKind, stopsEdit, type ApproachSign } from './stopControl'
+import { approachSign, firstSignedApproach, removeLabel, stopControlKind, type ApproachSign } from './stopControl'
 
 const SPEEDS = [20, 30, 40, 50, 60, 70, 80, 90, 100]
 
@@ -295,9 +297,9 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
   const node = net.nodes[id]
   const ref = net.nodeRefs[id]
   const signal = net.signals.find((sp) => sp.node === id)
-  const segs = net.segments.filter((sg) => sg.status === 'open' && ROAD_CLASSES[sg.roadClass].cars && (sg.from === id || sg.to === id))
+  const segs = carSegmentsByNode(net).get(id) ?? []
   const label = (segId: number) => `${net.segments[segId].name || 'rue sans nom'} (${compass(heading(net, segId, id))})`
-  const arriving = segs.filter((sg) => (sg.to === id ? sg.lanesForward : sg.lanesBackward) > 0)
+  const arriving = approachesOf(segs, id)
   const leaving = segs.filter((sg) => (sg.from === id ? sg.lanesForward : sg.lanesBackward) > 0)
   const stopControl = net.stops.find((st) => st.node === id)
   const stopped = new Set(stopControl?.segIds ?? [])
@@ -319,11 +321,7 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
       addEdit({ kind: 'stops', node: ref, segIds: first ? [first.ref] : [], yield: next === 'yield' })
     }
   }
-  /** Changes the sign of one approach and keeps the sign of every other one. */
-  const setSign = (segId: number, sign: ApproachSign) => {
-    const approaches = [...new Set([...arriving.map((sg) => sg.id), ...stopped])].map((i) => ({ id: i, ref: net.segments[i].ref }))
-    addEdit(stopsEdit(ref, approaches, (i) => (i === segId ? sign : approachSign(stopControl, i))))
-  }
+  const setSign = (segId: number, sign: ApproachSign) => addEdit(signOnApproach(net, id, segId, sign))
   const toggleStop = (segId: number) => setSign(segId, stopped.has(segId) ? 'none' : control === 'yield' ? 'yield' : 'stop')
   const banned = (from: number, to: number) => net.turnBans.some((b) => b.node === id && b.fromSeg === from && b.toSeg === to)
 
@@ -413,7 +411,7 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
           </label>
           <p className="note">
             {rightOnRedSet === undefined
-              ? `Valeur par défaut : ${rightOnRedDefault(node.lon, node.lat) ? 'permis au Québec' : 'interdit sur l’île de Montréal'}.`
+              ? `Valeur par défaut : ${rightOnRedDefault(node.lon, node.lat) ? 'permis au Québec' : 'interdit dans l’agglomération de Montréal'}.`
               : 'Règle fixée pour cette intersection.'}{' '}
             Hypothèses : le virage à droite au rouge utilise {Math.round(RIGHT_ON_RED_RED_SHARE * 100)} % du rouge ; un virage à gauche sans phase protégée attend un intervalle de {LEFT_CRITICAL_GAP_S} s dans la circulation en sens inverse, puis {LEFT_FOLLOW_UP_S} s par véhicule suivant ; une seule voie de gauche.
           </p>
@@ -444,6 +442,11 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
             ))}
           </tbody>
         </table>
+      )}
+      {moves.length > 0 && onIslandOfMontreal(node.lon, node.lat) && (
+        <p className="note">
+          Dans l’agglomération de Montréal, les directions des codes de mouvement suivent la grille de rues, tournée de {MONTREAL_GRID_ROTATION_DEG}° dans le sens antihoraire, comme sur les feuilles de comptage.
+        </p>
       )}
       {arriving.length > 0 && leaving.length > 1 && (
         <details className="turns">
@@ -487,12 +490,14 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
 function BuildingCard({ net, id }: { net: ScenarioNetwork; id: number }) {
   const addEdit = useStore((s) => s.addEdit)
   const set = useStore((s) => s.set)
+  const maxFloorM2 = useStore((s) => s.params.maxBuildingFloorM2)
   const b = net.buildings.find((x) => x.id === id)
   if (!b) return <p className="muted">Cet immeuble est retiré dans ce scénario.</p>
   return (
     <>
       <h2>{BUILDING_LABELS[b.kind]}</h2>
       <p className="muted">Surface de plancher estimée : {fmt(b.floorM2)} m² (emprise au sol multipliée par le nombre d’étages d’OpenStreetMap).</p>
+      {b.floorM2 > maxFloorM2 && <p className="note">La demande n’en compte que {fmt(maxFloorM2)} m², le maximum par immeuble des hypothèses du modèle.</p>}
       <p className="note">Retirer l’immeuble supprime les déplacements qui en partent ou qui y vont. Utile pour étudier une expropriation ou une démolition.</p>
       <div className="actions">
         <ConfirmButton label="Retirer l’immeuble" confirm="Confirmer le retrait" onConfirm={() => { addEdit({ kind: 'removeBuilding', buildingId: id }); set({ selection: null }) }} />

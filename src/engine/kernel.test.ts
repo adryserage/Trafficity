@@ -395,6 +395,7 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
   })
 
   it('propriété : les distances respectent chaque virage permis et sont les mêmes dans les deux noyaux', () => {
+    let checked = 0
     fc.assert(
       fc.property(caseArb, (c) => {
         const { g } = c
@@ -409,6 +410,7 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
                 for (let p = g.outStart[g.to[link]]; p < g.outStart[g.to[link] + 1]; p++) {
                   const next = g.outLinks[p]
                   if (refused(g, link, next)) continue
+                  checked++
                   const bound = tree.linkCost[link] + costs[next] + c.extras[moveOf(g, link, next)]
                   expect(tree.linkCost[next], `origine ${origin}, ${kernel}, lien ${link} vers ${next}`).toBeLessThanOrEqual(bound)
                 }
@@ -420,6 +422,7 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
       }),
       RUNS,
     )
+    expect(checked).toBeGreaterThan(0)
   })
 
   it('propriété : rejouer la même origine deux fois de suite donne le même arbre et les mêmes charges', () => {

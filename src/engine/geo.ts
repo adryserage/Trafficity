@@ -1,4 +1,4 @@
-import type { LngLat } from './types'
+import type { LngLat } from './types.ts'
 
 const EARTH_RADIUS_M = 6_371_008.8
 const DEG = Math.PI / 180
@@ -55,6 +55,14 @@ export class LocalProjection {
   y(lat: number): number {
     return (lat - this.lat0) * this.ky
   }
+}
+
+/** Metres from a point to the segment a-b. */
+export function distToSegment(p: LngLat, a: LngLat, b: LngLat, proj: LocalProjection): number {
+  const [px, py, ax, ay, bx, by] = [proj.x(p[0]), proj.y(p[1]), proj.x(a[0]), proj.y(a[1]), proj.x(b[0]), proj.y(b[1])]
+  const len2 = (bx - ax) ** 2 + (by - ay) ** 2
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len2))
+  return Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay)))
 }
 
 /** Uniform grid over points for nearest-neighbour lookups within a radius. */

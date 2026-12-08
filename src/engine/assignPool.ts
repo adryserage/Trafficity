@@ -1,4 +1,5 @@
 import { addSums, newSums, originsOfPart, OriginLoader, type AssignStep, type HourContext, type OriginContext, type OriginSums } from './assign'
+import { messageOf } from './messageOf'
 
 /** Messages to a pool worker. Each worker keeps the context it was given until the next `init`. */
 export type PoolMessage =
@@ -38,7 +39,7 @@ export function poolHandler(post: (reply: PoolReply) => void): (message: PoolMes
         throw new Error('Travail demandé avant le contexte du calcul.')
       }
     } catch (error) {
-      post({ type: 'error', message: error instanceof Error ? error.message : String(error) })
+      post({ type: 'error', message: messageOf(error) })
     }
   }
 }
@@ -59,7 +60,7 @@ export class AssignPool {
       for (let k = 1; k < this.parts; k++) this.workers.push(create())
     } catch (error) {
       this.dispose()
-      throw new PoolError(error instanceof Error ? error.message : String(error))
+      throw new PoolError(messageOf(error))
     }
   }
 

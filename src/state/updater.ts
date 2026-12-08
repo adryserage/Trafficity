@@ -1,3 +1,5 @@
+import { messageOf } from '../engine/messageOf'
+
 const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 export type UpdateOutcome = 'unavailable' | 'none' | 'declined' | 'installed' | 'error'
@@ -5,7 +7,7 @@ export type UpdateOutcome = 'unavailable' | 'none' | 'declined' | 'installed' | 
 /** Errors of tauri-plugin-updater (TargetNotFound, TargetsNotFound) when latest.json has no entry for this platform. */
 const PLATFORM_MISSING = /platform `[^`]*` was not found in the response `platforms` object|None of the fallback platforms .* were found in the response `platforms` object/
 
-const isPlatformMissing = (e: unknown) => PLATFORM_MISSING.test(e instanceof Error ? e.message : String(e))
+const isPlatformMissing = (e: unknown) => PLATFORM_MISSING.test(messageOf(e))
 
 /**
  * Looks for a newer desktop version, asks before installing it, then restarts the app.
@@ -36,7 +38,7 @@ export async function checkForUpdate(manual: boolean): Promise<UpdateOutcome> {
     await relaunch()
     return 'installed'
   } catch (e) {
-    if (manual) await message(`Impossible de vérifier ou d'installer la mise à jour : ${e instanceof Error ? e.message : String(e)}`, { title: 'Mise à jour', kind: 'error' })
+    if (manual) await message(`Impossible de vérifier ou d'installer la mise à jour : ${messageOf(e)}`, { title: 'Mise à jour', kind: 'error' })
     return 'error'
   }
 }
