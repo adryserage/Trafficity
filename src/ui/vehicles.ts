@@ -1,5 +1,5 @@
-import { haversineM, offsetPolyline } from '../engine/geo'
-import type { ScenarioNetwork } from '../engine/graph'
+import { haversineM, LANE_M, offsetPolyline } from '../engine/geo'
+import { signalGroupLeaders, type ScenarioNetwork } from '../engine/graph'
 import { holdsAtStop, type SampledTrip, type SlotControls } from '../engine/simulate'
 import type { LngLat } from '../engine/types'
 import { DEFAULT_IDM, idmAccel, type IdmParams } from './idm'
@@ -22,6 +22,10 @@ const STOP_ZONE_M = 3
 const STOP_SPEED = 0.3
 /** Below this speed (m/s) a vehicle is drawn as stopped. */
 const STOPPED_SPEED = 0.5
+/** Room between the stop line and the edge of the street crossed, in metres. */
+const STOP_MARGIN_M = 1.5
+/** A street that leaves the junction within this angle (degrees) of the straight line on is the same street, not one that crosses. */
+const STRAIGHT_ON_DEG = 30
 
 interface Vehicle {
   trip: SampledTrip
@@ -43,6 +47,8 @@ interface Shape {
   length: number
   /** Node at the end of the slot, for signal timing. */
   end: number
+  /** Metres from the start where vehicles wait: before the streets crossed at the end node, not in the middle of the junction. */
+  stopAt: number
 }
 
 function bearingDeg(a: LngLat, b: LngLat): number {
@@ -63,9 +69,46 @@ export class VehicleFleet {
   clock = 0
   /** Whether the last `advance` ran the IDM, to start the vehicles at their desired speed when it is switched on. */
   private idmActive = false
+  /** Segments that meet at each node, built on first use. */
+  private incident: Map<number, number[]> | null = null
+  /** Node whose timing each signal of a junction on several nodes follows. */
+  private readonly leaders: Map<number, number>
 
   constructor(net: ScenarioNetwork) {
     this.net = net
+    this.leaders = signalGroupLeaders(net)
+  }
+
+  /** Bearing of a segment leaving `node`, along its first metres. */
+  private outward(id: number, node: number): number {
+    const c = this.net.segments[id].coords
+    return this.net.segments[id].from === node ? bearingDeg(c[0], c[1]) : bearingDeg(c[c.length - 1], c[c.length - 2])
+  }
+
+  /**
+   * Metres between the stop line of `slot` and its end node: half the width of the widest street
+   * that crosses it there, plus a margin. A node where a street just goes on keeps the line at 1 m.
+   */
+  private setback(slot: number): number {
+    if (!this.incident) {
+      this.incident = new Map()
+      this.net.segments.forEach((sg, id) => {
+        for (const node of new Set([sg.from, sg.to])) this.incident!.set(node, [...(this.incident!.get(node) ?? []), id])
+      })
+    }
+    const own = slot >> 1
+    const sg = this.net.segments[own]
+    const node = slot & 1 ? sg.from : sg.to
+    const others = (this.incident.get(node) ?? []).filter((id) => id !== own)
+    if (others.length < 2) return 1
+    const straightOn = this.outward(own, node) + 180
+    let half = 0
+    for (const id of others) {
+      const turn = Math.abs((((this.outward(id, node) - straightOn) % 360) + 540) % 360 - 180)
+      const o = this.net.segments[id]
+      if (turn > STRAIGHT_ON_DEG) half = Math.max(half, ((o.lanesForward + o.lanesBackward) * LANE_M) / 2)
+    }
+    return half > 0 ? half + STOP_MARGIN_M : 1
   }
 
   /** The centre of one lane of a slot; bikes ride along the right edge. */
@@ -77,7 +120,8 @@ export class VehicleFleet {
       const coords = offsetPolyline(slotCoords(sg, slot), laneCenterM(sg, slot, lane, bike))
       const cumulative = new Float64Array(coords.length)
       for (let k = 1; k < coords.length; k++) cumulative[k] = cumulative[k - 1] + haversineM(coords[k - 1], coords[k])
-      s = { coords, cumulative, length: Math.max(1, cumulative[coords.length - 1]), end: slot & 1 ? sg.from : sg.to }
+      const length = Math.max(1, cumulative[coords.length - 1])
+      s = { coords, cumulative, length, end: slot & 1 ? sg.from : sg.to, stopAt: length - Math.min(this.setback(slot), length / 2) }
       this.shapes.set(key, s)
     }
     return s
@@ -149,13 +193,13 @@ export class VehicleFleet {
     }
   }
 
-  /** Green for this slot right now. Each intersection gets its own offset so the lights are not all in step. */
+  /** Green for this slot right now. Each intersection gets its own offset so the lights are not all in step; the nodes of one junction share it. */
   green(slot: number, end: number): boolean {
     const c = this.controls
     if (!c) return false
     const cycle = c.cycle[slot]
     if (cycle <= 0) return true
-    const offset = (end * 37.7) % cycle
+    const offset = ((this.leaders.get(end) ?? end) * 37.7) % cycle
     const phase = ((this.clock + offset) % cycle) / cycle
     return (phase - c.greenStart[slot] + 1) % 1 < c.green[slot]
   }
@@ -192,11 +236,12 @@ export class VehicleFleet {
         const nextKey = last ? '' : `${nextSlot}:${v.trip.mode === 'bike' ? 'b' : v.lane % (this.controls.lanes[nextSlot] || 1)}`
         const entryFull = !last && (tail.get(nextKey) ?? Infinity) < spacing
         const atStop = holdsAtStop(this.controls.stop[slot]) && v.trip.mode !== 'bike' ? v.held < STOP_HOLD_S : false
-        const mayLeave = !entryFull && !atStop && this.green(slot, shape.end)
-        if (!mayLeave) limit = Math.min(limit, shape.length - 1)
+        // Past the stop line, a vehicle is in the junction already: it clears it even if the light turns red.
+        const mayLeave = !entryFull && (v.pos > shape.stopAt || (!atStop && this.green(slot, shape.end)))
+        if (!mayLeave) limit = Math.min(limit, shape.stopAt)
         let pos = Math.min(v.pos + speed * simSeconds, limit)
         if (pos < v.pos) pos = v.pos
-        if (atStop && pos >= shape.length - 1.5) v.held += simSeconds
+        if (atStop && pos >= shape.stopAt - 0.5) v.held += simSeconds
         v.stopped = pos - v.pos < speed * simSeconds * 0.2
         if (pos >= shape.length) {
           const overflow = pos - shape.length
@@ -261,11 +306,12 @@ export class VehicleFleet {
         const nextKey = last ? '' : `${nextSlot}:${bike ? 'b' : v.lane % (controls.lanes[nextSlot] || 1)}`
         const entryFull = !last && (tail.get(nextKey) ?? Infinity) < spacing
         const atStop = holdsAtStop(controls.stop[slot]) && !bike ? v.held < STOP_HOLD_S : false
-        const mayLeave = !entryFull && !atStop && this.green(slot, shape.end)
+        // Past the stop line, a vehicle is in the junction already: it clears it even if the light turns red.
+        const mayLeave = !entryFull && (v.pos > shape.stopAt || (!atStop && this.green(slot, shape.end)))
         // A red light, a stop sign or a full entry is a stopped leader at the line.
         let ahead = leaderPos
         let aheadSpeed = leaderSpeed
-        const line = shape.length - 1 + spacing
+        const line = shape.stopAt + spacing
         if (!mayLeave && line < ahead) {
           ahead = line
           aheadSpeed = 0
@@ -285,7 +331,7 @@ export class VehicleFleet {
           pos = Math.max(limit, v.pos)
           speed = Math.min(speed, aheadSpeed)
         }
-        if (atStop && pos >= shape.length - 1 - STOP_ZONE_M && speed < STOP_SPEED) v.held += h
+        if (atStop && pos >= shape.stopAt - STOP_ZONE_M && speed < STOP_SPEED) v.held += h
         v.v = speed
         v.stopped = speed < STOPPED_SPEED
         const moved = pos >= shape.length

@@ -372,9 +372,54 @@ export const SATURATION_PER_LANE = 1800
 /** Largest share of the cycle a protected left phase may take. */
 export const MAX_LEFT_PHASE = 0.3
 
-/** Green ratio and cycle for each approach of a signalized intersection, keyed by the arriving segment. */
-/** Per approach: cycle, green ratio, and when its green starts as a share of the cycle (main axis first, then the cross street). */
+/** Longest street between two signals of one junction: the crossings of two dual carriageways are some 10 to 25 m apart. */
+export const SIGNAL_GROUP_M = 30
+
+/**
+ * Streets inside one signalised junction: open car segments of at most `SIGNAL_GROUP_M` with a signal at both ends.
+ * Where two dual carriageways cross, OSM puts a light on each crossing node; a car meets only the light of the node it enters by.
+ */
+export function signalInternalSegments(net: ScenarioNetwork): Set<number> {
+  const signalled = new Set(net.signals.map((sp) => sp.node))
+  const internal = new Set<number>()
+  for (const sg of net.segments) {
+    if (sg.status !== 'open' || !ROAD_CLASSES[sg.roadClass].cars || sg.from === sg.to || sg.lengthM > SIGNAL_GROUP_M) continue
+    if (signalled.has(sg.from) && signalled.has(sg.to)) internal.add(sg.id)
+  }
+  return internal
+}
+
+/** For each node of a junction whose signals stand on several nodes, the smallest of those nodes: their lights share one timing. */
+export function signalGroupLeaders(net: ScenarioNetwork): Map<number, number> {
+  const parent = new Map<number, number>()
+  // Iterative, so an imported network cannot set the depth of the call stack.
+  const find = (n: number): number => {
+    let root = n
+    for (let p = parent.get(root); p !== undefined && p !== root; p = parent.get(root)) root = p
+    while (n !== root) {
+      const next = parent.get(n)!
+      parent.set(n, root)
+      n = next
+    }
+    return root
+  }
+  const members: number[] = []
+  for (const id of signalInternalSegments(net)) {
+    const { from, to } = net.segments[id]
+    members.push(from, to)
+    const a = find(from)
+    const b = find(to)
+    if (a !== b) parent.set(Math.max(a, b), Math.min(a, b))
+  }
+  return new Map(members.map((n) => [n, find(n)]))
+}
+
+/**
+ * Per approach of a signalized intersection, keyed by the arriving segment: cycle, green ratio, and when its green starts
+ * as a share of the cycle (main axis first, then the cross street). A street inside the junction is no approach.
+ */
 export function signalApproaches(net: ScenarioNetwork): Map<number, Map<number, { cycle: number; green: number; start: number; left: number }>> {
+  const internal = signalInternalSegments(net)
   const incident = new Map<number, ScenarioSegment[]>()
   for (const sg of net.segments) {
     if (sg.status !== 'open' || !ROAD_CLASSES[sg.roadClass].cars) continue
@@ -389,6 +434,7 @@ export function signalApproaches(net: ScenarioNetwork): Map<number, Map<number, 
     const usable = Math.max(0.1, (plan.cycleS - SIGNAL_LOST_S) / plan.cycleS - left)
     const byApproach = new Map<number, { cycle: number; green: number; start: number; left: number }>()
     for (const sg of segs) {
+      if (internal.has(sg.id)) continue
       const main = ROAD_CLASSES[sg.roadClass].rank === mainRank
       const share = main ? plan.mainGreenShare : 1 - plan.mainGreenShare
       const start = main ? 0 : (usable * plan.mainGreenShare * plan.cycleS + SIGNAL_LOST_S / 2) / plan.cycleS

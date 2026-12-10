@@ -42,10 +42,10 @@ La barre « Simulation de la journée, heure par heure », sous les autres, mont
 
 ## 3. Lire la carte et les chiffres
 
-![Le secteur calculé, vu de près après l'import : rues colorées selon leur charge, passages piétons en rose-rouge, et le tableau des déplacements à 8 h](images/secteur.png)
+![Le secteur calculé, vu de près après l'import : rues colorées selon leur charge et tableau des déplacements à 8 h](images/secteur.png)
 
 - La carte colore chaque rue selon sa charge à l'heure choisie. Ouvrez « Légende » sous les onglets pour lire les couleurs. Ouverte, la légende fait remonter les onglets et la case « Passages piétons » vers le milieu de la carte ; refermez-la pour les ramener en bas.
-- Les petits points noirs aux intersections sont les feux (« Feu de circulation » dans la légende). Les cercles rose-rouge, plus gros et plus visibles que les feux, sont les passages piétons : un cercle plein rose-rouge pour un « Passage piéton avec feu », un cercle clair bordé de rose-rouge pour un « Passage piéton sans feu ». La case « Passages piétons », cochée par défaut sous les onglets, affiche les passages à partir du zoom 15 ; ils cachent en partie les feux, décochez-la pour mieux voir ceux-ci. Les passages piétons n'entrent pas dans le calcul.
+- Les petits points noirs aux intersections sont les feux (« Feu de circulation » dans la légende). Les passages piétons sont dessinés comme sur la rue, en bandes blanches peintes sur la chaussée (« Passage piéton (bandes sur la chaussée) » dans la légende) ; un passage qu'aucune rue ne porte reste un cercle blanc bordé de noir (« Passage piéton hors d’une rue »). La case « Passages piétons », cochée par défaut sous les onglets, les affiche à partir du zoom 17, quand les rues sont dessinées à leur vraie largeur. Les passages piétons n'entrent pas dans le calcul.
 - Les onglets « Voitures », « Vélos », « Autobus », « Niveau de service » et « Écart » changent ce que la carte montre. « Écart » ne s'active qu'avec un scénario.
 - Le graphique du bas donne le retard des voitures pour chaque heure de la journée. Cliquez une barre pour passer à cette heure ; la carte et le panneau suivent.
 - Le panneau de gauche, sous la liste des secteurs, porte l'heure choisie et le titre « réseau actuel » (par exemple « À 8 h réseau actuel »). Il donne les déplacements et la durée moyenne de chaque mode, le retard des voitures (en véhicules-heures), le nombre de tronçons saturés, les voitures-km, puis « Camions et camions-km » : deux valeurs, le nombre de camions et la distance qu'ils parcourent.

@@ -557,7 +557,8 @@ export function osmLineKeys(lines: TransitLine[]): (string | undefined)[] {
 
 /**
  * What the timetables that split a street between them share, line by line: their number, or, for lettered numbers that
- * are the directions of one line (`34E` and `34O` of one agency), the same group for all of them. The pairs come from the
+ * are the directions of one line (`34E` and `34O` of one agency), the same group for all of them. The preloaded timetables of
+ * two agencies never share a group, whatever their numbers: they add up on a street. The pairs come from the
  * relations, read as if none had a timetable. Undefined for a line without timetable or without number.
  */
 export function timetableGroups(lines: TransitLine[]): (string | undefined)[] {
@@ -580,8 +581,18 @@ export function timetableGroups(lines: TransitLine[]): (string | undefined)[] {
     const number = gtfs?.shortName
     if (!number) return undefined
     const group = groups.get(number)
-    return group ? JSON.stringify(group) : number
+    const shared = group ? JSON.stringify(group) : number
+    const agency = preloadedAgency(gtfs.routeId)
+    return agency ? `${agency}:${shared}` : shared
   })
+}
+
+const SOURCE_IDS = new Set(GTFS_SOURCES.map((source) => source.id))
+
+/** The agency of a preloaded timetable (`<agency>:<route_id>`, see `applyGtfsFeeds`); undefined for a route of a feed imported by hand. */
+const preloadedAgency = (routeId: string) => {
+  const agency = routeId.slice(0, Math.max(routeId.indexOf(':'), 0))
+  return SOURCE_IDS.has(agency) ? agency : undefined
 }
 
 /**

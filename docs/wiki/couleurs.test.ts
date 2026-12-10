@@ -77,26 +77,28 @@ describe('couleur annoncée = couleur de l’écran', () => {
   })
 })
 
-// Step 3 says which colour the pedestrian crossings take on the map. The colours come from `CROSSING_COLORS` in
-// `src/ui/pointLayers.ts`: the fill of a crossing with a signal, the fill of one without, and the border of both.
+// Step 3 says which colours the pedestrian crossings take on the map. The colours come from `CROSSING_COLORS` in
+// `src/ui/pointLayers.ts`: the colour of the bars (and of the point of a crossing off any street), and the point's border.
 const points = readFileSync(join(import.meta.dirname, '../../src/ui/pointLayers.ts'), 'utf8')
 const constantes = new Map([...points.matchAll(/const (\w+) = '(#[0-9a-f]{6})'/gi)].map((m) => [m[1], m[2].toLowerCase()]))
-const passages = /CROSSING_COLORS = \{ signalised: (\w+), unsignalised: (\w+), stroke: (\w+) \}/.exec(points)
+const passages = /CROSSING_COLORS = \{ bar: (\w+), stroke: (\w+) \}/.exec(points)
+const BANDES = 'Passage piéton (bandes sur la chaussée)'
+const HORS_RUE = 'Passage piéton hors d’une rue'
 
 /** The words each page uses for a colour of the point layers. */
 const NOMS_COULEURS: Record<string, { fr: string; en: string }> = {
-  '#d94f70': { fr: 'rose-rouge', en: 'pinkish red' },
-  '#f4f1ea': { fr: 'clair', en: 'light' },
+  '#ffffff': { fr: 'blan', en: 'white' },
+  '#1e2a30': { fr: 'noir', en: 'black' },
 }
 
 /** The sentence of step 3 that describes the crossings: the one quoting both crossing labels of the legend. */
 const phrasePassages = (nom: string) =>
   readFileSync(join(wiki, nom), 'utf8')
     .split(/(?<=\.) /)
-    .find((p) => p.includes('Passage piéton avec feu') && p.includes('Passage piéton sans feu')) ?? ''
+    .find((p) => p.includes(BANDES) && p.includes(HORS_RUE)) ?? ''
 
 describe('couleur des passages piétons = CROSSING_COLORS', () => {
-  it('lit les trois couleurs des passages, et chacune a ses mots', () => {
+  it('lit les deux couleurs des passages, et chacune a ses mots', () => {
     expect(passages).not.toBeNull()
     for (const nom of passages!.slice(1)) {
       const hex = constantes.get(nom)
@@ -108,15 +110,14 @@ describe('couleur des passages piétons = CROSSING_COLORS', () => {
   it.each([
     { nom: 'fr-Prise-en-main.md', langue: 'fr' as const },
     { nom: 'Getting-started.md', langue: 'en' as const },
-  ])('$nom nomme le remplissage avec feu, sans feu et la bordure', ({ nom, langue }) => {
+  ])('$nom nomme la couleur des bandes, puis celle du point et de sa bordure', ({ nom, langue }) => {
     const phrase = phrasePassages(nom)
     expect(phrase).not.toBe('')
-    const [avecFeu, sansFeu, bordure] = passages!.slice(1).map((c) => NOMS_COULEURS[constantes.get(c)!][langue])
-    const avant = (libelle: string) => phrase.slice(0, phrase.indexOf(libelle))
-    // Each crossing's colour is named between the previous label and its own.
-    expect(avant('Passage piéton avec feu')).toContain(avecFeu)
-    const entre = phrase.slice(phrase.indexOf('Passage piéton avec feu'), phrase.indexOf('Passage piéton sans feu'))
-    expect(entre).toContain(sansFeu)
+    const [barre, bordure] = passages!.slice(1).map((c) => NOMS_COULEURS[constantes.get(c)!][langue])
+    // The bars' colour is named before their label; the point's fill and border between the two labels.
+    expect(phrase.slice(0, phrase.indexOf(BANDES))).toContain(barre)
+    const entre = phrase.slice(phrase.indexOf(BANDES), phrase.indexOf(HORS_RUE))
+    expect(entre).toContain(barre)
     expect(entre).toContain(bordure)
   })
 })

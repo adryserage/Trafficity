@@ -4,6 +4,20 @@
 
 Les changements visibles pour les utilisateurs de Trafficity, version par version. Les téléchargements sont sur la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
+## Prochaine version
+
+## 0.1.3 (2026-12-10)
+
+### Modifié
+
+- Les passages piétons ressemblent maintenant à ceux de la rue : des bandes blanches peintes sur la chaussée, parallèles à la circulation, visibles dès le zoom 17. Un passage qu'aucune rue ne porte reste un point blanc cerclé de noir. Le modèle ne se sert toujours pas des passages.
+
+### Corrigé
+
+- À un carrefour de deux routes à chaussées séparées, où OpenStreetMap pose un feu sur chacun des quatre croisements, une voiture s'arrête maintenant à un seul feu au lieu de deux. Les courts tronçons à l'intérieur du carrefour, de 30 m au plus entre deux de ses feux, n'ajoutent plus de retard au feu et ne réduisent plus la capacité. La carte montre un feu par approche, au bord du trottoir, et dans l'animation les quatre feux changent ensemble.
+- Dans l'animation, une voiture arrêtée par un feu rouge ou un arrêt attend maintenant avant la rue qu'elle croise, et non au milieu du carrefour. Une voiture déjà engagée quand le feu passe au rouge dégage le carrefour.
+- Horaires d'autobus préchargés : deux sociétés qui ont une ligne de même numéro, comme la 44 de la STM et la 44 du RTL, s'additionnent maintenant sur une rue commune. Elles recevaient la moyenne de leurs fréquences, donc la rue avait trop peu d'autobus. Le préchargement reste désactivé par défaut.
+
 ## 0.1.2 (2026-12-08)
 
 ### Nouveau

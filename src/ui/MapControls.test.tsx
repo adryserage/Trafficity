@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { MapView } from '../state/store'
-import { CROSSING_COLORS, pointLegend, SIGNAL_COLORS, type PointLayer } from './pointLayers'
+import { CROSSING_COLORS, CROSSWALK_SWATCH, pointLegend, SIGNAL_COLORS, type PointLayer } from './pointLayers'
 vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 
 const { LegendBody } = await import('./MapControls')
@@ -11,7 +11,7 @@ const { LegendBody } = await import('./MapControls')
 const VIEWS = Object.keys({ car: 1, bike: 1, bus: 1, los: 1, delta: 1 } satisfies Record<MapView, 1>) as MapView[]
 
 const SIGNAL = 'Feu de circulation'
-const CROSSINGS = ['Passage piéton avec feu', 'Passage piéton sans feu']
+const CROSSINGS = ['Passage piéton (bandes sur la chaussée)', 'Passage piéton hors d’une rue']
 const LABELS: Record<PointLayer, string[]> = { signals: [SIGNAL], crossings: CROSSINGS }
 
 /** Point layers the map draws (MapView.tsx): signals in every view, crossings only when the box is ticked. */
@@ -28,16 +28,16 @@ describe('légende de la carte', () => {
 
   it('montre les deux passages piétons, avec le zoom, quand la case est cochée', () => {
     const html = render('car', true)
-    expect(html).toContain(`background:${CROSSING_COLORS.signalised};border-color:${CROSSING_COLORS.stroke}`)
-    expect(html).toContain(`background:${CROSSING_COLORS.unsignalised};border-color:${CROSSING_COLORS.stroke}`)
+    expect(html).toContain(`background:${CROSSWALK_SWATCH};border-color:${CROSSING_COLORS.stroke}`)
+    expect(html).toContain(`background:${CROSSING_COLORS.bar};border-color:${CROSSING_COLORS.stroke}`)
     for (const label of CROSSINGS) expect(html).toContain(label)
-    expect(html).toContain('zoom 15')
+    expect(html).toContain('zoom 17')
   })
 
   it('retire les passages piétons quand la case est décochée', () => {
     const html = render('car', false)
     for (const label of CROSSINGS) expect(html).not.toContain(label)
-    expect(html).not.toContain('zoom 15')
+    expect(html).not.toContain('zoom 17')
   })
 
   it('a une entrée par couche de points dessinée, et aucune pour une couche absente', () => {

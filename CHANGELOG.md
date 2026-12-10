@@ -4,6 +4,20 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+## Next version
+
+## 0.1.3 (2026-12-10)
+
+### Changed
+
+- Pedestrian crossings now look as they do on the street: white bars painted across the roadway, parallel to the traffic, shown from zoom 17. A crossing that no street carries stays a white dot with a black outline. The model still does not use crossings.
+
+### Fixed
+
+- At a junction of two divided roads, where OpenStreetMap puts a traffic light on each of the four crossings, a car now stops at one light instead of two. The short links inside the junction, 30 m or less between two of its lights, no longer add signal delay or cut capacity. The map shows one light per approach, at the curb, and in the animation the four lights change together.
+- In the animation, a car stopped by a red light or a stop sign now waits before the street it crosses, not in the middle of the junction. A car already in the junction when the light turns red clears it.
+- Preloaded bus timetables: two agencies running a line with the same number, such as STM 44 and RTL 44, now add up on a street they share. They used to get the average of their frequencies, so the street got too few buses. Preloading stays off by default.
+
 ## 0.1.2 (2026-12-08)
 
 ### New

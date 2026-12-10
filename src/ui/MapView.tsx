@@ -4,14 +4,14 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useMemo, useRef } from 'react'
 import { MAP_STYLE_URL } from '../config'
-import { applyEdits, nextRef, type ScenarioNetwork } from '../engine/graph'
+import { applyEdits, nextRef, signalInternalSegments, type ScenarioNetwork } from '../engine/graph'
 import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type LngLat } from '../engine/types'
 import { simulationClient } from '../sim/client'
 import { toggleGroupTile } from '../state/actions'
 import { groupsEnabled, groupTiles } from '../state/group'
 import { activeRun, activeSector, useStore, type Anchor, type Sector } from '../state/store'
 import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
-import { applyTraffic, BUILDING_COLORS, colorExpression, metersExpression, offsetExpression, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
+import { applyTraffic, BUILDING_COLORS, colorExpression, curbOffsetM, metersExpression, offsetExpression, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
 import { approachPoint, controlHandles, nodeUnder, shownSignals, stopOnApproach } from './controlHandles'
 import { framePadding, mapPanels } from './framePadding'
@@ -265,14 +265,28 @@ export function MapView() {
           'circle-stroke-width': 2,
         },
       })
+      // Crosswalk bars are paint on the street: under the vehicles. A crossing no street carries stays a point.
+      map.addLayer(
+        {
+          id: 'crossings',
+          type: 'line',
+          source: 'crossings',
+          minzoom: CROSSINGS_MIN_ZOOM,
+          filter: ['!=', ['geometry-type'], 'Point'],
+          layout: { 'line-cap': 'butt' },
+          paint: { 'line-color': CROSSING_COLORS.bar, 'line-opacity': ['case', ['get', 'marked'], 1, 0.5], 'line-width': metersExpression('widthM', lat) },
+        },
+        'vehicles',
+      )
       map.addLayer({
-        id: 'crossings',
+        id: 'crossing-points',
         type: 'circle',
         source: 'crossings',
         minzoom: CROSSINGS_MIN_ZOOM,
+        filter: ['==', ['geometry-type'], 'Point'],
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 3, 18, 6],
-          'circle-color': ['case', ['get', 'signalised'], CROSSING_COLORS.signalised, CROSSING_COLORS.unsignalised],
+          'circle-color': CROSSING_COLORS.bar,
           'circle-stroke-color': CROSSING_COLORS.stroke,
           'circle-stroke-width': 2,
         },
@@ -323,13 +337,13 @@ export function MapView() {
     const showTip = (e: MapMouseEvent, html: string) => tip.setLngLat(e.lngLat).setHTML(html).addTo(map)
     map.on('mousemove', (e) => {
       if (!loaded) return
-      const hit = map.queryRenderedFeatures(e.point, { layers: ['control-handles', 'sites', 'signals', 'controls', 'crossings', 'roads', 'roads-real'] })[0]
+      const hit = map.queryRenderedFeatures(e.point, { layers: ['control-handles', 'sites', 'signals', 'controls', 'crossings', 'crossing-points', 'roads', 'roads-real'] })[0]
       map.getCanvas().style.cursor = hit ? 'pointer' : ''
       if (!hit) {
         tip.remove()
         return
       }
-      if (hit.layer.id === 'control-handles' || hit.layer.id === 'sites' || hit.layer.id === 'signals' || hit.layer.id === 'controls' || hit.layer.id === 'crossings') showTip(e, hit.properties.tip as string)
+      if (hit.layer.id === 'control-handles' || hit.layer.id === 'sites' || hit.layer.id === 'signals' || hit.layer.id === 'controls' || hit.layer.id === 'crossings' || hit.layer.id === 'crossing-points') showTip(e, hit.properties.tip as string)
       else showTip(e, roadTip(hit.properties.slot as number))
     })
     map.on('mouseout', () => tip.remove())
@@ -752,8 +766,9 @@ function finishRoad(end: Anchor) {
 }
 
 /**
- * One sign per controlled approach, placed 14 m before the intersection on the driver's right:
- * a traffic light, a stop sign, or a no-turn sign where a turn from that street is banned.
+ * One sign per controlled approach, placed 14 m before the intersection, just off the right curb of the street as drawn:
+ * a traffic light, a stop sign, or a no-turn sign where a turn from that street is banned. A street inside a junction
+ * whose signals stand on several nodes gets no light: the driver met it on entering.
  */
 function approachSigns(net: ScenarioNetwork): GeoJSON.Feature<GeoJSON.Point>[] {
   const features: GeoJSON.Feature<GeoJSON.Point>[] = []
@@ -762,7 +777,7 @@ function approachSigns(net: ScenarioNetwork): GeoJSON.Feature<GeoJSON.Point>[] {
   const yielding = new Set(net.stops.filter((st) => st.yield).map((st) => st.node))
   const yieldApproaches = new Set(net.stops.flatMap((st) => (st.yieldSegIds ?? []).map((id) => `${st.node}:${id}`)))
   const banned = new Set(net.turnBans.map((b) => `${b.node}:${b.fromSeg}`))
-  const place = (node: number, sg: ScenarioNetwork['segments'][number], back: number, side: number) => approachPoint(net, node, sg, back, side)
+  const internal = signalInternalSegments(net)
   for (const sg of net.segments) {
     if (sg.status !== 'open') continue
     for (const [node, lanes, slot] of [
@@ -771,16 +786,19 @@ function approachSigns(net: ScenarioNetwork): GeoJSON.Feature<GeoJSON.Point>[] {
     ] as const) {
       if (lanes <= 0) continue
       const name = escapeHtml(sg.name || 'rue sans nom')
+      const place = (back: number, margin: number) => approachPoint(net, node, sg, back, curbOffsetM(sg, slot) + margin)
       if (signalNodes.has(node)) {
-        features.push({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: place(node, sg, 14, 7) },
-          properties: { kind: 'light', node, slot, green: false, tip: `<strong>Feu</strong><div>Approche par ${name}. Cliquez pour modifier la minuterie.</div>` },
-        })
+        if (!internal.has(sg.id)) {
+          features.push({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: place(14, 1.5) },
+            properties: { kind: 'light', node, slot, green: false, tip: `<strong>Feu</strong><div>Approche par ${name}. Cliquez pour modifier la minuterie.</div>` },
+          })
+        }
       } else if (stopped.get(node)?.has(sg.id)) {
         features.push({
           type: 'Feature',
-          geometry: { type: 'Point', coordinates: place(node, sg, 12, 6) },
+          geometry: { type: 'Point', coordinates: place(12, 1) },
           properties: yielding.has(node) || yieldApproaches.has(`${node}:${sg.id}`)
             ? { kind: 'yield', node, slot, tip: `<strong>Cédez le passage</strong><div>Approche par ${name}. Cliquez pour modifier.</div>` }
             : { kind: 'stop', node, slot, tip: `<strong>Arrêt obligatoire</strong><div>Approche par ${name}. Cliquez pour modifier.</div>` },
@@ -789,7 +807,7 @@ function approachSigns(net: ScenarioNetwork): GeoJSON.Feature<GeoJSON.Point>[] {
       if (banned.has(`${node}:${sg.id}`)) {
         features.push({
           type: 'Feature',
-          geometry: { type: 'Point', coordinates: place(node, sg, 26, 6) },
+          geometry: { type: 'Point', coordinates: place(26, 1) },
           properties: { kind: 'ban', node, slot, tip: `<strong>Virage interdit</strong><div>En arrivant par ${name}. Détails dans la fiche de l’intersection.</div>` },
         })
       }

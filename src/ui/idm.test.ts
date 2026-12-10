@@ -64,7 +64,7 @@ function road(controls: Partial<SlotControls>) {
     lanesForward: 1,
     lanesBackward: 0,
   })
-  const net = { segments: [seg(0, 0, 0, 1), seg(1, 600, 1, 2)] } as unknown as ScenarioNetwork
+  const net = { segments: [seg(0, 0, 0, 1), seg(1, 600, 1, 2)], signals: [] } as unknown as ScenarioNetwork
   const full: SlotControls = {
     cycle: new Float32Array(4),
     greenStart: new Float32Array(4),

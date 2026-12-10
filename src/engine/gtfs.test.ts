@@ -5,7 +5,7 @@ import { assignDaySteps } from './assign'
 import { DEFAULT_DEMAND } from './demand'
 import { distToSegment, haversineM, LocalProjection } from './geo'
 import { applyEdits } from './graph'
-import { agencyOfLine, applyGtfs, applyGtfsFeeds, carryGtfs, CsvParser, type GtfsFeed, type GtfsRoute, isBusRouteType, readGtfsZip, SHARE_NEAR_STOPS, STOP_SNAP_M, withoutGtfs } from './gtfs'
+import { agencyOfLine, applyGtfs, applyGtfsFeeds, carryGtfs, CsvParser, type GtfsFeed, type GtfsRoute, isBusRouteType, readGtfsZip, SHARE_NEAR_STOPS, STOP_SNAP_M, timetableGroups, withoutGtfs } from './gtfs'
 import type { GtfsCellAgency } from './gtfsCell'
 import { GTFS_SOURCES } from './gtfsSources'
 import { zipOf } from './odSurvey/essai/zipOf'
@@ -2848,6 +2848,84 @@ describe('GTFS lines sharing a number, one per direction', () => {
       }),
       { numRuns: 30, examples: [[at7(4), at7(6), undefined, false], [at7(4), at7(6), undefined, true], [at7(4), at7(6), at7(2), true]] },
     )
+  })
+
+  describe('preloaded timetables of several agencies', () => {
+    type Agency = 'stm' | 'rtl' | 'manual'
+    const routeOf = (agency: Agency, id: string) => (agency === 'manual' ? id : `${agency}:${id}`)
+    const timetable = (agency: Agency, id: string, shortName: string, passagesByHour = at7(4)): TransitLine['gtfs'] => ({ routeId: routeOf(agency, id), shortName, passagesByHour, minPerKm: null, stops: [] })
+    const lineOf = (i: number, agency: Agency, number: string, id = `R${i}`): TransitLine => ({ id: i + 1, ref: number, name: '', wayIds: [1000], network: agency.toUpperCase(), gtfs: timetable(agency, id, number) })
+
+    it('gives the same number of two agencies two groups, and of one agency one', () => {
+      const [stm44, rtl44, stm44b] = timetableGroups([lineOf(0, 'stm', '44'), lineOf(1, 'rtl', '44'), lineOf(2, 'stm', '44', 'other')])
+      expect(stm44).not.toBe(rtl44)
+      expect(stm44b).toBe(stm44)
+    })
+
+    it('keeps the group of a feed imported by hand, even for a route id with a colon', () => {
+      expect(timetableGroups([lineOf(0, 'manual', '44'), lineOf(1, 'manual', '44', 'x:44'), lineOf(2, 'manual', '34E'), lineOf(3, 'manual', '34O')])).toEqual(['44', '44', '["34E","34O"]', '["34E","34O"]'])
+    })
+
+    it('adds the buses of the same number from two agencies, and averages those of one agency', () => {
+      const on = (lines: TransitLine[]) => onWay({ ...sector, transitLines: lines }, 1000)
+      expectEverywhere(on([lineOf(0, 'stm', '44'), { ...lineOf(1, 'rtl', '44'), gtfs: timetable('rtl', 'R1', '44', at7(6)) }]), at7(10))
+      expectEverywhere(on([lineOf(0, 'stm', '44'), { ...lineOf(1, 'stm', '44'), gtfs: timetable('stm', 'R1', '44', at7(6)) }]), at7(5))
+    })
+
+    const agency = fc.constantFrom<Agency>('stm', 'rtl', 'manual')
+    const number = fc.constantFrom('', '12', '34', '34E', '34O', '34N', '34S')
+    const listed = fc.array(fc.record({ agency, number }), { minLength: 1, maxLength: 8 })
+
+    it('property: two preloaded timetables of different agencies never share a group, those of one agency and number always do', () => {
+      fc.assert(
+        fc.property(listed, (list) => {
+          const lines = list.map((l, i) => lineOf(i, l.agency, l.number))
+          const groups = timetableGroups(lines)
+          list.forEach((a, i) =>
+            list.forEach((b, j) => {
+              if (!a.number || !b.number) return
+              if (a.agency !== b.agency && a.agency !== 'manual' && b.agency !== 'manual') expect(groups[i]).not.toBe(groups[j])
+              if (a.agency === b.agency && a.number === b.number) expect(groups[i]).toBe(groups[j])
+            }),
+          )
+        }),
+        { numRuns: 200 },
+      )
+    })
+
+    it('property: a street gets the sum, over the distinct agencies and numbers on it, of the mean of their timetables', () => {
+      const timetables = fc.array(fc.record({ agency: fc.constantFrom<Agency>('stm', 'rtl'), shortName: anyNumber, passagesByHour: passages }), { minLength: 1, maxLength: 5 })
+      fc.assert(
+        fc.property(timetables, drawn, (list, lines) => {
+          const network: Network = {
+            ...sector,
+            transitLines: lines.map((l, i): TransitLine => {
+              const base = { id: i + 1, ref: '', name: '', wayIds: l.ways }
+              if (l.of === null) return base
+              const k = l.of % list.length
+              const { agency, shortName, passagesByHour } = list[k]
+              return { ...base, gtfs: { routeId: routeOf(agency, `R${k}`), ...(shortName && { shortName }), passagesByHour, minPerKm: null, stops: [] } }
+            }),
+          }
+          for (const way of [1000, 1001, 1002]) {
+            const here = lines.filter((l) => l.ways.includes(way))
+            const onIt = [...new Set(here.flatMap((l) => (l.of === null ? [] : [l.of % list.length])))]
+            // A timetable without a number is a group of its own.
+            const groups = new Map<string, number[]>()
+            for (const k of onIt) {
+              const key = list[k].shortName ? `${list[k].agency}:${list[k].shortName}` : `#${k}`
+              groups.set(key, [...(groups.get(key) ?? []), k])
+            }
+            const untimed = here.filter((l) => l.of === null).length
+            const expected = DEFAULT_DEMAND.busesPerHour.map(
+              (perLine, h) => untimed * perLine + [...groups.values()].reduce((sum, group) => sum + group.reduce((s, k) => s + list[k].passagesByHour[h], 0) / group.length, 0),
+            )
+            expectEverywhere(onWay(network, way), expected)
+          }
+        }),
+        { numRuns: 30 },
+      )
+    })
   })
 
   it('pairs a timetable placed on a line created from its stops', () => {

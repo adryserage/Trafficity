@@ -30,10 +30,18 @@ const answerFor = (cell: Bbox, elements: Element[]): OverpassResponse => ({
 })
 const withoutDate = (net: Network) => ({ ...net, importedAt: '' })
 const lengthOf = (net: Network, wayId: number) => net.segments.filter((s) => s.wayId === wayId).reduce((sum, s) => sum + polylineLengthM(s.coords), 0)
-/** Length of a polyline inside the area. */
+/**
+ * Length of a polyline inside the area, each clipped piece measured on its own like the network measures its segments.
+ * Scaling the length of the whole segment by the clipped fraction is not equivalent: haversine is not proportional to the
+ * position along a line in degrees, and over a segment of several km the two differ by about 0.1 m per piece.
+ */
 const lengthIn = (coords: LngLat[], area: StudyArea) => {
   let sum = 0
-  for (let i = 0; i + 1 < coords.length; i++) for (const [t0, t1] of clipToArea(coords[i], coords[i + 1], area)) sum += polylineLengthM([coords[i], coords[i + 1]]) * (t1 - t0)
+  const at = (p: LngLat, q: LngLat, t: number): LngLat => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+  for (let i = 0; i + 1 < coords.length; i++) {
+    const [p, q] = [coords[i], coords[i + 1]]
+    for (const [t0, t1] of clipToArea(p, q, area)) sum += polylineLengthM([at(p, q, t0), at(p, q, t1)])
+  }
   return sum
 }
 /** Test definition of a gateway on the outer edge: in the union (to the rounding of the cut), with one of its 8 probes 1e-7° away outside. */
@@ -237,6 +245,24 @@ function waysFor(cells: readonly Bbox[], { pool, lines, signal }: Streets): Elem
   return [...ways, { type: 'node', id: signal % pool.length + 1, lon, lat, tags: { highway: 'traffic_signals' } }]
 }
 
+/**
+ * Properties of the network of a group of cells. Each street keeps its length in the union (to a millimetre: the piece
+ * lengths are summed in a different order) and, with any length in the union, at least one segment.
+ */
+function checkGateway(cells: Bbox[], streets: Streets) {
+  const elements = waysFor(cells, streets)
+  const net = buildGroupNetwork(cells.map((c) => answerFor(c, elements)), cells)
+  for (const g of net.nodes.filter((n) => n.gateway)) expect(onOuterEdge(cells, g.lon, g.lat), JSON.stringify([g.lon, g.lat])).toBe(true)
+  // Every piece of every segment lies in the union, even when the union is not convex.
+  for (const sg of net.segments) for (let i = 1; i < sg.coords.length; i++) expect(lengthIn([sg.coords[i - 1], sg.coords[i]], cells)).toBeCloseTo(polylineLengthM([sg.coords[i - 1], sg.coords[i]]), 2)
+  for (const w of elements) {
+    if (w.type !== 'way') continue
+    const inUnion = lengthIn(coordsOf(w), cells)
+    expect(Math.abs(lengthOf(net, w.id) - inUnion), `way ${w.id}`).toBeLessThan(0.001)
+    if (inUnion > 0.01) expect(net.segments.some((sg) => sg.wayId === w.id), `way ${w.id} a ${inUnion} m dans l’union et aucun segment`).toBe(true)
+  }
+}
+
 describe('propriétés du réseau d’un groupe', () => {
   it('propriété ordre : les cases dans n’importe quel ordre donnent les mêmes nœuds, tronçons et gateway', () => {
     fc.assert(
@@ -263,17 +289,28 @@ describe('propriétés du réseau d’un groupe', () => {
   })
 
   it('propriété gateway : toute gateway du réseau fusionné est au bord extérieur de l’union, et chaque rue garde sa longueur dans l’union', () => {
-    fc.assert(
-      fc.property(groupArb, streetsArb, (cells, streets) => {
-        const elements = waysFor(cells, streets)
-        const net = buildGroupNetwork(cells.map((c) => answerFor(c, elements)), cells)
-        for (const g of net.nodes.filter((n) => n.gateway)) expect(onOuterEdge(cells, g.lon, g.lat), JSON.stringify([g.lon, g.lat])).toBe(true)
-        // Every piece of every segment lies in the union, even when the union is not convex.
-        for (const sg of net.segments) for (let i = 1; i < sg.coords.length; i++) expect(lengthIn([sg.coords[i - 1], sg.coords[i]], cells)).toBeCloseTo(polylineLengthM([sg.coords[i - 1], sg.coords[i]]), 2)
-        for (const w of elements) if (w.type === 'way') expect(Math.abs(lengthOf(net, w.id) - lengthIn(coordsOf(w), cells))).toBeLessThan(0.5)
-      }),
-      { numRuns: 200 },
-    )
+    fc.assert(fc.property(groupArb, streetsArb, checkGateway), { numRuns: 200 })
+  })
+
+  // Found by the property above (seed -1441255563): one street going back and forth four times over 5.3 km, across seven
+  // cells with gaps between them. The old measure scaled the whole segment length by the clipped fraction and read 0.5 m
+  // too short; the network was right.
+  it('gateway : une rue qui va et vient sur 5 km à travers des cases séparées garde sa longueur dans l’union', () => {
+    const cells: Bbox[] = [
+      [-73.61936235577463, 45.63420768954366, -73.60651429951707, 45.64319080129357],
+      [-73.62040849899921, 45.625224577793745, -73.60756250205296, 45.63420768954366],
+      [-73.63325449594547, 45.625224577793745, -73.62040849899921, 45.63420768954366],
+      [-73.64714399357881, 45.61624146604384, -73.63430005496815, 45.625224577793745],
+      [-73.60546757048027, 45.64319080129357, -73.59261745393515, 45.65217391304348],
+      [-73.60651429951707, 45.63420768954366, -73.59366624325952, 45.64319080129357],
+      [-73.66103085125873, 45.607258354293926, -73.6481889700085, 45.61624146604384],
+    ]
+    const streets: Streets = {
+      pool: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [1170164281, 0, 0], [0, 0, 1.1472840925034529], [0, 0, 0]],
+      lines: [{ stops: [1526634310, 1367302011, 1046037898, 762281631, 1928135614], car: false }],
+      signal: 0,
+    }
+    checkGateway(cells, streets)
   })
 
   it('propriété dédoublonnage : chaque way n’apparaît qu’une fois, quel que soit le nombre de cases qui la contiennent', () => {

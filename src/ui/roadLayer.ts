@@ -23,6 +23,11 @@ export function laneCenterM(sg: Seg, slot: number, lane: number, bike = false): 
   return twoWay ? (lane + 0.5) * LANE_M : (lane - (n - 1) / 2) * LANE_M
 }
 
+/** Metres from the line of a segment to the right curb of the street drawn for a slot that carries cars. */
+export function curbOffsetM(sg: Seg, slot: number): number {
+  return laneCenterM(sg, slot, dirLanes(sg, slot) - 1) + LANE_M / 2
+}
+
 /** The coordinates of a slot in its direction of travel. */
 export const slotCoords = (sg: Seg, slot: number): LngLat[] => (slot & 1 ? [...sg.coords].reverse() : sg.coords)
 

@@ -1,12 +1,14 @@
 /** Colours of the point layers (signals, crossings), shared by the map and its legend. */
 export const INK = '#1e2a30'
 const WHITE = '#ffffff'
-const CROSSING_PINK = '#d94f70'
-const CROSSING_LIGHT = '#f4f1ea'
 
 export const SIGNAL_COLORS = { fill: INK, stroke: WHITE } as const
-export const CROSSING_COLORS = { signalised: CROSSING_PINK, unsignalised: CROSSING_LIGHT, stroke: CROSSING_PINK } as const
-export const CROSSINGS_MIN_ZOOM = 15
+/** Crosswalks: white bars on the street, and a white point outlined in ink where no street carries the crossing. */
+export const CROSSING_COLORS = { bar: WHITE, stroke: INK } as const
+/** Legend swatch of a crosswalk: white bars on asphalt. */
+export const CROSSWALK_SWATCH = `repeating-linear-gradient(90deg, ${WHITE} 0 2px, #6f7a80 2px 4px)`
+/** Crosswalk bars are drawn at their real width, so they only show once the streets are drawn at theirs. */
+export const CROSSINGS_MIN_ZOOM = 17
 
 export type PointLayer = 'signals' | 'crossings'
 
@@ -19,8 +21,8 @@ export interface PointLegendEntry {
 
 const SIGNAL_ENTRY: PointLegendEntry = { layer: 'signals', label: 'Feu de circulation', ...SIGNAL_COLORS }
 const CROSSING_ENTRIES: PointLegendEntry[] = [
-  { layer: 'crossings', label: 'Passage piéton avec feu', fill: CROSSING_COLORS.signalised, stroke: CROSSING_COLORS.stroke },
-  { layer: 'crossings', label: 'Passage piéton sans feu', fill: CROSSING_COLORS.unsignalised, stroke: CROSSING_COLORS.stroke },
+  { layer: 'crossings', label: 'Passage piéton (bandes sur la chaussée)', fill: CROSSWALK_SWATCH, stroke: CROSSING_COLORS.stroke },
+  { layer: 'crossings', label: 'Passage piéton hors d’une rue', fill: CROSSING_COLORS.bar, stroke: CROSSING_COLORS.stroke },
 ]
 
 /** Legend entries of the point layers the map draws: signals in every view, crossings only when the box is ticked. */

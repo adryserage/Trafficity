@@ -508,6 +508,19 @@ describe('animation : autobus et modes de l’affectation', () => {
     )
   })
 
+  it('propriété : deux horaires préchargés de sociétés différentes montrent leurs autobus à la somme, ceux d’une société à la moyenne', () => {
+    const preloaded = (ways: number[], agency: string, perHour: number, id: number): Line => ({ ...line(ways, timetable(`${agency}:44`, perHour, '44'), id), ref: '44' })
+    fc.assert(
+      fc.property(someWays, frequency, frequency, (ways, a, b) => {
+        const apart = [preloaded(ways, 'stm', a, 1), preloaded(ways, 'rtl', b, 2)]
+        expect(shown(apart)).toEqual([...shown([apart[0]]), ...shown([apart[1]])])
+        const twins = shown([preloaded(ways, 'stm', a, 1), { ...preloaded(ways, 'stm', b, 2), gtfs: timetable('stm:45', b, '44') }])
+        expect(drawnTrips(twins)).toEqual(drawnTrips(shown([line(ways, timetable('M', (a + b) / 2, '44'))])))
+      }),
+      { examples: [[[1003], 40, 60]] },
+    )
+  })
+
   it('montre pour des jumelles sans rue commune les mêmes trajets que chacune seule', () => {
     const a = line([1001], timetable('A', 20, '24'))
     const b = line([1005], timetable('B', 8, '24'), 2)
