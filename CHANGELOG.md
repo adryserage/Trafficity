@@ -4,6 +4,12 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+## 0.1.7 (2026-12-10)
+
+### Changed
+
+- In the public README, the views badge sits under the title and the chart moves to a last "Visits" section. The chart now draws the cumulative total of views as a sketch-style curve, with English labels in the English README.
+
 ## 0.1.6 (2026-12-10)
 
 ### Added

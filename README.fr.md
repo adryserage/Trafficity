@@ -8,9 +8,7 @@ Toutes les hypothèses du modèle sont affichées dans l'interface, et on peut l
 
 On peut l'essayer dans le navigateur, sans rien installer : [démo web](https://trafficity-quebec.vercel.app/?utm_source=github&utm_campaign=readme) (10 secteurs au plus, pas d'enregistrement dans un fichier). L'application complète s'installe depuis la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
-![Vues de pages de la démo web](https://trafficity-osm.pages.dev/api/stats/visites.svg)
-
-![Vues de pages de la démo web par jour depuis le lancement (10 décembre 2026)](https://trafficity-osm.pages.dev/api/stats/graphique.svg)
+![Vues de pages de la démo web](https://trafficity-osm.pages.dev/api/stats/visites.svg?lang=fr)
 
 ![Un secteur du Plateau-Mont-Royal importé et calculé : la carte colore chaque rue selon sa charge à 8 h](docs/wiki/images/secteur.png)
 
@@ -91,3 +89,7 @@ Les sources, leurs licences et les composants tiers livrés avec l'application s
 ## Licence
 
 Trafficity est publié sous la licence [GNU Affero General Public License v3.0 seulement](LICENSE) (AGPL-3.0-only).
+
+## Visites
+
+![Vues de pages cumulées de la démo web depuis le lancement (10 décembre 2026)](https://trafficity-osm.pages.dev/api/stats/graphique.svg?lang=fr)
