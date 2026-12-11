@@ -8,6 +8,10 @@ Every assumption of the model is shown in the interface, and you can change it.
 
 Try it in your browser, with nothing to install: [web demo](https://trafficity-quebec.vercel.app/?utm_source=github&utm_campaign=readme) (10 sectors at most, no saving to a file). The full application installs from the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+![Page views of the web demo](https://trafficity-osm.pages.dev/api/stats/visites.svg)
+
+![Page views of the web demo per day since launch (10 December 2026)](https://trafficity-osm.pages.dev/api/stats/graphique.svg)
+
 ![A Plateau-Mont-Royal sector imported and computed: the map colours each street by its load at 8 a.m.](docs/wiki/images/secteur.png)
 
 ## Who it is for

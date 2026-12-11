@@ -4,6 +4,12 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+## 0.1.6 (2026-12-10)
+
+### Added
+
+- The README of the public repository shows the number of views of the web demo and a chart of views per day, read from OpenPanel and updated within an hour.
+
 ## 0.1.5 (2026-12-10)
 
 ### Changed
