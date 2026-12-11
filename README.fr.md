@@ -6,6 +6,10 @@ Trafficity est un logiciel libre d'étude de la circulation routière au Québec
 
 Toutes les hypothèses du modèle sont affichées dans l'interface, et on peut les modifier.
 
+On peut l'essayer dans le navigateur, sans rien installer : [démo web](https://trafficity-quebec.vercel.app/?utm_source=github&utm_campaign=readme) (10 secteurs au plus, pas d'enregistrement dans un fichier). L'application complète s'installe depuis la [page des versions](https://github.com/adryserage/Trafficity/releases).
+
+![Un secteur du Plateau-Mont-Royal importé et calculé : la carte colore chaque rue selon sa charge à 8 h](docs/wiki/images/secteur.png)
+
 ## À qui il sert
 
 - Aux urbanistes, ingénieures et ingénieurs en transport qui veulent une première lecture d'un secteur avant une étude détaillée.
@@ -21,6 +25,10 @@ L'application est en français.
 ## Essayer un scénario
 
 Trafficity se découvre en essayant. Fermez une rue, ajoutez un feu à une intersection ou mettez une piste cyclable sur une rue. Le calcul repart de lui-même : la vue « Écart » de la carte montre où le trafic des voitures monte ou baisse, et les statistiques comparent les déplacements et les temps de parcours de chaque mode avec le réseau actuel. Un changement qui ne donne pas ce que vous espériez s'annule d'un clic, et vous en essayez un autre.
+
+![La fiche de la rue Saint-Hubert : volumes à 8 h dans chaque sens, part de la capacité, et changements possibles](docs/wiki/images/rue.png)
+
+![L'onglet « Écart » après la fermeture de la rue Saint-Hubert : panneau comparé au réseau actuel et retard des voitures heure par heure](docs/wiki/images/ecart.png)
 
 ## Ce qu'il fait
 

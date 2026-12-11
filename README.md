@@ -6,6 +6,10 @@ Trafficity is free software for studying road traffic in Quebec. You import an a
 
 Every assumption of the model is shown in the interface, and you can change it.
 
+Try it in your browser, with nothing to install: [web demo](https://trafficity-quebec.vercel.app/?utm_source=github&utm_campaign=readme) (10 sectors at most, no saving to a file). The full application installs from the [releases page](https://github.com/adryserage/Trafficity/releases).
+
+![A Plateau-Mont-Royal sector imported and computed: the map colours each street by its load at 8 a.m.](docs/wiki/images/secteur.png)
+
 ## Who it is for
 
 - Urban planners and transportation engineers who want a first look at an area before a detailed study.
@@ -21,6 +25,10 @@ The application itself is in French.
 ## Try a scenario
 
 The quickest way to learn Trafficity is to try it. Close a street, add a signal at an intersection or put a bike lane on a street. The simulation reruns on its own: the map's "Écart" (difference) view shows where car traffic goes up or down, and the statistics compare trips and travel times for each mode with the current network. A change that does not give what you hoped for is undone in one click, and you try another.
+
+![The card of rue Saint-Hubert: volumes at 8 a.m. in each direction, share of capacity, and possible changes](docs/wiki/images/rue.png)
+
+![The "Écart" tab after closing rue Saint-Hubert: panel compared with the current network and car delay hour by hour](docs/wiki/images/ecart.png)
 
 ## What it does
 

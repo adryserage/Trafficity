@@ -4,6 +4,12 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+## 0.1.5 (2026-12-10)
+
+### Changed
+
+- The README of the public repository shows three screenshots of the application and a link to the web demo.
+
 ## 0.1.4 (2026-12-10)
 
 ### Added
