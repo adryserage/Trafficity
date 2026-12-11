@@ -4,7 +4,15 @@
 
 Les changements visibles pour les utilisateurs de Trafficity, version par version. Les téléchargements sont sur la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
-## Prochaine version
+## 0.1.4 (2026-12-10)
+
+### Ajouté
+
+- La démo web compte ses visites avec OpenPanel, sans témoin : une vue de page par chargement, avec l'adresse de la page, son titre et le site d'où vient le visiteur. Rien ne part quand le navigateur demande de ne pas être suivi (Global Privacy Control ou Do Not Track), et l'application de bureau n'envoie rien.
+
+### Modifié
+
+- Le bouton « Simuler tous les secteurs », au bas de la liste des secteurs et hors de l'écran dès qu'il y en a quelques-uns, devient « Recalculer tous les secteurs » dans la barre du projet, à côté de « Tout réinitialiser ». Il s'affiche dès deux secteurs et calcule chaque secteur dont les résultats manquent ou ne suivent plus ses données.
 
 ## 0.1.3 (2026-12-10)
 

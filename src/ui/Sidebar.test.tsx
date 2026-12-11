@@ -76,6 +76,26 @@ describe('barre du projet', () => {
     expect(resetButton(html)).not.toContain('disabled')
   })
 
+  it('montre « Recalculer tous les secteurs » dans la barre du projet dès deux secteurs, désactivé pendant un travail', () => {
+    const network = { segments: [], buildings: [], signals: [], stops: [], transitLines: [], crossings: [] }
+    const sector = (id: string) => ({ id, name: id, network, edits: [] })
+    const recompute = (html: string) => html.match(/<button[^>]*>Recalculer tous les secteurs<\/button>/)?.[0]
+    const before = state.sectors
+    try {
+      Object.assign(state, { sectors: [sector('a')] })
+      expect(recompute(renderToStaticMarkup(<ProjectFiles />))).toBeUndefined()
+      Object.assign(state, { sectors: [sector('a'), sector('b')] })
+      const html = renderToStaticMarkup(<ProjectFiles />)
+      expect(recompute(html)).not.toContain('disabled')
+      expect(html.indexOf('Recalculer tous les secteurs')).toBeGreaterThan(html.indexOf('Tout réinitialiser'))
+      expect(renderToStaticMarkup(<Sectors />)).not.toContain('Recalculer tous les secteurs')
+      state.job = { kind: 'busy', label: 'Import', share: null }
+      expect(recompute(renderToStaticMarkup(<ProjectFiles />))).toContain('disabled')
+    } finally {
+      state.sectors = before
+    }
+  })
+
   it('désactive « Tout réinitialiser » pendant un travail en cours', () => {
     state.job = { kind: 'busy', label: 'Import', share: null }
     expect(resetButton(renderToStaticMarkup(<ProjectFiles />))).toContain('disabled')

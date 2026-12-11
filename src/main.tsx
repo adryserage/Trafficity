@@ -3,9 +3,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
 import './index.css'
+import { trackVisit } from './analytics'
 import { startApp } from './state/actions'
 
 startApp()
+trackVisit()
 
 if (import.meta.env.DEV) {
   // Development only: lets the browser console and automated checks read the live state.

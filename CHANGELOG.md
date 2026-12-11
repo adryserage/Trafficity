@@ -4,7 +4,15 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
-## Next version
+## 0.1.4 (2026-12-10)
+
+### Added
+
+- The web demo counts its visits with OpenPanel, without cookies: one page view per load, with the page address, its title and the site the visitor came from. Nothing is sent when the browser asks not to be tracked (Global Privacy Control or Do Not Track), and the desktop application sends nothing.
+
+### Changed
+
+- The "Simuler tous les secteurs" button, at the bottom of the sector list and off screen once there are a few sectors, is now "Recalculer tous les secteurs" in the project bar, next to "Tout réinitialiser". It shows from two sectors and computes each sector whose results are missing or out of date.
 
 ## 0.1.3 (2026-12-10)
 

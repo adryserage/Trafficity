@@ -84,7 +84,8 @@ export function Sidebar() {
 }
 
 export function ProjectFiles() {
-  const hasSectors = useStore((s) => s.sectors.length > 0)
+  const sectorCount = useStore((s) => s.sectors.length)
+  const hasSectors = sectorCount > 0
   const busy = useStore((s) => s.job.kind === 'busy')
   const [aboutOpen, setAboutOpen] = useState(false)
   const desktop = '__TAURI_INTERNALS__' in window
@@ -108,6 +109,12 @@ export function ProjectFiles() {
         <button disabled={busy} onClick={() => void resetProject()}>
           Tout réinitialiser
         </button>
+        {/* Here rather than under the list of sectors, which runs off the screen once there are a few. */}
+        {sectorCount > 1 && (
+          <button disabled={busy} onClick={() => void simulateAllSectors()} title="Calcule chaque secteur dont les résultats manquent ou ne suivent plus ses données">
+            Recalculer tous les secteurs
+          </button>
+        )}
       </section>
       {aboutOpen && <About onClose={() => setAboutOpen(false)} />}
     </>
@@ -204,11 +211,6 @@ export function Sectors() {
         ))}
       </ul>
       {groupsEnabled() && <Groups />}
-      {sectors.length > 1 && (
-        <button disabled={busy} onClick={() => void simulateAllSectors()}>
-          Simuler tous les secteurs
-        </button>
-      )}
     </section>
   )
 }

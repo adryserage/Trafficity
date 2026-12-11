@@ -17,6 +17,8 @@ The application variables start with `VITE_`. Vite reads them when it builds the
 | `VITE_SECTOR_GROUPS` | Turns [sector groups](Sector-groups) off when the value is `0`. Any other value, or none, leaves them on. | on |
 | `VITE_GTFS_PRELOAD` | Preloads the bus timetables (GTFS) of each square when a sector or a group is imported, when the value is `1`: the application asks the OSM proxy for them, or the project's relay in the desktop application. Any other value, or none, sends no timetable request. | off |
 | `VITE_DEMO` | Builds the web demo when the value is `1`: at most 10 sectors, no saving to a file, and the word "demo" in the header. Any other value, or none, builds the full application. | off |
+| `VITE_OPENPANEL_API_URL` | Address of an OpenPanel API, with or without a trailing slash. In the web demo (`VITE_DEMO=1`) and with `VITE_OPENPANEL_CLIENT_ID`, each page load sends one page view to OpenPanel, without cookies. Nothing is sent when the browser asks not to be tracked (Global Privacy Control or Do Not Track), nor from the desktop application. | none, nothing is sent |
+| `VITE_OPENPANEL_CLIENT_ID` | Client ID of the OpenPanel project that receives the page views. Both variables are needed. | none, nothing is sent |
 
 ## OSM proxy
 

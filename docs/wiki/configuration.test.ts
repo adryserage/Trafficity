@@ -36,6 +36,8 @@ function variablesApplication(): Map<string, Valeur> {
     VITE_SECTOR_GROUPS: groupsEnabled(),
     VITE_DEMO: isDemo(),
     VITE_GTFS_PRELOAD: gtfsPreloadEnabled(),
+    VITE_OPENPANEL_API_URL: '',
+    VITE_OPENPANEL_CLIENT_ID: '',
   }
   return new Map([...noms].map((nom) => [nom, nom in defauts ? defauts[nom] : `(valeur par défaut de ${nom} à déclarer dans ce test)`]))
 }
@@ -117,7 +119,7 @@ const pages: [string, Langue][] = [
 
 describe('pages Configuration', () => {
   it('read the variables of the code', () => {
-    expect([...variablesApplication().keys()].sort()).toEqual(['VITE_DEMO', 'VITE_GTFS_PRELOAD', 'VITE_MAP_STYLE_URL', 'VITE_OSM_PROXY_URL', 'VITE_OVERPASS_CACHE_DAYS', 'VITE_OVERPASS_URLS', 'VITE_SECTOR_GROUPS'])
+    expect([...variablesApplication().keys()].sort()).toEqual(['VITE_DEMO', 'VITE_GTFS_PRELOAD', 'VITE_MAP_STYLE_URL', 'VITE_OPENPANEL_API_URL', 'VITE_OPENPANEL_CLIENT_ID', 'VITE_OSM_PROXY_URL', 'VITE_OVERPASS_CACHE_DAYS', 'VITE_OVERPASS_URLS', 'VITE_SECTOR_GROUPS'])
     expect([...variablesProxy().keys()].sort()).toEqual(['ALLOWED_ORIGINS', 'CACHE_HOURS', 'CACHE_MAX_MB', 'GTFS_ACTIVE', 'GTFS_DIR', 'MAX_CONCURRENT', 'MAX_QUEUE', 'OVERPASS_URL', 'PORT', 'RATE_LIMIT_PER_MIN', 'RELAIS_SECRET', 'UPSTREAM_TIMEOUT_S'])
   })
 

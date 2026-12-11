@@ -17,6 +17,8 @@ Les variables de l'application commencent par `VITE_`. Vite les lit quand il con
 | `VITE_SECTOR_GROUPS` | Coupe les [groupes de secteurs](fr-Groupes-de-secteurs) quand la valeur est `0`. Toute autre valeur, ou aucune, les laisse activés. | activé |
 | `VITE_GTFS_PRELOAD` | Précharge les horaires d'autobus (GTFS) de chaque case à l'import d'un secteur ou d'un groupe quand la valeur est `1` : l'application les demande au proxy OSM, ou au relais du projet dans l'application de bureau. Toute autre valeur, ou aucune, n'envoie aucune demande d'horaires. | désactivé |
 | `VITE_DEMO` | Construit la démo web quand la valeur est `1` : 10 secteurs au plus, pas d'enregistrement dans un fichier, et le mot « démo » dans l'en-tête. Toute autre valeur, ou aucune, construit l'application complète. | désactivé |
+| `VITE_OPENPANEL_API_URL` | Adresse d'une API OpenPanel, avec ou sans barre oblique finale. Dans la démo web (`VITE_DEMO=1`) et avec `VITE_OPENPANEL_CLIENT_ID`, chaque chargement de page envoie une vue de page à OpenPanel, sans témoin. Rien ne part quand le navigateur demande de ne pas être suivi (Global Privacy Control ou Do Not Track), ni depuis l'application de bureau. | aucun, rien n'est envoyé |
+| `VITE_OPENPANEL_CLIENT_ID` | Client ID du projet OpenPanel qui reçoit les vues de page. Les deux variables sont nécessaires. | aucun, rien n'est envoyé |
 
 ## Proxy OSM
 
