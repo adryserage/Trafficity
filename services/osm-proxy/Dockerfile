@@ -10,6 +10,8 @@ COPY src/engine/gtfs.ts src/engine/geo.ts src/engine/roadClasses.ts src/engine/z
 COPY src/state/tiles.ts src/state/
 COPY services/osm-proxy/proxy.ts services/osm-proxy/server.ts services/osm-proxy/gtfs-volume.ts services/osm-proxy/gtfs-worker.ts services/osm-proxy/
 # Volume des horaires découpés : créé ici au nom de node, pour qu'un volume neuf en prenne le propriétaire.
+# npm ne sert pas ici, et son tar a des failles.
+RUN npm uninstall -g npm
 RUN mkdir -p /data/gtfs && chown node:node /data/gtfs
 ENV NODE_ENV=production PORT=8080
 USER node
