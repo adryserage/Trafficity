@@ -45,7 +45,7 @@ The application's interface is in French: new interface text is written in Frenc
 ## Publish a version (maintainers)
 
 1. In a PR, run `npm version X.Y.Z --no-git-tag-version`, add the version to `CHANGELOG.md` and `CHANGELOG.fr.md`, then merge it.
-2. Tag the merged commit: `git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
+2. Tag the merged commit: `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
 3. Build and publish the installers: `gh workflow run windows.yml --ref vX.Y.Z`. The release stays a draft until the signed Windows, Linux and macOS builds are all in `latest.json`.
 
 ## Your signature data

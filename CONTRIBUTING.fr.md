@@ -45,7 +45,7 @@ L'interface de l'application est en français : un nouveau texte d'interface s'�
 ## Publier une version (mainteneurs)
 
 1. Dans une PR, lancez `npm version X.Y.Z --no-git-tag-version`, ajoutez la version à `CHANGELOG.md` et `CHANGELOG.fr.md`, puis fusionnez.
-2. Étiquetez le commit fusionné : `git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
+2. Étiquetez le commit fusionné : `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
 3. Construisez et publiez les installateurs : `gh workflow run windows.yml --ref vX.Y.Z`. La release reste en brouillon tant que les builds signés de Windows, Linux et macOS ne sont pas tous dans `latest.json`.
 
 ## Vos données de signature
