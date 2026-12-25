@@ -4,6 +4,13 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+## 0.1.8 (2026-12-25)
+
+### Changed
+
+- The Windows, macOS and Linux installers are published again, for the first time since 0.1.2. They bring the changes of versions 0.1.3 to 0.1.7, which came out as source code and in the web demo only.
+- Development now happens in this repository: an accepted pull request is merged into `main` and ships with the next version.
+
 ## 0.1.7 (2026-12-10)
 
 ### Changed
