@@ -38,11 +38,15 @@ L'interface de l'application est en français : un nouveau texte d'interface s'�
 
 1. Une idée commence dans les [Discussions, catégorie Ideas](https://github.com/adryserage/Trafficity/discussions/categories/ideas). Quand les mainteneurs l'acceptent, elle devient une issue, puis une PR. Un petit correctif peut venir directement en PR.
 2. Faites une copie du dépôt (fork), travaillez sur une branche et ouvrez une PR vers `main`.
-3. Signez l'accord de contribution une seule fois. Un robot (CLA Assistant) vous le demande sur votre première PR, et le texte est dans [`CLA.md`](CLA.md). Sans signature, la PR ne peut pas être reprise.
+3. Signez l'accord de contribution une seule fois. Un robot (CLA Assistant) vous le demande sur votre première PR, et le texte est dans [`CLA.md`](CLA.md). Sans signature, la PR ne peut pas être fusionnée.
 4. Un mainteneur relit la PR et peut demander des changements.
-5. Si la PR est acceptée, un mainteneur reprend le changement dans la version suivante, en gardant votre nom comme auteur. La PR est ensuite fermée avec un commentaire qui donne le numéro de cette version.
+5. Si la PR est acceptée et que son contrôle est vert, un mainteneur la fusionne dans `main`. Le changement sort avec la version suivante.
 
-Les PR ne sont jamais fusionnées directement sur ce dépôt : il reçoit un seul commit par version. Une PR fermée avec un numéro de version a donc été reprise.
+## Publier une version (mainteneurs)
+
+1. Dans une PR, lancez `npm version X.Y.Z --no-git-tag-version`, ajoutez la version à `CHANGELOG.md` et `CHANGELOG.fr.md`, puis fusionnez.
+2. Étiquetez le commit fusionné : `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
+3. Construisez et publiez les installateurs : `gh workflow run windows.yml --ref vX.Y.Z`. La release reste en brouillon tant que les builds signés de Windows, Linux et macOS ne sont pas tous dans `latest.json`.
 
 ## Vos données de signature
 

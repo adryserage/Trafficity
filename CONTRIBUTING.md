@@ -38,11 +38,15 @@ The application's interface is in French: new interface text is written in Frenc
 
 1. An idea starts in the [Discussions, Ideas category](https://github.com/adryserage/Trafficity/discussions/categories/ideas). Once the maintainers accept it, it becomes an issue, then a PR. A small fix can come straight as a PR.
 2. Fork the repository, work on a branch and open a PR against `main`.
-3. Sign the contributor licence agreement once. A bot (CLA Assistant) asks for it on your first PR, and the text is in [`CLA.md`](CLA.md). Without a signature, the PR cannot be taken in.
+3. Sign the contributor licence agreement once. A bot (CLA Assistant) asks for it on your first PR, and the text is in [`CLA.md`](CLA.md). Without a signature, the PR cannot be merged.
 4. A maintainer reviews the PR and may ask for changes.
-5. If the PR is accepted, a maintainer brings the change into the next version, keeping your name as the author. The PR is then closed with a comment that gives the number of that version.
+5. If the PR is accepted and its check is green, a maintainer merges it into `main`. The change ships with the next version.
 
-PRs are never merged directly into this repository: it receives one commit per version. A PR closed with a version number has therefore been taken in.
+## Publish a version (maintainers)
+
+1. In a PR, run `npm version X.Y.Z --no-git-tag-version`, add the version to `CHANGELOG.md` and `CHANGELOG.fr.md`, then merge it.
+2. Tag the merged commit: `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
+3. Build and publish the installers: `gh workflow run windows.yml --ref vX.Y.Z`. The release stays a draft until the signed Windows, Linux and macOS builds are all in `latest.json`.
 
 ## Your signature data
 
