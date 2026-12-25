@@ -13,6 +13,9 @@ on:
       - package-lock.json
       - '.github/workflows/windows.yml'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -49,14 +52,19 @@ jobs:
   # Release : un brouillon créé une fois, trois builds signés qui y déposent leurs fichiers et fusionnent latest.json,
   # puis la publication seulement si latest.json a les trois plateformes.
   create-release:
-    if: ${{ github.event.repository.private && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ github.repository == 'adryserage/Trafficity' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       id: ${{ steps.draft.outputs.id }}
     steps:
       - uses: actions/checkout@v4
-      - name: Vérifier que l'étiquette suit la version
+        with:
+          fetch-depth: 0
+      - name: Vérifier que l'étiquette est sur main et suit la version
         run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "Étiquette ${GITHUB_REF_NAME} : son commit n'est pas dans main."; exit 1; }
           # tauri.conf.json peut renvoyer à un fichier (« ../package.json ») au lieu de donner la version.
           version=$(node -p "const v = require('./src-tauri/tauri.conf.json').version; v.endsWith('.json') ? require('./src-tauri/' + v).version : v")
           pkg=$(node -p "require('./package.json').version")
@@ -81,7 +89,7 @@ jobs:
       - name: Créer la release en brouillon
         id: draft
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           id=$(gh api repos/adryserage/Trafficity/releases -f tag_name="$GITHUB_REF_NAME" -f name="Trafficity $GITHUB_REF_NAME" -f target_commitish=main -F draft=true --jq .id)
           echo "id=$id" >> "$GITHUB_OUTPUT"
@@ -99,6 +107,10 @@ jobs:
           - os: macos-latest
             args: --bundles app,dmg -- --locked
     runs-on: ${{ matrix.os }}
+    # Porte les secrets de signature, réservés aux étiquettes v*.
+    environment: release
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -117,12 +129,10 @@ jobs:
       - run: npm ci
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          owner: adryserage
-          repo: Trafficity
           releaseId: ${{ needs.create-release.outputs.id }}
           tagName: ${{ github.ref_name }}
           includeUpdaterJson: true
@@ -131,16 +141,12 @@ jobs:
   publish-release:
     needs: [create-release, release]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      # Seule la copie du code (pousser.sh) pose l'étiquette publique : publier sans elle la ferait créer par GitHub sur la tête de main.
-      - name: Vérifier l'étiquette publique
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/etiquette-publique.mjs adryserage/Trafficity "$GITHUB_REF_NAME"
       - name: Vérifier latest.json puis publier
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           ID: ${{ needs.create-release.outputs.id }}
         run: |
           asset=$(gh api "repos/adryserage/Trafficity/releases/$ID/assets" --jq '.[] | select(.name == "latest.json") | .id')
