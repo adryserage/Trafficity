@@ -47,6 +47,13 @@ describe('siteQuality', () => {
     ['csv', 'Fichier importé', 'moyenne (54 %)'],
     ['communaute', 'Communauté', 'élevée (74 %)'],
   ]
+  it.each([null, 2019])('tire l’année du texte de la date montrée, avec une année %s dans le projet', (year) => {
+    const { provenance: _, ...rest } = site
+    const dated: CountSite = { ...rest, source: 'csv', date: '2025-05-14', year }
+    expect(siteQuality({ ...dated, daily: 200 }, fit, 8).text).toContain('Fichier importé, DJMA 2025 : ')
+    expect(siteQuality({ ...dated, hourly: counted }, fit, 8).text).toContain('Fichier importé 2025, 8 h : ')
+  })
+
   describe.each(BRANCHES)('%s', (_name, branchFit, over, hour, proof) => {
     it.each(SOURCES)('dit la source, la date et la confiance d’un comptage %s', (source, label, confidence) => {
       const { provenance, ...rest } = { ...site, ...over, source }

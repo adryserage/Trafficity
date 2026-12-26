@@ -51,6 +51,7 @@ vi.mock('../sim/client', () => ({
 }))
 vi.mock('./files', () => ({ openProjectFile: vi.fn(), saveProjectFile: vi.fn(), confirmReplace: vi.fn() }))
 
+const { set: idbSet } = await import('idb-keyval')
 const { loadCsvCounts, openProject, removeSector, saveProject, scenarioInputs, baseInputs, simulateAllSectors, startApp } = await import('./actions')
 const { confirmReplace, openProjectFile, saveProjectFile } = await import('./files')
 const { activeSector, EMPTY_RUN, useStore } = await import('./store')
@@ -222,6 +223,48 @@ describe('refreshActive', () => {
     state().set({ params: { ...params, outlierRatio: params.outlierRatio + 1 } })
     await settle()
     expect(calls).toEqual(['a:base', 'a:scenario'])
+    state().set({ params })
+  })
+
+  it.each([
+    ['the reference', 0, ['a:base']],
+    ['the scenario', 1, ['a:base', 'a:scenario']],
+  ])('does not run the failed calculation of %s again when the confidence rule changes, but saves the rule', async (_name, ended, expected) => {
+    edit('a', 30)
+    // The reference started by `open` ignores the edit, so the unit is calculated from the start.
+    await settle()
+    state().set({ runs: {}, calibrate: !state().calibrate })
+    calls = []
+    await wait()
+    for (let k = 0; k < ended; k++) await end()
+    await end(false)
+    await wait()
+    expect(calls).toEqual(expected)
+    const { params, runs } = state()
+    expect(runs.a.error).toBe('échec')
+    const countConfidence = { ...params.countConfidence, halfLifeYears: 1 }
+    vi.mocked(idbSet).mockClear()
+    state().set({ params: { ...params, countConfidence } })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls).toEqual(expected)
+    expect(state().runs).toEqual(runs)
+    expect(vi.mocked(idbSet).mock.calls.map(([, saved]) => (saved as { params: unknown }).params)).toEqual([{ ...params, countConfidence }])
+    state().set({ params: { ...params, countConfidence, outlierRatio: params.outlierRatio + 1 } })
+    await settle()
+    expect(calls).toEqual([...expected, 'a:base', 'a:scenario'])
+    state().set({ params })
+  })
+
+  it('keeps the calculation due for another change when the confidence rule changes right after', async () => {
+    await settle()
+    const { params } = state()
+    calls = []
+    const changed = { ...params, outlierRatio: params.outlierRatio + 1 }
+    state().set({ params: changed })
+    await vi.advanceTimersByTimeAsync(100)
+    state().set({ params: { ...changed, countConfidence: { ...params.countConfidence, high: 0.9 } } })
+    await settle()
+    expect(calls).toEqual(['a:base'])
     state().set({ params })
   })
 

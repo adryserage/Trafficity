@@ -564,6 +564,20 @@ describe('buildReport', () => {
     expect(table(strict).rows[0][4]).toBe('moyenne (78 %)')
   })
 
+  it('gives in the header the years of the dates shown, whatever year the project saved beside them', () => {
+    const provenance = { reference: 'r', licence: 'l', date: '2023-05-14', method: 'tube' as const, author: 'a' }
+    const sites: CountSite[] = [
+      { ...site('A', null), date: '2025-05-14' },
+      { ...site('B', 2019), date: '2024-05-14' },
+      { ...site('C', 2018), date: '2024-05-14', source: 'communaute', provenance },
+      { ...site('D', 2016), date: 'mai 2025' },
+      site('E', null),
+    ]
+    const r = buildReport(input({ sector: { ...input().sector, sites } }))
+    expect(r.header.countYears).toEqual([2016, 2023, 2024, 2025])
+    expect(r.validation!.table.rows.map((row) => row[2])).toEqual(['2025-05-14', '2024-05-14', '2023-05-14', '2016', 'date inconnue'])
+  })
+
   it('lists every value of the confidence rule in the assumptions, with a readable label and the formula', () => {
     const countConfidence = {
       halfLifeYears: 11, undatedFactor: 0.12, high: 0.13, medium: 0.14,

@@ -1,5 +1,5 @@
 import { provenanceLabel } from '../engine/communityCounts'
-import { countConfidence } from '../engine/countConfidence'
+import { countConfidence, countDate } from '../engine/countConfidence'
 import type { ApproachFit, Compass, CountConfidenceParams, CountSite, SiteFit } from '../engine/types'
 import { escapeHtml } from './format'
 
@@ -23,6 +23,7 @@ export function provenanceText(site: CountSite): string {
 /** The popup of a count site: its source, its fit, its date and its confidence. GEH under 5 is the usual acceptance threshold for an hourly volume; above 10 the model needs work. */
 export function siteQuality(site: CountSite, fit: SiteFit | undefined, hour: number, rule: CountConfidenceParams, now: Date): { color: string; text: string; geh: number | null } {
   const { source, date, text: confidence } = countConfidence(site, rule, now)
+  const year = countDate(site).year ?? ''
   const about = `${provenanceText(site)} ${date === 'date inconnue' ? 'Date inconnue' : `Date : ${date}`}. Confiance : ${confidence}.`
   if (!fit || !fit.matched || !fit.model) {
     return { color: '#9aa4a7', text: `${source}. Aucune rue du modèle à moins de 60 m.${about}`, geh: null }
@@ -32,7 +33,7 @@ export function siteQuality(site: CountSite, fit: SiteFit | undefined, hour: num
     const gap = Math.round(((model - site.daily) / site.daily) * 100)
     return {
       color: Math.abs(gap) <= 15 ? '#0aac23' : Math.abs(gap) <= 30 ? '#fbb315' : '#dc3c3d',
-      text: `${source}, DJMA ${site.year ?? ''} : ${site.daily.toLocaleString('fr-CA')} véh./jour. Modèle : ${model.toLocaleString('fr-CA')}${Number.isFinite(gap) ? ` (${gap > 0 ? '+' : ''}${gap} %)` : ''}.${about}`,
+      text: `${source}, DJMA ${year} : ${site.daily.toLocaleString('fr-CA')} véh./jour. Modèle : ${model.toLocaleString('fr-CA')}${Number.isFinite(gap) ? ` (${gap > 0 ? '+' : ''}${gap} %)` : ''}.${about}`,
       geh: null,
     }
   }
@@ -43,7 +44,7 @@ export function siteQuality(site: CountSite, fit: SiteFit | undefined, hour: num
   const verdict = geh === null ? '' : geh < 5 ? 'écart acceptable' : geh < 10 ? 'écart à surveiller' : 'écart trop grand'
   return {
     color: geh === null ? '#9aa4a7' : geh < 5 ? '#0aac23' : geh < 10 ? '#fbb315' : '#dc3c3d',
-    text: `${source} ${site.year ?? ''}, ${hour} h : ${observed} véh. comptés, ${model} dans le modèle. GEH ${geh?.toFixed(1) ?? 'n/d'}, ${verdict}.${approachText(fit.approaches, hour)}${about}`,
+    text: `${source} ${year}, ${hour} h : ${observed} véh. comptés, ${model} dans le modèle. GEH ${geh?.toFixed(1) ?? 'n/d'}, ${verdict}.${approachText(fit.approaches, hour)}${about}`,
     geh,
   }
 }

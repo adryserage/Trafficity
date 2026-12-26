@@ -113,6 +113,29 @@ describe('countConfidence', () => {
     expect(text(0.57)).toBe('moyenne (57 %)')
   })
 
+  it('atteint chaque seuil malgré l’arrondi du produit, 0,6 × 0,75 pour 0,45', () => {
+    const csv = site({ source: 'csv' })
+    const r = { ...RULE, source: { ...RULE.source, csv: 0.6 }, method: { ...RULE.method, inconnue: 0.75 }, undatedFactor: 1 }
+    expect(countConfidence(csv, r, NOW).score).toBeLessThan(0.45)
+    expect(countConfidence(csv, { ...r, high: 0.45 }, NOW).text).toBe('élevée (45 %)')
+    expect(countConfidence(csv, { ...r, high: 0.9, medium: 0.45 }, NOW).text).toBe('moyenne (45 %)')
+  })
+
+  it('propriété : le pour cent affiché et le niveau s’accordent, pour des poids et des seuils en centièmes', () => {
+    const cent = fc.integer({ min: 0, max: 100 })
+    fc.assert(
+      fc.property(cent, cent, cent, cent, fc.boolean(), (a, b, other, medium, equal) => {
+        // Half of the time, the threshold nearest to the score: often equal to it.
+        const high = equal ? Math.round((a * b) / 100) : other
+        const r = { ...RULE, source: { ...RULE.source, csv: a / 100 }, method: { ...RULE.method, inconnue: b / 100 }, undatedFactor: 1, high: high / 100, medium: medium / 100 }
+        // Whole numbers: the exact product, without rounding.
+        const level = a * b >= high * 100 ? 'élevée' : a * b >= medium * 100 ? 'moyenne' : 'faible'
+        expect(countConfidence(site({ source: 'csv' }), r, NOW).text).toBe(`${level} (${Math.floor((a * b) / 100)} %)`)
+      }),
+      { numRuns: 5000 },
+    )
+  })
+
   it('teste le seuil élevé en premier quand les deux sont inversés', () => {
     const level = (score: number) => countConfidence(site(), { ...ONE, high: 0.3, medium: 0.6, undatedFactor: score }, NOW).level
     expect([level(0.2), level(0.4), level(0.8)]).toEqual(['faible', 'élevée', 'élevée'])

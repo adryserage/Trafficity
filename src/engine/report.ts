@@ -3,7 +3,7 @@ import { decayDefaultNote } from './commute'
 import { decimalComma } from './decimal'
 import { BUILDING_KIND_LABELS, CAR_OCCUPANCY } from './demand'
 import { provenanceLabel } from './communityCounts'
-import { CONFIDENCE_FORMULA, CONFIDENCE_LABELS, countConfidence } from './countConfidence'
+import { CONFIDENCE_FORMULA, CONFIDENCE_LABELS, countConfidence, countDate } from './countConfidence'
 import { CALIBRATION_FACTOR_MAX, CALIBRATION_FACTOR_MIN, EDGE_SECTION_MAX_ANGLE_DEG, EDGE_SECTION_MAX_M, MONTREAL_GRID_ROTATION_DEG, NODE_RADIUS_M, SEGMENT_RADIUS_M } from './counts'
 import { SHARE_NEAR_STOPS, STOP_SNAP_M } from './gtfs'
 import { odTotals, type OdMatrix } from './od'
@@ -502,7 +502,7 @@ function validation(input: ReportInput): Report['validation'] {
 
 export function buildReport(input: ReportInput): Report {
   const { sector, base, scenario, now } = input
-  const years = [...new Set(sector.sites.map((s) => s.year).filter((y): y is number => y !== null))].sort((a, b) => a - b)
+  const years = [...new Set(sector.sites.map((s) => countDate(s).year).filter((y): y is number => y !== null))].sort((a, b) => a - b)
 
   const hourly: ReportTable = {
     id: 'indicateurs',

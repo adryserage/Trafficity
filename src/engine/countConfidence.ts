@@ -32,21 +32,31 @@ const YEAR_MS = 365.2425 * 24 * 3600 * 1000
 /** Position of an instant on the line of years. Computed, not read from a calendar: a saved year can be any number. */
 const yearOf = (ms: number) => 1970 + ms / YEAR_MS
 
+/** Day of a count when one is readable, and its year: that of the day, else the one saved alone. */
+export function countDate(site: CountSite): { day: string | null; year: number | null } {
+  const day = [site.provenance?.date, site.date].find((d) => d !== undefined && isDay(d)) ?? null
+  return { day, year: day === null ? site.year : Number(day.slice(0, 4)) }
+}
+
+/** Absorbs the rounding of a product: 0.6 × 0.75 gives 0.44999999999999996 and reaches a threshold of 0.45; 0.57 × 100 gives 56.99… and shows 57. */
+const ROUNDING = 1e-9
+
 export function countConfidence(site: CountSite, rule: CountConfidenceParams, now: Date): CountConfidence {
-  const day = [site.provenance?.date, site.date].find((d) => d !== undefined && isDay(d))
+  const { day, year } = countDate(site)
   // A year alone counts from its middle.
-  const taken = day !== undefined ? yearOf(Date.parse(day)) : site.year !== null ? site.year + 0.5 : null
+  const taken = day !== null ? yearOf(Date.parse(day)) : year !== null ? year + 0.5 : null
   const ageFactor = taken === null ? rule.undatedFactor : 0.5 ** (Math.max(0, yearOf(now.getTime()) - taken) / rule.halfLifeYears)
   const method = site.provenance?.method ?? 'inconnue'
   const score = rule.source[site.source] * rule.method[method] * ageFactor
-  const level = score >= rule.high ? 'élevée' : score >= rule.medium ? 'moyenne' : 'faible'
+  const reached = score + ROUNDING
+  const level = reached >= rule.high ? 'élevée' : reached >= rule.medium ? 'moyenne' : 'faible'
   return {
     source: SOURCE_LABEL[site.source],
-    date: day ?? (site.year !== null ? String(site.year) : 'date inconnue'),
+    date: day ?? (year !== null ? String(year) : 'date inconnue'),
     method: method === 'inconnue' ? method : METHOD_LABEL[method],
     score,
     level,
-    // Rounded down, so that a score just under a threshold never shows as reaching it. The margin absorbs 0.57 * 100 = 56.99…
-    text: `${level} (${Math.floor(score * 100 + 1e-9)} %)`,
+    // Rounded down, so that a score just under a threshold never shows as reaching it.
+    text: `${level} (${Math.floor(reached * 100)} %)`,
   }
 }
