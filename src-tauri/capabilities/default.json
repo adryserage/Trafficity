@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Fenêtre principale : boîtes de dialogue natives, lecture ou écriture des fichiers choisis par l'utilisateur, ouverture des pages de release du dépôt public dans le navigateur.",
+  "description": "Fenêtre principale : boîtes de dialogue natives, lecture ou écriture des fichiers choisis par l'utilisateur, ouverture dans le navigateur des pages de release du dépôt public et de la page de nouvelle note d'OpenStreetMap.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -13,6 +13,6 @@
     "process:allow-restart",
     "fs:allow-read-text-file",
     "fs:allow-write-text-file",
-    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://github.com/adryserage/Trafficity/releases/*" }] }
+    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://github.com/adryserage/Trafficity/releases/*" }, { "url": "https://www.openstreetmap.org/note/new?*" }] }
   ]
 }

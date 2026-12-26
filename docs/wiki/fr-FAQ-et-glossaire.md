@@ -26,7 +26,7 @@ Les minuteries des feux ne sont publiées ni par Montréal ni par le Ministère.
 
 ### Une rue a une mauvaise vitesse ou un mauvais nombre de voies.
 
-Corrigez-la dans le scénario pour votre étude. Pour corriger la source, modifiez la rue dans OpenStreetMap : tous les utilisateurs en profiteront au prochain import.
+Corrigez-la dans le scénario pour votre étude. Pour corriger la source, modifiez la rue dans OpenStreetMap : tous les utilisateurs en profiteront au prochain import. Vous ne modifiez pas OpenStreetMap vous-même ? « Signaler une erreur de réseau », dans la fiche de la rue ou de l'intersection, ouvre une note OpenStreetMap que les contributeurs liront.
 
 ### Puis-je utiliser Trafficity hors du Québec ?
 
@@ -34,7 +34,7 @@ L'application fonctionne partout où OpenStreetMap a des données, mais ses vale
 
 ### Mes données quittent-elles mon poste ?
 
-Non. Les fichiers que vous importez (comptages, GTFS, plans de feux, matrice) restent dans le projet, sur votre poste. Trafficity télécharge seulement les données ouvertes (OpenStreetMap, comptages publics) et le fond de carte.
+Non. Les fichiers que vous importez (comptages, GTFS, plans de feux, matrice) restent dans le projet, sur votre poste. Trafficity télécharge seulement les données ouvertes (OpenStreetMap, comptages publics) et le fond de carte. Le signalement d'une erreur de réseau ouvre la page de note d'OpenStreetMap à cet endroit, et la note ne part que si vous l'y envoyez.
 
 ## Glossaire
 

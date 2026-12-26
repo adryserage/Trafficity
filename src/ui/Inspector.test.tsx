@@ -8,17 +8,18 @@ import { ROAD_CLASSES } from '../engine/roadClasses'
 import type { Edit, LngLat, Network, ParkingSide, RoadClass, StopControl } from '../engine/types'
 import { controlHandles, stopOnApproach } from './controlHandles'
 import { fmt, PARKING_SIDE } from './format'
+import { noteText, noteUrl } from './osmNote'
 import { withParking } from './parkingEdit'
 import { approachSign, firstSignedApproach, stopControlKind, stopsEdit, type ApproachSign } from './stopControl'
 
-/** Every `input` and `select` rendered, in source order: a server render fires no event, so the tests call the handlers. */
-const fields = vi.hoisted(() => [] as { type: string; name?: string; onChange?: (e: unknown) => void }[])
+/** Every `input`, `select`, `textarea` and link rendered, in source order: a server render fires no event, so the tests call the handlers. */
+const fields = vi.hoisted(() => [] as { type: string; name?: string; href?: string; target?: string; onChange?: (e: unknown) => void; onClick?: (e: unknown) => unknown }[])
 vi.mock('react/jsx-dev-runtime', async (original) => {
   const runtime = await original<{ jsxDEV: (...args: unknown[]) => unknown }>()
   return {
     ...runtime,
     jsxDEV: (type: unknown, props: { type?: string; name?: string }, ...rest: unknown[]) => {
-      if (type === 'input' || type === 'select') fields.push({ ...props, type: type === 'select' ? 'select' : props.type! })
+      if (type === 'input' || type === 'select' || type === 'textarea' || type === 'a') fields.push({ ...props, type: type === 'input' ? props.type! : (type as string) })
       return runtime.jsxDEV(type, props, ...rest)
     },
   }
@@ -28,7 +29,7 @@ vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 // Importing the panel loads the store, which starts the simulation worker: a stub is enough, nothing is simulated here.
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
 
-const { Inspector } = await import('./Inspector')
+const { Inspector, ReportForm } = await import('./Inspector')
 const { useStore } = await import('../state/store')
 
 const VALUES = Object.keys(PARKING_SIDE) as ParkingSide[]
@@ -340,5 +341,95 @@ describe('fiche d’une intersection : approches', () => {
     )
     // The generator reaches every case the property is about.
     expect([...seen].sort()).toEqual(['allStop', 'loop', 'mixed', 'none', 'signal', 'stops', 'yield'])
+  })
+})
+
+describe('fiche : signaler une erreur de réseau', () => {
+  const network = buildNetwork(
+    {
+      elements: [
+        { type: 'way', id: 1, nodes: [1, 2], geometry: [0, 1].map((n) => ({ lon: at(n)[0], lat: at(n)[1] })), tags: { highway: 'residential' } },
+        { type: 'way', id: 7, nodes: [3, 4, 5, 6, 3], geometry: [10, 11, 16, 15, 10].map((n) => ({ lon: at(n)[0], lat: at(n)[1] })), tags: { building: 'yes' } },
+      ],
+    },
+    bbox,
+  )
+  const TITLE = 'Signaler une erreur de réseau'
+  const realNavigator = globalThis.navigator
+  const button = /<button[^>]*disabled=""[^>]*>Copier le texte et ouvrir la note<\/button>/
+
+  function card(kind: 'segment' | 'node' | 'building', id: number, edits: Edit[] = []) {
+    const state = useStore.getInitialState()
+    Object.assign(state, { activeId: 's', selection: { kind, id }, runs: {} })
+    state.sectors = [{ id: 's', name: 'Secteur', tile: { x: 0, y: 0 }, network, edits, sites: [] }]
+    return renderToStaticMarkup(<Inspector />)
+  }
+
+  it.each(['segment', 'node'] as const)('est offerte sur la fiche importée (%s), désactivée tant que rien n’est écrit', (kind) => {
+    const html = card(kind, 0)
+    expect(html).toContain(`<summary>${TITLE}</summary>`)
+    expect(html).toContain('Décrivez le problème')
+    expect(html).toMatch(button)
+    expect(html).not.toContain('openstreetmap.org/note')
+    expect(html).toContain('arrive dans Trafficity au prochain import du secteur')
+    expect(html).toContain('La note est publique')
+  })
+
+  it('est absente pour un immeuble et une rue ajoutée', () => {
+    expect(card('building', 7)).not.toContain(TITLE)
+    const add: Edit = { kind: 'add', segId: nextRef([]), from: 0, to: 1, via: [], roadClass: 'residential', lanes: 1, speedKmh: 30 }
+    expect(card('segment', network.segments.length, [add])).not.toContain(TITLE)
+  })
+
+  const target = { at: at(1), names: ['rue A'], links: ['https://www.openstreetmap.org/way/1'] }
+
+  /** The form with a description, the link it renders and what a click on it reports. */
+  function form(description: string, copied: boolean | null = null) {
+    const results: (boolean | null)[] = []
+    const typed: string[] = []
+    fields.length = 0
+    const html = renderToStaticMarkup(<ReportForm target={target} description={description} copied={copied} onDescription={(d) => typed.push(d)} onCopied={(c) => results.push(c)} />)
+    return { html, results, typed, link: fields.find((f) => f.type === 'a'), box: fields.find((f) => f.type === 'textarea')! }
+  }
+
+  it('reste désactivée pour une description faite d’espaces', () => {
+    const { html, link } = form(' \n ')
+    expect(html).toMatch(button)
+    expect(link).toBeUndefined()
+  })
+
+  it('ouvre la page de note après avoir copié le texte, sans retenir le lien', async () => {
+    const written: string[] = []
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => void written.push(t) } })
+    const { html, link, box, typed, results } = form('sens inversé')
+    expect(html).not.toMatch(button)
+    expect(link).toMatchObject({ href: noteUrl(target.at), target: '_blank' })
+    box.onChange!({ target: { value: 'autre' } })
+    expect(typed).toEqual(['autre'])
+    const preventDefault = vi.fn()
+    await link!.onClick!({ preventDefault })
+    await vi.waitFor(() => expect(results).toEqual([true]))
+    expect(written).toEqual([noteText('sens inversé', target)])
+    expect(preventDefault).not.toHaveBeenCalled()
+    vi.stubGlobal('navigator', realNavigator)
+  })
+
+  it.each([
+    ['refusée', { clipboard: { writeText: () => Promise.reject(new Error('refus')) } }],
+    ['impossible sans presse-papiers', {}],
+  ])('signale une copie %s', async (_, navigator) => {
+    vi.stubGlobal('navigator', navigator)
+    const { link, results } = form('sens inversé')
+    await link!.onClick!({})
+    await vi.waitFor(() => expect(results).toEqual([false]))
+    vi.stubGlobal('navigator', realNavigator)
+  })
+
+  it('dit le résultat de la copie, et donne le texte à copier à la main si elle échoue', () => {
+    expect(form('x', true).html).toContain('Texte copié. Collez-le dans la note, puis envoyez-la sur OpenStreetMap.')
+    expect(form('x', true).html).not.toContain('readOnly')
+    const failed = form('x', false).html
+    expect(failed).toContain('La copie a échoué')
+    expect(failed).toMatch(/<textarea[^>]*readOnly=""[^>]*>x\n\nRue : rue A\nhttps:\/\/www\.openstreetmap\.org\/way\/1<\/textarea>/)
   })
 })

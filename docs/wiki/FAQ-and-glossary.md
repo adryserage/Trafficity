@@ -26,7 +26,7 @@ Signal timings are published neither by Montreal nor by the Ministry. Each signa
 
 ### A street has the wrong speed or the wrong number of lanes.
 
-Fix it in the scenario for your study. To fix the source, edit the street in OpenStreetMap: every user benefits at the next import.
+Fix it in the scenario for your study. To fix the source, edit the street in OpenStreetMap: every user benefits at the next import. Not used to editing OpenStreetMap? "Signaler une erreur de réseau" (report a network error), on the card of the street or intersection, opens an OpenStreetMap note that contributors will read.
 
 ### Can I use Trafficity outside Quebec?
 
@@ -34,7 +34,7 @@ The application works wherever OpenStreetMap has data, but its default values (s
 
 ### Does my data leave my computer?
 
-No. The files you import (counts, GTFS, signal plans, matrix) stay in the project, on your computer. Trafficity only downloads open data (OpenStreetMap, public counts) and the base map.
+No. The files you import (counts, GTFS, signal plans, matrix) stay in the project, on your computer. Trafficity only downloads open data (OpenStreetMap, public counts) and the base map. A network error report opens the OpenStreetMap note page at that spot, and the note leaves only if you send it there.
 
 ## Glossary
 
