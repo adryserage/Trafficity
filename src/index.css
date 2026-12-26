@@ -51,12 +51,14 @@ p {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
 
-button {
+button,
+a.button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -69,7 +71,8 @@ button {
   text-align: left;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled),
+a.button:hover {
   border-color: var(--ink);
 }
 
@@ -118,6 +121,7 @@ button.link {
 }
 
 select,
+textarea,
 input[type='number'],
 input[type='text'] {
   min-height: 34px;
@@ -125,6 +129,16 @@ input[type='text'] {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
   background: var(--raised);
+}
+
+a.button {
+  color: inherit;
+  text-decoration: none;
+}
+
+textarea {
+  width: 100%;
+  resize: vertical;
 }
 
 input[type='range'] {
@@ -800,7 +814,8 @@ details.panel-section[open] summary {
   }
 }
 
-.turns summary {
+.turns summary,
+.osm-note summary {
   cursor: pointer;
   font-size: 0.9rem;
   font-weight: 600;
@@ -808,6 +823,11 @@ details.panel-section[open] summary {
 
 .turns fieldset {
   margin-top: 8px;
+}
+
+.osm-note[open] {
+  display: grid;
+  gap: 8px;
 }
 
 .playback {

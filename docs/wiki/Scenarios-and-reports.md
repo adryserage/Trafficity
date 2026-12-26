@@ -25,12 +25,15 @@ Click what you want to change on the map: a street, an intersection, a traffic s
 
 Each value states its origin: read from OpenStreetMap, or the Highway Safety Code default when OpenStreetMap does not give it.
 
+Is the street wrong in OpenStreetMap? "Signaler une erreur de réseau" (report a network error), at the bottom of the card, copies your description and opens an OpenStreetMap note at that spot: paste the text there and send it. The fix is made in OpenStreetMap and reaches Trafficity at the next import of the sector.
+
 ### An intersection or a traffic signal
 
 - Intersection control: no sign, stop on some approaches, yield on some approaches, all-way stop, or traffic signals.
 - For a signal: cycle length (from 40 to 150 s), share of green given to the main road (from 20 to 80%) and share of the cycle given to a protected left turn. The card shows the resulting effective green for each road.
 - The card also gives the level of service of each approach and of the intersection, with the average delay per vehicle.
 - "Déplacer l'intersection" (move the intersection) and "Retirer le feu" (remove the signal) are also on the card.
+- "Signaler une erreur de réseau" (report a network error) is also on the card, for a wrong one-way or a missing turn ban: it opens an OpenStreetMap note, and the fix reaches Trafficity at the next import of the sector.
 
 The "Ajouter une rue" (add a street) and "Ajouter un feu" (add a signal) buttons of the "Scénario" section create a street or a signal that does not exist yet.
 
