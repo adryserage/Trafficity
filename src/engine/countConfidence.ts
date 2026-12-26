@@ -38,8 +38,8 @@ export function countDate(site: CountSite): { day: string | null; year: number |
   return { day, year: day === null ? site.year : Number(day.slice(0, 4)) }
 }
 
-/** Absorbs the rounding of a product: 0.6 × 0.75 gives 0.44999999999999996 and reaches a threshold of 0.45; 0.57 × 100 gives 56.99… and shows 57. */
-const ROUNDING = 1e-9
+/** Absorbs the rounding of the product, a few units of machine precision and in proportion to the score: 0.6 × 0.75 gives 0.44999999999999996 and reaches a threshold of 0.45; 0.57 × 100 gives 56.99… and shows 57. A score really under a threshold stays under it. */
+const ROUNDING = 1 + 4 * Number.EPSILON
 
 export function countConfidence(site: CountSite, rule: CountConfidenceParams, now: Date): CountConfidence {
   const { day, year } = countDate(site)
@@ -48,7 +48,7 @@ export function countConfidence(site: CountSite, rule: CountConfidenceParams, no
   const ageFactor = taken === null ? rule.undatedFactor : 0.5 ** (Math.max(0, yearOf(now.getTime()) - taken) / rule.halfLifeYears)
   const method = site.provenance?.method ?? 'inconnue'
   const score = rule.source[site.source] * rule.method[method] * ageFactor
-  const reached = score + ROUNDING
+  const reached = score * ROUNDING
   const level = reached >= rule.high ? 'élevée' : reached >= rule.medium ? 'moyenne' : 'faible'
   return {
     source: SOURCE_LABEL[site.source],

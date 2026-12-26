@@ -121,6 +121,29 @@ describe('countConfidence', () => {
     expect(countConfidence(csv, { ...r, high: 0.9, medium: 0.45 }, NOW).text).toBe('moyenne (45 %)')
   })
 
+  it('laisse sous le seuil un score réellement inférieur, même de très peu', () => {
+    const text = (score: number, over: Partial<CountConfidenceParams>) => countConfidence(site({ source: 'csv' }), { ...ONE, ...over, undatedFactor: score }, NOW).text
+    expect(text(0.4499999995, { high: 0.45, medium: 0.4 })).toBe('moyenne (44 %)')
+    expect(text(0.45 * (1 - 1e-12), { high: 0.45, medium: 0.4 })).toBe('moyenne (44 %)')
+    expect(text(0.3999999995, { high: 0.45, medium: 0.4 })).toBe('faible (39 %)')
+    expect(text(0.4 * (1 - 1e-12), { high: 0.45, medium: 0.4 })).toBe('faible (39 %)')
+    expect(text(0, { high: 1e-10, medium: 1e-10 })).toBe('faible (0 %)')
+    expect(text(1e-12, { high: 1e-10, medium: 1e-11 })).toBe('faible (0 %)')
+    expect(text(1e-10, { high: 1e-10 })).toBe('élevée (0 %)')
+  })
+
+  it('propriété : un score sous le seuil d’au moins un milliardième en proportion ne l’atteint pas', () => {
+    const threshold = fc.double({ min: 1e-6, max: 1, noNaN: true })
+    fc.assert(
+      fc.property(threshold, fc.double({ min: 1e-12, max: 1, noNaN: true }), (high, gap) => {
+        const r = { ...ONE, high, medium: 0, undatedFactor: high * (1 - gap) }
+        expect(countConfidence(site(), r, NOW).level).toBe('moyenne')
+        expect(countConfidence(site(), { ...r, undatedFactor: high }, NOW).level).toBe('élevée')
+      }),
+      { numRuns: 2000 },
+    )
+  })
+
   it('propriété : le pour cent affiché et le niveau s’accordent, pour des poids et des seuils en centièmes', () => {
     const cent = fc.integer({ min: 0, max: 100 })
     fc.assert(
