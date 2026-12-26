@@ -466,15 +466,10 @@ function busTrips(sim: Simulation, params: DemandParams, hour: number): SampledT
       perHour: Math.max(...t.lines.map((i) => net.transitLines[i].gtfs?.passagesByHour[hour] ?? params.busesPerHour[hour])),
     }))
     if (timetables.every((t) => t.perHour <= 0)) continue
-    // Lines on the same set of streets are one path; the member order that sorts first draws it, whatever the order of the lines.
-    const streets = new Map<string, number[]>()
+    // Lines on the same set of streets are one path, driven from the sorted streets, whatever the order of the lines or of their streets.
     const keyOf = (i: number) => [...lineSegments[i]].sort((a, b) => a - b).join()
-    for (const i of timetables.flatMap((t) => t.lines)) {
-      const known = streets.get(keyOf(i))
-      if (!known || lineSegments[i].join() < known.join()) streets.set(keyOf(i), lineSegments[i])
-    }
-    const paths = [...streets.keys()].sort().flatMap((key) => {
-      const segIds = new Set(streets.get(key))
+    const streets = new Map(timetables.flatMap((t) => t.lines).map((i) => [keyOf(i), new Set(lineSegments[i].toSorted((a, b) => a - b))]))
+    const paths = [...streets].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([key, segIds]) => {
       // A line on streets closed to cars gets no passage in the assignment: it is not shown either.
       if (![...segIds].some((id) => sim.result.bus[hour][id * 2] > 0 || sim.result.bus[hour][id * 2 + 1] > 0)) return []
       const loop = lineLoop(sim, router, segIds)
