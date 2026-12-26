@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import capabilityFile from '../../src-tauri/capabilities/default.json?raw'
 import { decayDefaultNote } from '../engine/commute'
 import { POLES } from '../engine/types'
 vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
@@ -221,5 +222,17 @@ describe('section des horaires d’autobus', () => {
     expect(html).not.toContain('chargés automatiquement')
     expect(render(undefined, { gtfsRemoved: true })).toContain('Horaires préchargés retirés : ils ne reviennent pas seuls.')
     expect(render(undefined)).not.toContain('Horaires préchargés retirés')
+  })
+
+  it('la portée opener de l’application de bureau permet chaque lien du panneau, et rien de plus large', () => {
+    const links = [...render(undefined).matchAll(/<a\b[^>]*>/g)]
+      .filter(([tag]) => tag.includes('target="_blank"'))
+      .map(([tag]) => tag.match(/href="([^"]*)"/)![1].replaceAll('&amp;', '&'))
+    expect(links).toHaveLength(4)
+    const capability = JSON.parse(capabilityFile) as { permissions: (string | { identifier: string; allow: { url: string }[] })[] }
+    const scope = capability.permissions.flatMap((p) => (typeof p !== 'string' && p.identifier === 'opener:allow-open-url' ? p.allow.map((a) => a.url) : []))
+    // The scope is a list of globs: a special character of an address goes in brackets, to match only itself.
+    const exact = links.map((url) => url.replace(/[?*[]/g, '[$&]'))
+    expect(scope.toSorted()).toEqual([...exact, 'https://github.com/adryserage/Trafficity/releases/*', 'https://www.openstreetmap.org/note/new?*'].toSorted())
   })
 })
