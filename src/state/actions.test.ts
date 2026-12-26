@@ -35,6 +35,13 @@ vi.mock('../engine/gtfs', async (orig) => {
 })
 vi.mock('../engine/od', async (orig) => ({ ...(await orig<typeof import('../engine/od')>()), parseOdFile: () => ({}), clipOdMatrix: () => ({}) }))
 
+/** One turn of the event loop. Not `setTimeout`: Windows rounds each one up to about 16 ms, and the property tests wait thousands of times. */
+const { setImmediate } = globalThis as unknown as { setImmediate: (done: () => void) => void }
+const tick = () => new Promise<void>((r) => setImmediate(r))
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await tick()
+}
+
 describe('startApp', () => {
   beforeEach(() => {
     vi.stubGlobal('window', { setTimeout, clearTimeout, matchMedia: () => ({ matches: true }) })
@@ -741,10 +748,6 @@ describe('file des requêtes OSM et attente des serveurs occupés', () => {
 })
 
 describe('one job at a time', () => {
-  const tick = () => new Promise((r) => setTimeout(r, 0))
-  const settle = async () => {
-    for (let i = 0; i < 5; i++) await tick()
-  }
   const JOBS = ['counts', 'montreal', 'mtmd', 'gtfs', 'od', 'import', 'group', 'calibration', 'unconverged', 'all'] as const
   type Name = (typeof JOBS)[number]
 
@@ -921,7 +924,6 @@ describe('GTFS read while the project changes', () => {
   type Id = (typeof UNITS)[number]
   /** Moments of an import: before the call, while the file is read, while the timetables are parsed. */
   const MOMENTS = [0, 1, 2] as const
-  const tick = () => new Promise((r) => setTimeout(r, 0))
 
   /** Sectors a to c, still without their context, and the group g of a and b, all on the same street. */
   async function setup() {
@@ -1096,10 +1098,6 @@ describe('GTFS read while the project changes', () => {
 })
 
 describe('a project opened while something started before it still runs', () => {
-  const tick = () => new Promise((r) => setTimeout(r, 0))
-  const settle = async () => {
-    for (let i = 0; i < 5; i++) await tick()
-  }
   const REFUSAL = 'Projet non ouvert : un traitement a commencé entre-temps. Ouvrez-le de nouveau.'
   const JOBS = ['calibration', 'unconverged', 'import', 'group', 'gtfs', 'od', 'counts', 'montreal', 'mtmd', 'all'] as const
   type Name = (typeof JOBS)[number]
