@@ -91,6 +91,22 @@ Beyond that, or as soon as demand exceeds capacity, the level is F.
 
 With imported counts, the "Recaler la demande sur les comptages importés" box (calibrate demand on imported counts) corrects demand to bring the model closer to the counts. A site where the model gives more than 3 times its count, or less than a third of it, is ignored for that hour. The correction factor stays between 0.1 and 10. The gap between model and count is read with the GEH statistic ([FAQ and glossary](FAQ-and-glossary#geh)).
 
+## Confidence in counts
+
+Each count shows its source, its date and a confidence level in its popup on the map, in the "Comptages réels" (real counts) section and in the report.
+
+    confidence = source weight × method weight × 0.5^(age in years / half-life)
+
+| Value | Default |
+| --- | --- |
+| Half-life of a count | 5 years |
+| Age factor without a date | 0.5 |
+| Source | City of Montréal 1, MTMD 1, community 0.9, imported file 0.7 |
+| Method | camera 1, pneumatic tube 0.95, manual count 0.95, unknown 0.9 |
+| Thresholds | high from 0.7, medium from 0.4, low otherwise |
+
+The age of a year alone is counted from its middle. The method is only known for community counts. These values are a starting point chosen for Trafficity, without a published source. They can be changed in "Hypothèses du modèle" (model assumptions), section "Confiance des comptages" (confidence in counts). Confidence changes neither the traffic calculation nor the demand calibration.
+
 ## Known limits
 
 - A 1 km sector does not contain long trips: internal trips are shorter there than at city scale. The assumptions panel compares the simulated distance of work trips with that of the 2021 census.

@@ -632,8 +632,10 @@ export function removeOd(sectorId: string) {
   store().updateSector(sectorId, { od: undefined })
 }
 
+/** The parameters a result depends on. The confidence rule is left out: it only changes what is shown of the counts. */
+const resultParams = (params: Project['params']) => ({ ...params, countConfidence: undefined })
 export const baseInputs = (sector: Sector, p: Pick<Project, 'params' | 'calibrate'>) =>
-  JSON.stringify([sector.network.importedAt, sector.network.gtfs?.importedAt, sector.od?.importedAt, sector.sites.map((s) => s.id), p.params, p.calibrate])
+  JSON.stringify([sector.network.importedAt, sector.network.gtfs?.importedAt, sector.od?.importedAt, sector.sites.map((s) => s.id), resultParams(p.params), p.calibrate])
 export const scenarioInputs = (sector: Sector, p: Pick<Project, 'params' | 'calibrate'>) => baseInputs(sector, p) + JSON.stringify(sector.edits)
 
 /** Adds a notice after those already shown for the sector or group. */
@@ -817,6 +819,11 @@ export function startApp() {
       const { sectors, groups, activeId, params, calibrate } = store()
       void idbSet(PROJECT_KEY, { sectors, groups, activeId, params, calibrate })
     }, 800)
+    // Saved, but nothing to calculate: a failed calculation would start again. A calculation already due stays due.
+    const ruleAlone =
+      s.sectors === prev.sectors && s.groups === prev.groups && s.calibrate === prev.calibrate && s.activeId === prev.activeId &&
+      s.params.countConfidence !== prev.params.countConfidence && JSON.stringify(resultParams(s.params)) === JSON.stringify(resultParams(prev.params))
+    if (ruleAlone) return
     window.clearTimeout(runTimer)
     runTimer = window.setTimeout(() => void refreshActive(), 250)
   })

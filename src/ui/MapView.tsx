@@ -47,6 +47,7 @@ export function MapView() {
   const sectors = useStore((s) => s.sectors)
   const run = useStore(activeRun)
   const hour = useStore((s) => s.hour)
+  const confidenceRule = useStore((s) => s.params.countConfidence)
   const view = useStore((s) => s.view)
   const selection = useStore((s) => s.selection)
   const showCrossings = useStore((s) => s.showCrossings)
@@ -605,14 +606,15 @@ export function MapView() {
     const map = mapRef.current
     if (!map || !mapReady) return
     const fits = new Map((run.base?.fits ?? []).map((f) => [f.siteId, f]))
+    const now = new Date()
     source(map, 'sites')?.setData({
       type: 'FeatureCollection',
       features: (sector?.sites ?? []).map((site) => {
-        const q = siteQuality(site, fits.get(site.id), hour)
+        const q = siteQuality(site, fits.get(site.id), hour, confidenceRule, now)
         return { type: 'Feature', geometry: { type: 'Point', coordinates: [site.lon, site.lat] }, properties: { color: q.color, tip: siteTipHtml(site, q) } }
       }),
     })
-  }, [sector?.sites, run.base, hour, mapReady])
+  }, [sector?.sites, run.base, hour, confidenceRule, mapReady])
 
   // Sampled cars and bikes for the hour.
   useEffect(() => {

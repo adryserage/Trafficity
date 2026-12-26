@@ -7,11 +7,11 @@ The "Fichier CSV" (CSV file) button of the "Comptages réels" (real counts) sect
 ## Example
 
 ```csv
-lat,lon,heure,vehicules,nom,type,mode
-45.5231,-73.5812,7,412,Rachel et Saint-Hubert,noeud,auto
-45.5231,-73.5812,7,38,Rachel et Saint-Hubert,noeud,velo
-45.5231,-73.5812,8,455,Rachel et Saint-Hubert,noeud,auto
-45.5244,-73.5790,8,210,Saint-Hubert au nord de Rachel,segment,auto
+lat,lon,heure,vehicules,nom,type,mode,date
+45.5231,-73.5812,7,412,Rachel et Saint-Hubert,noeud,auto,2025-05-14
+45.5231,-73.5812,7,38,Rachel et Saint-Hubert,noeud,velo,2025-05-14
+45.5231,-73.5812,8,455,Rachel et Saint-Hubert,noeud,auto,2025-05-14
+45.5244,-73.5790,8,210,Saint-Hubert au nord de Rachel,segment,auto,2025-05-14
 ```
 
 ## Columns
@@ -27,10 +27,12 @@ Column names are case-insensitive. The separator is a comma or a semicolon.
 | `nom` | no | location name, shown in the interface | `name`, `site` |
 | `type` | no | `noeud` (intersection) or `segment` (link); `segment` by default | `cible`, `target` |
 | `mode` | no | `auto` (car), `velo` (bicycle), `bus` or `camion` (truck); `auto` by default | |
+| `date` | no | date of the count, `AAAA` (year) or `AAAA-MM-JJ` (year-month-day) | `annee`, `année`, `year` |
 
 ## Rules
 
 - Rows with the same location (same coordinates to 5 decimal places), the same hour and the same mode are added together.
+- A date that cannot be read is ignored; the row keeps its vehicles. When a location has several dates, the oldest one counts. If a row of that year gives the year only, the location keeps the year alone.
 - A row whose latitude, longitude, hour or count cannot be read is ignored.
 - A row with a latitude outside -90 to 90 or a longitude outside -180 to 180 is ignored. The limits themselves are accepted.
 - A row with a vehicle count that is negative or above 9007199254740991 is ignored.
@@ -39,4 +41,4 @@ Column names are case-insensitive. The separator is a comma or a semicolon.
 
 ## Comparison with the model
 
-The report compares the model with each count using the GEH statistic ([FAQ and glossary](FAQ-and-glossary#geh)). Counts are also used to calibrate demand ([The model](The-model#calibration-on-counts)).
+The report compares the model with each count using the GEH statistic ([FAQ and glossary](FAQ-and-glossary#geh)). Counts are also used to calibrate demand ([The model](The-model#calibration-on-counts)). The date is used for the [confidence in each count](The-model#confidence-in-counts).

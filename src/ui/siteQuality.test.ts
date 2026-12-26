@@ -1,7 +1,11 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_DEMAND } from '../engine/demand'
 import type { CountSite, SiteFit } from '../engine/types'
-import { siteQuality, siteTipHtml } from './siteQuality'
+import { siteQuality as qualityOf, siteTipHtml } from './siteQuality'
+
+const RULE = DEFAULT_DEMAND.countConfidence
+const siteQuality = (site: CountSite, fit: SiteFit | undefined, hour: number, rule = RULE) => qualityOf(site, fit, hour, rule, new Date('2026-05-14T00:00:00Z'))
 
 const site: CountSite = {
   id: 'communaute:saint-denis',
@@ -19,13 +23,50 @@ const site: CountSite = {
 describe('siteQuality', () => {
   it('labels a community count and gives its source, date and method', () => {
     expect(siteQuality(site, undefined, 8).text).toBe(
-      'Communauté. Aucune rue du modèle à moins de 60 m. Source : https://example.org/comptage.pdf (CC-BY 4.0), tube pneumatique du 2025-05-14, proposé par contributrice.',
+      'Communauté. Aucune rue du modèle à moins de 60 m. Source : https://example.org/comptage.pdf (CC-BY 4.0), tube pneumatique du 2025-05-14, proposé par contributrice. Date : 2025-05-14. Confiance : élevée (74 %).',
     )
   })
 
-  it('adds nothing to the other sources', () => {
+  it('adds no provenance to the other sources', () => {
     const { provenance: _, ...rest } = site
-    expect(siteQuality({ ...rest, source: 'mtmd' }, undefined, 8).text).toBe('MTMD. Aucune rue du modèle à moins de 60 m.')
+    expect(siteQuality({ ...rest, source: 'mtmd' }, undefined, 8).text).toBe('MTMD. Aucune rue du modèle à moins de 60 m. Date : 2025. Confiance : élevée (79 %).')
+  })
+
+  const flat = new Array(24).fill(10)
+  const fit: SiteFit = { siteId: site.id, matched: true, distanceM: 1, model: { car: flat, bike: flat, transit: flat, truck: flat }, geh: flat.map(() => 1), gehTruck: null, modelThrough: null, approaches: [] }
+  const counted = { car: flat.map((v, h) => (h === 8 ? v : null)) }
+  const BRANCHES: [string, SiteFit | undefined, Partial<CountSite>, number, string][] = [
+    ['non apparié', undefined, {}, 8, 'Aucune rue du modèle'],
+    ['DJMA', fit, { daily: 200 }, 8, 'DJMA 2025 : 200 véh./jour'],
+    ['heure sans comptage', fit, { hourly: counted }, 9, 'Pas de comptage à 9 h'],
+    ['heure comptée', fit, { hourly: counted }, 8, '8 h : 10 véh. comptés'],
+  ]
+  const SOURCES: [CountSite['source'], string, string][] = [
+    ['montreal', 'Ville de Montréal', 'élevée (78 %)'],
+    ['mtmd', 'MTMD', 'élevée (78 %)'],
+    ['csv', 'Fichier importé', 'moyenne (54 %)'],
+    ['communaute', 'Communauté', 'élevée (74 %)'],
+  ]
+  it.each([null, 2019])('tire l’année du texte de la date montrée, avec une année %s dans le projet', (year) => {
+    const { provenance: _, ...rest } = site
+    const dated: CountSite = { ...rest, source: 'csv', date: '2025-05-14', year }
+    expect(siteQuality({ ...dated, daily: 200 }, fit, 8).text).toContain('Fichier importé, DJMA 2025 : ')
+    expect(siteQuality({ ...dated, hourly: counted }, fit, 8).text).toContain('Fichier importé 2025, 8 h : ')
+  })
+
+  describe.each(BRANCHES)('%s', (_name, branchFit, over, hour, proof) => {
+    it.each(SOURCES)('dit la source, la date et la confiance d’un comptage %s', (source, label, confidence) => {
+      const { provenance, ...rest } = { ...site, ...over, source }
+      const dated: CountSite = source === 'communaute' ? { ...rest, provenance } : { ...rest, date: '2025-05-14' }
+      const { text } = siteQuality(dated, branchFit, hour)
+      expect(text).toContain(proof)
+      expect(text.startsWith(label)).toBe(true)
+      expect(text.endsWith(` Date : 2025-05-14. Confiance : ${confidence}.`)).toBe(true)
+      expect(siteQuality(rest, branchFit, hour).text).toContain(' Date : 2025. Confiance : ')
+      expect(siteQuality({ ...rest, year: null }, branchFit, hour).text).toContain('. Date inconnue. Confiance : ')
+      // An edited rule changes the level shown.
+      expect(siteQuality(dated, branchFit, hour, { ...RULE, high: 1, medium: 1 }).text).toContain('Confiance : faible (')
+    })
   })
 })
 
@@ -46,8 +87,8 @@ describe('siteQuality (DJMA)', () => {
   it('omet l’écart en pour cent quand il n’est pas calculable', () => {
     const model = new Array(24).fill(10)
     const fit: SiteFit = { siteId: site.id, matched: true, distanceM: 1, model: { car: model, bike: model, transit: model, truck: model }, geh: null, gehTruck: null, modelThrough: null, approaches: [] }
-    expect(siteQuality({ ...site, daily: Number.MIN_VALUE }, fit, 8)).toMatchObject({ color: '#dc3c3d', text: 'Communauté, DJMA 2025 : 0 véh./jour. Modèle : 240.' })
-    expect(siteQuality({ ...site, daily: 200 }, fit, 8).text).toBe('Communauté, DJMA 2025 : 200 véh./jour. Modèle : 240 (+20 %).')
+    expect(siteQuality({ ...site, daily: Number.MIN_VALUE }, fit, 8)).toMatchObject({ color: '#dc3c3d', text: expect.stringContaining('Communauté, DJMA 2025 : 0 véh./jour. Modèle : 240. Source') })
+    expect(siteQuality({ ...site, daily: 200 }, fit, 8).text).toContain('Communauté, DJMA 2025 : 200 véh./jour. Modèle : 240 (+20 %). Source')
   })
 })
 

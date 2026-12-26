@@ -92,6 +92,31 @@ describe('project file', () => {
     expect(parseProject(serializeProject(withEdits))).toEqual(withEdits)
   })
 
+  it('opens a project saved before the confidence rule with its defaults, and refuses a value outside its limits', () => {
+    const { countConfidence, ...oldParams } = DEFAULT_DEMAND
+    expect(parseProject(wrap({ ...project, params: oldParams })).params.countConfidence).toEqual(countConfidence)
+    const partial = { ...oldParams, countConfidence: { halfLifeYears: 8, source: { csv: 0.2 } } }
+    expect(parseProject(wrap({ ...project, params: partial })).params.countConfidence).toEqual({ ...countConfidence, halfLifeYears: 8, source: { ...countConfidence.source, csv: 0.2 } })
+    const outside: [string, object][] = [
+      ['halfLifeYears', { halfLifeYears: 0 }],
+      ['undatedFactor', { undatedFactor: -0.1 }],
+      ['high', { high: 1.1 }],
+      ['medium', { medium: 2 }],
+      ['source.mtmd', { source: { mtmd: 2 } }],
+      ['method.inconnue', { method: { inconnue: -1 } }],
+    ]
+    for (const [path, patch] of outside) {
+      expect(() => parseProject(wrap({ ...project, params: { ...oldParams, countConfidence: patch } })), path).toThrow(`countConfidence.${path}`)
+      const saved = withDefaultParams({ ...oldParams, countConfidence: patch })
+      expect(repairSavedLimits(saved).countConfidence, path).toEqual(countConfidence)
+    }
+  })
+
+  it('keeps an edited confidence rule', () => {
+    const edited = { ...project, params: { ...DEFAULT_DEMAND, countConfidence: { ...DEFAULT_DEMAND.countConfidence, halfLifeYears: 9, high: 0.85 } } } as Project
+    expect(parseProject(serializeProject(edited)).params.countConfidence).toEqual(edited.params.countConfidence)
+  })
+
   it('keeps only the fields saved in IndexedDB', () => {
     const extra = { ...project, job: { kind: 'idle' } } as Project
     expect(Object.keys(JSON.parse(serializeProject(extra)).project).sort()).toEqual(['activeId', 'calibrate', 'params', 'sectors'])
@@ -562,6 +587,8 @@ describe('volumes and counts of a project file', () => {
       { name: '' },
       { target: 'segment' },
       { year: 2025 },
+      { date: '2025-05-14' },
+      { date: 'mai 2025' },
     ]
     for (const patch of good) expect(readWith(unit, { sites: [{ ...site, ...patch }] }).sites[0]).toEqual({ ...site, ...patch })
     const bad: Record<string, unknown[]> = {
@@ -571,6 +598,7 @@ describe('volumes and counts of a project file', () => {
       lat: [undefined, null, '0', unconvertible],
       target: [undefined, null, 'noeud', unconvertible],
       year: [undefined, '2025', unconvertible],
+      date: [null, 2025, unconvertible],
       provenance: [
         null,
         'ref',
@@ -637,7 +665,7 @@ describe('volumes and counts of a project file', () => {
         const forced = matches.map((m) => ({ ...m, slots: [0, 1], directions: undefined, distanceM: 1 }))
         const fits = [matches, forced].map((list) => fitSites(sites, list, volumes))
         for (const [i, s] of sites.entries()) {
-          for (const fit of [undefined, fits[0][i], fits[1][i]]) siteTipHtml(s, siteQuality(s, fit, hour))
+          for (const fit of [undefined, fits[0][i], fits[1][i]]) siteTipHtml(s, siteQuality(s, fit, hour, DEFAULT_DEMAND.countConfidence, new Date(0)))
         }
         for (const f of fits) buildReport({ sector: { ...read, network: crossing, edits: [] }, base: { ...base, fits: f }, scenario: null, params: DEFAULT_DEMAND, calibrate: true, now: new Date(0) })
       }),
@@ -753,7 +781,7 @@ describe('volumes and counts of a project file', () => {
         fits.forEach((fit, i) => {
           finiteOrNull([...(fit.geh ?? []), ...(fit.gehTruck ?? []), ...fit.approaches.flatMap((a) => a.geh ?? [])])
           finiteOrNull(fitTurns(sites[i], matches[i], turns).flatMap((t) => t.geh))
-          finiteOrNull([siteQuality(sites[i], fit, hour).geh])
+          finiteOrNull([siteQuality(sites[i], fit, hour, DEFAULT_DEMAND.countConfidence, new Date(0)).geh])
         })
         const { through, local } = calibrationFactors(sites, fits)
         expect([...through, ...local].filter((f) => !(f >= CALIBRATION_FACTOR_MIN && f <= CALIBRATION_FACTOR_MAX))).toEqual([])

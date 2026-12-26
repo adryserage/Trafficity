@@ -1072,6 +1072,37 @@ describe('CSV de comptages : lignes ignorées', () => {
     )
   })
 
+  const datesOf = (cells: string[], column = 'date') => {
+    const [found, ...others] = parseGenericCounts([`lat,lon,heure,vehicules,${column}`, ...cells.map((d, h) => `45.5,-73.6,${h},5,${d}`)].join('\n'))
+    expect(others).toEqual([])
+    // An unreadable date keeps the vehicles of its row.
+    expect(found.hourly.car!.slice(0, cells.length)).toEqual(cells.map(() => 5))
+    return { year: found.year, date: found.date }
+  }
+  it.each([
+    ['une année', ['2024'], 2024, undefined],
+    ['un jour', [' 2025-05-14 '], 2025, '2025-05-14'],
+    ['une date illisible', ['14/05/2025'], null, undefined],
+    ['un jour impossible', ['2025-02-30'], null, undefined],
+    ['une année nulle', ['0000'], null, undefined],
+    ['une cellule vide', [''], null, undefined],
+    ['une date illisible et une année', ['n/d', '2024'], 2024, undefined],
+    ['deux jours', ['2025-06-01', '2025-05-14'], 2025, '2025-05-14'],
+    ['deux années', ['2025', '2019'], 2019, undefined],
+    ['un jour et une année plus récente', ['2025', '2024-12-31'], 2024, '2024-12-31'],
+    ['un jour et sa seule année', ['2025-01-01', '2025'], 2025, undefined],
+  ])('date d’un lieu : %s, dans les deux ordres', (_name, cells, year, date) => {
+    expect(datesOf(cells)).toEqual({ year, date })
+    expect(datesOf([...cells].reverse())).toEqual({ year, date })
+  })
+
+  it('lit la date sous ses autres noms, et ne donne ni année ni date sans cette colonne', () => {
+    for (const column of ['annee', 'Année', 'YEAR', 'Date']) expect(datesOf(['2024'], column)).toEqual({ year: 2024, date: undefined })
+    const [plain] = parseGenericCounts('lat,lon,heure,vehicules\n45.5,-73.6,7,5')
+    expect(plain.year).toBeNull()
+    expect(plain).not.toHaveProperty('date')
+  })
+
   it('toute valeur horaire est null, ou finie, positive ou nulle, avec un GEH fini', () => {
     fc.assert(
       fc.property(rows, (list) => {
@@ -1200,6 +1231,18 @@ describe('comptages de Montréal : lignes et cellules', () => {
   /** One NBLT car on each of the four quarters, in the campaign `ref` of intersection 1. */
   const quarters = (hour: string, ref = 1, date = '2026-05-12'): Row[] =>
     MINUTES.map((minute) => ({ ref, campaign: { intersection: 1, date }, hour, minute: String(minute), code: '0', counts: MOVEMENTS.map((_, k) => cell(k === 0 ? '1' : '0')) }))
+  it.each([
+    ['2026-05-12', '2026-05-12'],
+    ['2026-05-12T00:00:00', '2026-05-12'],
+    ['2026-02-30', undefined],
+    ['', undefined],
+  ])('garde le jour d’une campagne datée « %s »', (written, day) => {
+    const [found] = parse(quarters('7', 1, written))
+    expect(found.date).toBe(day)
+    expect('date' in found).toBe(day !== undefined)
+    expect(found.year).toBe(day ? 2026 : null)
+  })
+
   const only = (hour: number, total: number) => HOURS.map((h) => (h === hour ? total : null))
   const cell = (text: string, value = Number(text)): Cell => ({ text, value })
   /** Negative, non-finite or above `Number.MAX_SAFE_INTEGER`: they count for 0. */
@@ -1518,13 +1561,13 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : aucune date ne retire un site, et changer celle d’une campagne seule à son intersection ne change que year', () => {
+  it('propriété : aucune date ne retire un site, et changer celle d’une campagne seule à son intersection ne change que year et date', () => {
     fc.assert(
       fc.property(fc.array(fc.tuple(anyDate, anyDate), { minLength: 1, maxLength: 4 }), (pairs) => {
         const read = (side: 0 | 1) => byId(parse(campaignsOf(pairs.map((p) => p[side]), (i) => i)))
         const before = read(0)
         expect(before.map((s) => s.id)).toEqual(pairs.map((_, i) => `montreal:${i}`))
-        expect(read(1).map((s, i) => ({ ...s, year: before[i].year }))).toEqual(before)
+        expect(read(1).map((s, i) => ({ ...s, year: before[i].year, date: before[i].date }))).toEqual(before)
       }),
       { numRuns: 500 },
     )
@@ -2973,7 +3016,7 @@ describe('mouvements tournants : le code suit la direction de l’approche (gril
 
 describe('CSV : fichier vide ou blanc', () => {
   const montreal = 'Colonne « Id_Reference » absente : ce fichier ne suit pas le format des comptages de Montréal.'
-  const generic = 'Colonnes attendues : lat, lon, heure, vehicules. En option : nom, type (noeud ou segment), mode (auto, velo, bus ou camion).'
+  const generic = 'Colonnes attendues : lat, lon, heure, vehicules. En option : nom, type (noeud ou segment), mode (auto, velo, bus ou camion), date (AAAA ou AAAA-MM-JJ).'
   /** Exactly an `Error`: a `TypeError` is a crash of the reader, not a message about the file. */
   const expectFormatErrors = (text: string) => {
     const readers: [() => unknown, string][] = [

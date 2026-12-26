@@ -9,6 +9,7 @@ import { addLanduse, ASSUMPTION_KEYS, defaultText, differsFromDefault, resetFiel
 /** Keys left out of the panel on purpose, each with the reason. */
 const EXCEPTIONS: Partial<Record<keyof DemandParams, string>> = {
   valueOfTime: 'edited in its own section, ValueOfTimeParams, with the source of its defaults',
+  countConfidence: 'edited in its own section, CountConfidenceParams, with its formula',
   hcm: 'edited in its own section, HcmParams, with the source of its defaults',
 }
 

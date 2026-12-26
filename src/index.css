@@ -344,6 +344,19 @@ details.panel-section[open] summary {
   font-size: 0.9rem;
 }
 
+.count-list {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.count-list li {
+  display: block;
+}
+
+.count-list span {
+  display: block;
+}
+
 .stats {
   width: 100%;
   border-collapse: collapse;

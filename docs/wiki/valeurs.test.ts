@@ -41,6 +41,7 @@ const pctEn = (part: number) => `${en(Math.round(part * 1000) / 10)}%`
 
 const d = DEFAULT_DEMAND
 const rc = ROAD_CLASSES
+const cc = d.countConfidence
 const montreal = MODAL_SURVEYS.montreal.published
 const quebec = MODAL_SURVEYS.quebec.published
 
@@ -86,6 +87,11 @@ const citations: [string, string][] = [
   ]),
   ['fr-Le-modele.md', `plus de ${fr(d.outlierRatio)} fois son comptage`],
   ['fr-Le-modele.md', `entre ${fr(CALIBRATION_FACTOR_MIN)} et ${fr(CALIBRATION_FACTOR_MAX)}`],
+  ['fr-Le-modele.md', `| Demi-vie d'un comptage | ${fr(cc.halfLifeYears)} ans |`],
+  ['fr-Le-modele.md', `| Facteur d'âge sans date | ${fr(cc.undatedFactor)} |`],
+  ['fr-Le-modele.md', `Ville de Montréal ${fr(cc.source.montreal)}, MTMD ${fr(cc.source.mtmd)}, communauté ${fr(cc.source.communaute)}, fichier importé ${fr(cc.source.csv)} |`],
+  ['fr-Le-modele.md', `caméra ${fr(cc.method.camera)}, tube pneumatique ${fr(cc.method.tube)}, comptage manuel ${fr(cc.method.manuel)}, inconnue ${fr(cc.method.inconnue)} |`],
+  ['fr-Le-modele.md', `élevée à partir de ${fr(cc.high)}, moyenne à partir de ${fr(cc.medium)}, faible sinon |`],
   // Prise en main
   ['fr-Prise-en-main.md', `Elle garde ${fr(DEMO_MAX_SECTORS)} secteurs au plus`],
   ['fr-Prise-en-main.md', `cases de ${fr(TILE_KM)} km de côté`],
@@ -147,6 +153,11 @@ const citations: [string, string][] = [
   ]),
   ['The-model.md', `more than ${en(d.outlierRatio)} times its count`],
   ['The-model.md', `between ${en(CALIBRATION_FACTOR_MIN)} and ${en(CALIBRATION_FACTOR_MAX)}`],
+  ['The-model.md', `| Half-life of a count | ${en(cc.halfLifeYears)} years |`],
+  ['The-model.md', `| Age factor without a date | ${en(cc.undatedFactor)} |`],
+  ['The-model.md', `City of Montréal ${en(cc.source.montreal)}, MTMD ${en(cc.source.mtmd)}, community ${en(cc.source.communaute)}, imported file ${en(cc.source.csv)} |`],
+  ['The-model.md', `camera ${en(cc.method.camera)}, pneumatic tube ${en(cc.method.tube)}, manual count ${en(cc.method.manuel)}, unknown ${en(cc.method.inconnue)} |`],
+  ['The-model.md', `high from ${en(cc.high)}, medium from ${en(cc.medium)}, low otherwise |`],
   // Getting started
   ['Getting-started.md', `It keeps ${en(DEMO_MAX_SECTORS)} sectors at most`],
   ['Getting-started.md', `${en(TILE_KM)} km by ${en(TILE_KM)} km squares`],

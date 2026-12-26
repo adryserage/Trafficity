@@ -412,6 +412,22 @@ export interface DemandParams {
   valueOfTime: ValueOfTimeParams
   /** Saturation flows and stop-sign gaps of the Highway Capacity Manual. */
   hcm: HcmParams
+  /** How far to trust each count. Shown next to the counts, never read by the calculation. */
+  countConfidence: CountConfidenceParams
+}
+
+/** Confidence in a count = source weight × method weight × age factor, from 0 to 1 (see `countConfidence`). */
+export interface CountConfidenceParams {
+  /** Years after which a count is worth half as much. */
+  halfLifeYears: number
+  /** Age factor of a count without a readable date or year. */
+  undatedFactor: number
+  source: Record<CountSite['source'], number>
+  method: Record<CountMethod | 'inconnue', number>
+  /** Lowest score of a high confidence, tested first. */
+  high: number
+  /** Lowest score of a medium confidence. */
+  medium: number
 }
 
 /** A movement from a minor approach at a stop sign. */
@@ -488,6 +504,8 @@ export interface CountSite {
   /** Cars per day (both directions), for sources that publish daily volumes only. */
   daily: number | null
   year: number | null
+  /** Day of the count, AAAA-MM-JJ, when the source gives it. A project file may hold any text here. */
+  date?: string
   /** Cars per hour for each movement of the intersection (`NBLT`: northbound, left turn), where the source separates them. */
   turns?: Record<string, (number | null)[]>
   /** Only on `communaute` sites. */

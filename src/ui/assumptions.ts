@@ -1,6 +1,6 @@
-import type { Limits } from '../engine/paramLimits'
+import { PARAM_LIMITS, type Limits } from '../engine/paramLimits'
 import { BUILDING_KIND_LABELS, DEFAULT_DEMAND } from '../engine/demand'
-import type { BuildingKind, DemandParams } from '../engine/types'
+import type { BuildingKind, CountConfidenceParams, DemandParams } from '../engine/types'
 
 /** Every `DemandParams` key the « Hypothèses du modèle » panel shows. Keep in step with `Assumptions()` in Sidebar.tsx. */
 export const ASSUMPTION_KEYS: (keyof DemandParams)[] = [
@@ -102,4 +102,20 @@ export function defaultText(key: keyof DemandParams, sub?: string): string {
   if (Array.isArray(v)) return v.join(' ')
   if (key === 'truckShare' && typeof v === 'number') return `${Math.round(v * 1000) / 10} %`
   return String(v)
+}
+
+/** The number at a path of `CONFIDENCE_LABELS`: `high`, or `source.mtmd`. */
+export function confidenceValue(rule: CountConfidenceParams, path: string): number {
+  const [group, key] = path.split('.')
+  const value = rule[group as keyof CountConfidenceParams]
+  return typeof value === 'number' ? value : (value as Record<string, number>)[key]
+}
+
+export const confidenceLimits = (path: string) => PARAM_LIMITS[`countConfidence.${path.split('.')[0] as keyof CountConfidenceParams}`]
+
+/** A copy of the rule with one number changed, held within its limits. */
+export function withConfidenceValue(rule: CountConfidenceParams, path: string, value: number): CountConfidenceParams {
+  const [group, key] = path.split('.')
+  const held = clamp(value, confidenceLimits(path))
+  return { ...rule, [group]: key ? { ...(rule[group as 'source' | 'method'] as object), [key]: held } : held }
 }

@@ -779,7 +779,7 @@ describe('startApp', () => {
         fits.forEach((fit, i) => {
           finiteOrNull([...(fit.geh ?? []), ...(fit.gehTruck ?? []), ...fit.approaches.flatMap((a) => a.geh ?? [])])
           finiteOrNull(fitTurns(sites[i], matches[i], turns).flatMap((t) => t.geh))
-          finiteOrNull([siteQuality(sites[i], fit, hour).geh])
+          finiteOrNull([siteQuality(sites[i], fit, hour, DEFAULT_DEMAND.countConfidence, new Date(0)).geh])
         })
         const { through, local } = calibrationFactors(sites, fits)
         expect([...through, ...local].filter((f) => !(f >= CALIBRATION_FACTOR_MIN && f <= CALIBRATION_FACTOR_MAX))).toEqual([])

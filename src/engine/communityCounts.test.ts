@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { communitySites } from '../state/communityData'
 import { siteQuality } from '../ui/siteQuality'
 import { COUNT_METHODS, communityEntry, communitySitesIn, parseCommunityEntry, parseCommunityFiles, type CommunityEntry } from './communityCounts'
+import { DEFAULT_DEMAND } from './demand'
 import { fitSites, keepRingSites, replaceSourceSites } from './counts'
 import { applyEdits } from './graph'
 import { buildNetwork, type OverpassResponse } from './osm'
@@ -246,7 +247,7 @@ describe('comptages de la communauté', () => {
     expect(sites).toEqual([montreal, site])
 
     const fit: SiteFit = { siteId: site.id, matched: true, distanceM: 4, model: { car: new Array(24).fill(500), bike: [], transit: [], truck: [] }, geh: new Array(24).fill(1.5), gehTruck: null, modelThrough: null, approaches: [] }
-    const { text } = siteQuality(site, fit, 8)
+    const { text } = siteQuality(site, fit, 8, DEFAULT_DEMAND.countConfidence, new Date('2026-05-14T00:00:00Z'))
     expect(text).toMatch(/^Communauté 2025, 8 h : 538 véh\. comptés, 500 dans le modèle\./)
     expect(text).toContain('Source : https://example.org/rapport-de-comptage-saint-denis.pdf (CC-BY 4.0), comptage manuel du 2025-05-14, proposé par exemple.')
   })

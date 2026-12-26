@@ -157,6 +157,7 @@ const siteReadable = (site: unknown) =>
   isNumber(site.lat) &&
   SITE_TARGETS.includes(site.target) &&
   (site.year === null || isNumber(site.year)) &&
+  (site.date === undefined || typeof site.date === 'string') &&
   (site.provenance === undefined || provenanceReadable(site.provenance)) &&
   (site.daily === null || isDailyVolume(site.daily)) &&
   seriesReadable(site.hourly) &&

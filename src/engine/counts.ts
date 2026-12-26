@@ -211,6 +211,7 @@ export function parseMontrealCounts(text: string, bbox: Bbox | null): CountSite[
       ),
       daily: null,
       year: Number(k.day.slice(0, 4)) || null,
+      ...(k.day && { date: k.day }),
       turns: Object.fromEntries(MONTREAL_MOVEMENTS.map((code) => [code, publish('car', k.turns[code])])),
     }
   })
@@ -364,7 +365,7 @@ export function matchEdgeSection(sections: EdgeSection[], at: LngLat, headingDeg
 
 export const pick = (header: string[], names: string[]) => header.findIndex((h) => names.includes(h.toLowerCase()))
 
-/** Generic counts: one row per location, hour and mode. Columns lat, lon, heure, vehicules; optional nom, type (noeud ou segment), mode (auto, velo, bus, camion). */
+/** Generic counts: one row per location, hour and mode. Columns lat, lon, heure, vehicules; optional nom, type (noeud ou segment), mode (auto, velo, bus, camion), date (AAAA or AAAA-MM-JJ, the oldest of the location). */
 export function parseGenericCounts(text: string): CountSite[] {
   const { header, rows } = csvRows(text)
   const lat = pick(header, ['lat', 'latitude'])
@@ -374,8 +375,9 @@ export function parseGenericCounts(text: string): CountSite[] {
   const name = pick(header, ['nom', 'name', 'site'])
   const type = pick(header, ['type', 'cible', 'target'])
   const modeCol = pick(header, ['mode'])
+  const dateCol = pick(header, ['date', 'annee', 'année', 'year'])
   if (lat < 0 || lon < 0 || hour < 0 || count < 0) {
-    throw new Error('Colonnes attendues : lat, lon, heure, vehicules. En option : nom, type (noeud ou segment), mode (auto, velo, bus ou camion).')
+    throw new Error('Colonnes attendues : lat, lon, heure, vehicules. En option : nom, type (noeud ou segment), mode (auto, velo, bus ou camion), date (AAAA ou AAAA-MM-JJ).')
   }
   const modeOf = (value: string): Mode => {
     const v = value.toLowerCase()
@@ -385,6 +387,8 @@ export function parseGenericCounts(text: string): CountSite[] {
     return 'car'
   }
   const sites = new Map<string, CountSite>()
+  /** Oldest date of each location, as written. A year sorts before its days, so a year alone wins over them: the count may be older than they say. */
+  const dates = new Map<string, string>()
   for (const row of rows) {
     const la = num(row[lat])
     const lo = num(row[lon])
@@ -413,6 +417,14 @@ export function parseGenericCounts(text: string): CountSite[] {
     const mode = modeCol >= 0 ? modeOf(row[modeCol] ?? '') : 'car'
     const series = (site.hourly[mode] ??= new Array(24).fill(null))
     series[h] = (series[h] ?? 0) + v
+    const date = (row[dateCol] ?? '').trim()
+    const oldest = dates.get(key)
+    if ((/^\d{4}$/.test(date) || isDay(date)) && Number(date.slice(0, 4)) > 0 && (oldest === undefined || date < oldest)) dates.set(key, date)
+  }
+  for (const [key, date] of dates) {
+    const site = sites.get(key)!
+    site.year = Number(date.slice(0, 4))
+    if (date.length > 4) site.date = date
   }
   return [...sites.values()]
 }

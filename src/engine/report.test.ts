@@ -532,13 +532,74 @@ describe('buildReport', () => {
     const r = buildReport(input({ sector: { ...input().sector, sites: [site('A'), site('B', null)] }, base: run(1, fits) }))
     const v = r.validation!
     const rowA = v.table.rows[0]
-    expect(rowA.slice(4).filter((c) => c === null)).toHaveLength(22)
-    expect(rowA[4 + 8]).toBe(3)
+    expect(rowA.slice(7).filter((c) => c === null)).toHaveLength(22)
+    expect(rowA[7 + 8]).toBe(3)
     expect(rowA.some((c) => Number.isNaN(c))).toBe(false)
     expect(v.hoursCompared).toBe(2)
     expect(v.hoursUnder5).toBe(1)
     expect(v.unmatchedSites).toEqual(['B'])
     expect(r.header.countYears).toEqual([2025])
+  })
+
+  it('gives the source, date, method and confidence of each count, on screen and in the CSV, by the rule of the project', () => {
+    const provenance = { reference: 'r', licence: 'l', date: '2025-12-06', method: 'tube' as const, author: 'a' }
+    const sites: CountSite[] = [
+      { ...site('A'), source: 'montreal', date: '2025-12-06' },
+      { ...site('B', 2016), source: 'mtmd' },
+      site('C', null),
+      { ...site('D'), source: 'communaute', provenance },
+    ]
+    const table = (params = DEFAULT_DEMAND) => buildReport(input({ sector: { ...input().sector, sites }, params })).validation!.table
+    expect(table().columns.slice(0, 5).map((c) => c.label)).toEqual(['Site', 'Source', 'Date du comptage', 'Méthode', 'Confiance'])
+    const expected = [
+      ['A', 'Ville de Montréal', '2025-12-06', 'inconnue', 'élevée (78 %)'],
+      ['B', 'MTMD', '2016', 'inconnue', 'faible (21 %)'],
+      ['C', 'Fichier importé', 'date inconnue', 'inconnue', 'faible (31 %)'],
+      ['D', 'Communauté', '2025-12-06', 'tube pneumatique', 'élevée (74 %)'],
+    ]
+    expect(table().rows.map((row) => row.slice(0, 5))).toEqual(expected)
+    const csv = csvRecords(toCsv(table()))
+    for (const row of expected) expect(csv.map((r) => r.slice(0, 5))).toContainEqual(row)
+    const strict = { ...DEFAULT_DEMAND, countConfidence: { ...DEFAULT_DEMAND.countConfidence, high: 0.9 } }
+    expect(table(strict).rows[0][4]).toBe('moyenne (78 %)')
+  })
+
+  it('gives in the header the years of the dates shown, whatever year the project saved beside them', () => {
+    const provenance = { reference: 'r', licence: 'l', date: '2023-05-14', method: 'tube' as const, author: 'a' }
+    const sites: CountSite[] = [
+      { ...site('A', null), date: '2025-05-14' },
+      { ...site('B', 2019), date: '2024-05-14' },
+      { ...site('C', 2018), date: '2024-05-14', source: 'communaute', provenance },
+      { ...site('D', 2016), date: 'mai 2025' },
+      site('E', null),
+    ]
+    const r = buildReport(input({ sector: { ...input().sector, sites } }))
+    expect(r.header.countYears).toEqual([2016, 2023, 2024, 2025])
+    expect(r.validation!.table.rows.map((row) => row[2])).toEqual(['2025-05-14', '2024-05-14', '2023-05-14', '2016', 'date inconnue'])
+  })
+
+  it('lists every value of the confidence rule in the assumptions, with a readable label and the formula', () => {
+    const countConfidence = {
+      halfLifeYears: 11, undatedFactor: 0.12, high: 0.13, medium: 0.14,
+      source: { montreal: 0.15, mtmd: 0.16, communaute: 0.17, csv: 0.18 },
+      method: { camera: 0.19, tube: 0.21, manuel: 0.22, inconnue: 0.23 },
+    }
+    const rows = buildReport(input({ params: { ...DEFAULT_DEMAND, countConfidence } })).assumptions.rows.filter((row) => String(row[1]).startsWith('Confiance d’un comptage : '))
+    expect(Object.fromEntries(rows.map((row) => [String(row[1]).slice('Confiance d’un comptage : '.length), row[2]]))).toEqual({
+      'demi-vie d’un comptage (ans)': 11,
+      'facteur d’âge d’un comptage sans date (0 à 1)': 0.12,
+      'seuil de la confiance élevée (0 à 1)': 0.13,
+      'seuil de la confiance moyenne (0 à 1)': 0.14,
+      'poids de la source : Ville de Montréal (0 à 1)': 0.15,
+      'poids de la source : MTMD (0 à 1)': 0.16,
+      'poids de la source : Communauté (0 à 1)': 0.17,
+      'poids de la source : Fichier importé (0 à 1)': 0.18,
+      'poids de la méthode : caméra (0 à 1)': 0.19,
+      'poids de la méthode : tube pneumatique (0 à 1)': 0.21,
+      'poids de la méthode : comptage manuel (0 à 1)': 0.22,
+      'poids de la méthode : inconnue (0 à 1)': 0.23,
+    })
+    for (const row of rows) expect(row[3]).toContain('0,5^(âge en années / demi-vie)')
   })
 })
 
