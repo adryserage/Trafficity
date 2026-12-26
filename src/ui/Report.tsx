@@ -116,7 +116,7 @@ export function Report() {
             <dt>Rapport du</dt>
             <dd>{date}</dd>
             <dt>Année des comptages</dt>
-            <dd>{header.countYears.length > 0 ? header.countYears.join(', ') : 'Aucun comptage'}</dd>
+            <dd>{[...header.countYears, ...(header.undatedCounts ? ['date inconnue'] : [])].join(', ') || 'Aucun comptage'}</dd>
             {header.communityCounts.length > 0 && (
               <>
                 <dt>Comptages de la communauté</dt>
