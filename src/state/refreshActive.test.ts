@@ -207,6 +207,24 @@ describe('refreshActive', () => {
     expect(state().runs.a).toMatchObject({ running: true, progress: 0.6 })
   })
 
+  it('starts nothing when the confidence rule changes, and calculates again for another parameter', async () => {
+    edit('a', 30)
+    await settle()
+    const { params, runs } = state()
+    calls = []
+    const { countConfidence } = params
+    for (const patch of [{ halfLifeYears: 1 }, { undatedFactor: 0.1 }, { high: 0.9 }, { medium: 0.1 }, { source: { ...countConfidence.source, csv: 0 } }, { method: { ...countConfidence.method, tube: 0 } }]) {
+      state().set({ params: { ...params, countConfidence: { ...countConfidence, ...patch } } })
+      await wait()
+    }
+    expect(calls).toEqual([])
+    expect(state().runs).toEqual(runs)
+    state().set({ params: { ...params, outlierRatio: params.outlierRatio + 1 } })
+    await settle()
+    expect(calls).toEqual(['a:base', 'a:scenario'])
+    state().set({ params })
+  })
+
   it('does not run a failed calculation again on its own', async () => {
     await end(false)
     await wait()

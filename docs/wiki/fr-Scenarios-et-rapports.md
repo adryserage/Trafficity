@@ -83,6 +83,6 @@ Le rapport contient :
 3. Les changements du scénario, dans l'ordre.
 4. Les indicateurs heure par heure.
 5. La comparaison avec le réseau actuel sur la journée complète : déplacements, durée moyenne et véhicules-km par mode, retard des voitures, tronçons saturés (en tronçons-heures) et déplacements impossibles, avec l'écart et l'écart relatif.
-6. La validation contre les comptages, avec le GEH de chaque site et de chaque heure, quand le secteur a des comptages.
+6. La validation contre les comptages, avec la source, la date et la [confiance](fr-Le-modele#confiance-des-comptages) de chaque comptage et le GEH de chaque site et de chaque heure, quand le secteur a des comptages.
 
 Dans l'application de bureau, « Imprimer ou enregistrer en PDF » produit le document à joindre à une discussion, et chaque tableau s'exporte en CSV (séparateur point-virgule, virgule décimale, pour Excel en français). La démo web affiche le rapport sans impression ni export.

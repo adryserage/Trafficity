@@ -58,6 +58,8 @@ import { fmt, PARKING_KIND } from './format'
 import { IdmSettings } from './IdmSettings'
 import { Stats } from './Stats'
 import { ValueOfTimeParams } from './ValueOfTimeParams'
+import { CountConfidenceParams } from './CountConfidenceParams'
+import { CountList } from './CountList'
 import { HcmParams } from './HcmParams'
 
 export function Sidebar() {
@@ -422,7 +424,7 @@ export function Parking() {
   )
 }
 
-function RealData() {
+export function RealData() {
   const sector = useStore(activeSector)
   const run = useStore(activeRun)
   const busy = useStore((s) => s.job.kind === 'busy')
@@ -454,6 +456,7 @@ function RealData() {
         </button>
         <input ref={file} type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && void loadCsvCounts(e.target.files[0])} />
       </div>
+      <CountList />
       <div className="source-list">
         <button disabled={busy} onClick={() => plans.current?.click()}>
           <Upload size={16} strokeWidth={1.75} aria-hidden="true" /> Importer des plans de feux (CSV)
@@ -485,7 +488,7 @@ function RealData() {
           {truckGehs.length}).
         </p>
       )}
-      <p className="note">Données ouvertes CC-BY 4.0. Format CSV accepté : lat, lon, heure, vehicules, et en option nom, type, mode (auto, velo, bus ou camion).</p>
+      <p className="note">Données ouvertes CC-BY 4.0. Format CSV accepté : lat, lon, heure, vehicules, et en option nom, type, mode (auto, velo, bus ou camion), date (AAAA ou AAAA-MM-JJ).</p>
     </section>
   )
 }
@@ -865,6 +868,7 @@ export function Assumptions() {
         PARAM_LIMITS.levelCrossingDelayS.min,
         PARAM_LIMITS.levelCrossingDelayS.max,
       )}
+      <CountConfidenceParams />
       <ValueOfTimeParams />
       <HcmParams />
       <fieldset className="field">

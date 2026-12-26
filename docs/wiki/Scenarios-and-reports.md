@@ -85,6 +85,6 @@ The report contains:
 3. The scenario's changes, in order.
 4. The hour-by-hour indicators.
 5. The comparison with the current network over the whole day: trips, average travel time and vehicle-km by mode, car delay, saturated links (in link-hours) and impossible trips, with the absolute and relative difference.
-6. The validation against counts, with the GEH of each site and each hour, when the sector has counts.
+6. The validation against counts, with the source, the date and the [confidence](The-model#confidence-in-counts) of each count and the GEH of each site and each hour, when the sector has counts.
 
 In the desktop application, "Imprimer ou enregistrer en PDF" (print or save as PDF) produces the document to attach to a discussion, and each table exports to CSV (semicolon separator, decimal comma, for Excel in French). The web demo shows the report without printing or export.

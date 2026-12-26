@@ -107,6 +107,15 @@ export const DEFAULT_DEMAND: DemandParams = {
       left: { criticalGapS: 7.1, followUpS: 3.5 },
     },
   },
+  // A starting point chosen for Trafficity, without a published source.
+  countConfidence: {
+    halfLifeYears: 5,
+    undatedFactor: 0.5,
+    source: { montreal: 1, mtmd: 1, communaute: 0.9, csv: 0.7 },
+    method: { camera: 1, tube: 0.95, manuel: 0.95, inconnue: 0.9 },
+    high: 0.7,
+    medium: 0.4,
+  },
 }
 
 /** Persons per car on an average trip. */

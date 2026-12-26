@@ -3,6 +3,7 @@ import { decayDefaultNote } from './commute'
 import { decimalComma } from './decimal'
 import { BUILDING_KIND_LABELS, CAR_OCCUPANCY } from './demand'
 import { provenanceLabel } from './communityCounts'
+import { CONFIDENCE_FORMULA, CONFIDENCE_LABELS, countConfidence } from './countConfidence'
 import { CALIBRATION_FACTOR_MAX, CALIBRATION_FACTOR_MIN, EDGE_SECTION_MAX_ANGLE_DEG, EDGE_SECTION_MAX_M, MONTREAL_GRID_ROTATION_DEG, NODE_RADIUS_M, SEGMENT_RADIUS_M } from './counts'
 import { SHARE_NEAR_STOPS, STOP_SNAP_M } from './gtfs'
 import { odTotals, type OdMatrix } from './od'
@@ -208,6 +209,7 @@ const PARAM_LABEL: Record<string, string> = {
   'valueOfTime.driverPerHour': 'Valeur d’une heure de conducteur ($/h)',
   'valueOfTime.passengerPerHour': 'Valeur d’une heure de passager ($/h)',
   'valueOfTime.carCostPerKm': 'Coût par kilomètre d’une voiture ($/km)',
+  ...Object.fromEntries(Object.entries(CONFIDENCE_LABELS).map(([path, label]) => [`countConfidence.${path}`, `Confiance d’un comptage : ${label.charAt(0).toLowerCase()}${label.slice(1)}`])),
 }
 
 const HCM_ADJUST_LABEL = 'HCM : ajustements actifs'
@@ -266,7 +268,9 @@ function assumptionRows(input: ReportInput): Cell[][] {
         ? `Sans effet tant que « ${HCM_ADJUST_LABEL} » vaut 0`
         : path === 'distanceDecayPerKm'
           ? decayDefaultNote()
-          : ''
+          : path.startsWith('countConfidence.')
+            ? `Sans effet sur le calcul du trafic. Confiance = ${CONFIDENCE_FORMULA}`
+            : ''
     const shown = path.startsWith('landuseKinds.') ? (BUILDING_KIND_LABELS[value as BuildingKind] ?? (value as Cell)) : Array.isArray(value) ? series(value as number[]) : (value as Cell)
     rows.push(['Demande et choix modal', paramLabel(path), shown, note])
   }
@@ -463,7 +467,7 @@ function comparisonTable(base: DayTotals, scenario: DayTotals): ReportTable {
 }
 
 function validation(input: ReportInput): Report['validation'] {
-  const { sector, base } = input
+  const { sector, base, params, now } = input
   if (sector.sites.length === 0) return null
   const fits = new Map(base.fits.map((f) => [f.siteId, f]))
   const hours = Array.from({ length: 24 }, (_, h) => h)
@@ -480,13 +484,14 @@ function validation(input: ReportInput): Report['validation'] {
       compared++
       if (g < 5) under++
     }
-    return [site.name, site.year, matched ? 'oui' : 'non', matched && fit ? fit.distanceM : null, ...hours.map((h) => geh?.[h] ?? null)]
+    const c = countConfidence(site, params.countConfidence, now)
+    return [site.name, c.source, c.date, c.method, c.text, matched ? 'oui' : 'non', matched && fit ? fit.distanceM : null, ...hours.map((h) => geh?.[h] ?? null)]
   })
   return {
     table: {
       id: 'geh',
       title: 'Validation contre les comptages : GEH des voitures par site et par heure',
-      columns: [col('Site'), col('Année du comptage'), col('Apparié au réseau'), col('Distance (m)', 'int'), ...hours.map((h) => col(`${h} h`, 'dec1'))],
+      columns: [col('Site'), col('Source'), col('Date du comptage'), col('Méthode'), col('Confiance'), col('Apparié au réseau'), col('Distance (m)', 'int'), ...hours.map((h) => col(`${h} h`, 'dec1'))],
       rows,
     },
     hoursUnder5: under,

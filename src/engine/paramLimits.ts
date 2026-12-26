@@ -56,6 +56,12 @@ export const PARAM_LIMITS = {
   walkAccessM: NOT_NEGATIVE,
   // A truck takes at least the room of a car.
   truckPce: { min: 1, max: 100 },
+  'countConfidence.halfLifeYears': { min: 0.1, max: 100 },
+  'countConfidence.undatedFactor': SHARE,
+  'countConfidence.source': SHARE,
+  'countConfidence.method': SHARE,
+  'countConfidence.high': SHARE,
+  'countConfidence.medium': SHARE,
 } satisfies Record<string, Limits>
 
 export const inLimits = (v: unknown, { min, max }: Limits) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max

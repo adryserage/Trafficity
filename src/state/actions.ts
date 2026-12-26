@@ -632,8 +632,9 @@ export function removeOd(sectorId: string) {
   store().updateSector(sectorId, { od: undefined })
 }
 
+/** The confidence rule is left out: it changes what is shown of the counts, never a result. */
 export const baseInputs = (sector: Sector, p: Pick<Project, 'params' | 'calibrate'>) =>
-  JSON.stringify([sector.network.importedAt, sector.network.gtfs?.importedAt, sector.od?.importedAt, sector.sites.map((s) => s.id), p.params, p.calibrate])
+  JSON.stringify([sector.network.importedAt, sector.network.gtfs?.importedAt, sector.od?.importedAt, sector.sites.map((s) => s.id), { ...p.params, countConfidence: undefined }, p.calibrate])
 export const scenarioInputs = (sector: Sector, p: Pick<Project, 'params' | 'calibrate'>) => baseInputs(sector, p) + JSON.stringify(sector.edits)
 
 /** Adds a notice after those already shown for the sector or group. */

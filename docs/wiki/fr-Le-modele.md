@@ -91,6 +91,22 @@ Au-delà, ou dès que la demande dépasse la capacité, le niveau est F.
 
 Avec des comptages importés, la case « Recaler la demande sur les comptages importés » corrige la demande pour rapprocher le modèle des comptages. Un site où le modèle donne plus de 3 fois son comptage, ou moins du tiers, est ignoré pour l'heure. Le facteur de correction reste entre 0,1 et 10. L'écart entre modèle et comptage se lit avec l'indicateur GEH ([FAQ et glossaire](fr-FAQ-et-glossaire#geh)).
 
+## Confiance des comptages
+
+Chaque comptage montre sa source, sa date et un niveau de confiance dans sa fenêtre sur la carte, dans la section « Comptages réels » et dans le rapport.
+
+    confiance = poids de la source × poids de la méthode × 0,5^(âge en années / demi-vie)
+
+| Valeur | Par défaut |
+| --- | --- |
+| Demi-vie d'un comptage | 5 ans |
+| Facteur d'âge sans date | 0,5 |
+| Source | Ville de Montréal 1, MTMD 1, communauté 0,9, fichier importé 0,7 |
+| Méthode | caméra 1, tube pneumatique 0,95, comptage manuel 0,95, inconnue 0,9 |
+| Seuils | élevée à partir de 0,7, moyenne à partir de 0,4, faible sinon |
+
+L'âge d'une année seule se compte depuis son milieu. La méthode n'est connue que pour les comptages de la communauté. Ces valeurs sont un choix de départ de Trafficity, sans source publiée. Elles se modifient dans « Hypothèses du modèle », section « Confiance des comptages ». La confiance ne change ni le calcul du trafic ni le recalage de la demande.
+
 ## Limites connues
 
 - Un secteur de 1 km ne contient pas les longs trajets : les déplacements internes y sont plus courts qu'à l'échelle de la ville. Le panneau des hypothèses compare la distance simulée des déplacements de travail avec celle du recensement de 2021.
