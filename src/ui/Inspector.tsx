@@ -11,6 +11,7 @@ import { activeRun, activeSector, useStore } from '../state/store'
 import { DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
 import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE } from './format'
 import { approachesOf, carSegmentsByNode, signOnApproach } from './controlHandles'
+import { noteTarget, noteText, noteUrl, type NoteTarget } from './osmNote'
 import { withParking } from './parkingEdit'
 import { BUILDING_LABELS, LOS_COLORS } from './roadLayer'
 import { approachSign, firstSignedApproach, removeLabel, stopControlKind, type ApproachSign } from './stopControl'
@@ -35,6 +36,8 @@ export function Inspector() {
       {selection.kind === 'segment' && <SegmentCard net={net} id={selection.id} run={run.scenario ?? run.base} base={run.base} hour={hour} />}
       {selection.kind === 'node' && <NodeCard net={net} id={selection.id} run={run.scenario ?? run.base} base={run.base} hour={hour} />}
       {selection.kind === 'building' && <BuildingCard net={net} id={selection.id} />}
+      {/* The key empties the description when the selection changes. */}
+      <ReportError key={`${sector!.id}:${selection.kind}:${selection.id}`} target={noteTarget(sector!.network, net, selection)} />
     </aside>
   )
 }
@@ -503,6 +506,70 @@ function BuildingCard({ net, id }: { net: ScenarioNetwork; id: number }) {
         <ConfirmButton label="Retirer l’immeuble" confirm="Confirmer le retrait" onConfirm={() => { addEdit({ kind: 'removeBuilding', buildingId: id }); set({ selection: null }) }} />
       </div>
     </>
+  )
+}
+
+function ReportError({ target }: { target: NoteTarget | null }) {
+  const [description, setDescription] = useState('')
+  const [copied, setCopied] = useState<boolean | null>(null)
+  if (!target) return null
+  const describe = (text: string) => {
+    setDescription(text)
+    setCopied(null)
+  }
+  return <ReportForm target={target} description={description} copied={copied} onDescription={describe} onCopied={setCopied} />
+}
+
+/** Copies the note text and opens the OpenStreetMap note page. `copied` is null until the copy is tried. */
+export function ReportForm({
+  target,
+  description,
+  copied,
+  onDescription,
+  onCopied,
+}: {
+  target: NoteTarget
+  description: string
+  copied: boolean | null
+  onDescription: (description: string) => void
+  onCopied: (copied: boolean) => void
+}) {
+  const text = noteText(description, target)
+  const label = 'Copier le texte et ouvrir la note'
+  // Not awaited by the click, which must still follow the link. Without a clipboard, the call throws.
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      onCopied(true)
+    } catch {
+      onCopied(false)
+    }
+  }
+  return (
+    <details className="osm-note">
+      <summary>Signaler une erreur de réseau</summary>
+      <label className="field">
+        Décrivez le problème
+        <textarea rows={3} value={description} placeholder="Exemple : sens unique inversé, virage interdit manquant" onChange={(e) => onDescription(e.target.value)} />
+      </label>
+      <div className="actions">
+        {description.trim() ? (
+          <a className="button" href={noteUrl(target.at)} target="_blank" rel="noreferrer" onClick={() => void copy()}>
+            {label}
+          </a>
+        ) : (
+          <button disabled>{label}</button>
+        )}
+      </div>
+      <p role="status" className="note">
+        {copied === true && 'Texte copié. Collez-le dans la note, puis envoyez-la sur OpenStreetMap.'}
+        {copied === false && 'La copie a échoué. Copiez le texte ci-dessous, collez-le dans la note, puis envoyez-la sur OpenStreetMap.'}
+      </p>
+      {copied === false && <textarea rows={5} readOnly value={text} aria-label="Texte de la note" onFocus={(e) => e.target.select()} />}
+      <p className="note">
+        La correction se fait dans OpenStreetMap et arrive dans Trafficity au prochain import du secteur. La note est publique : n’y mettez aucun renseignement personnel.
+      </p>
+    </details>
   )
 }
 

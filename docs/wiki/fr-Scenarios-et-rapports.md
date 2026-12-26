@@ -23,12 +23,15 @@ Cliquez sur la carte ce que vous voulez modifier : une rue, une intersection, un
 
 Chaque valeur indique son origine : lue sur OpenStreetMap, ou défaut du Code de la sécurité routière quand OpenStreetMap ne la donne pas.
 
+La rue est fausse dans OpenStreetMap ? « Signaler une erreur de réseau », au bas de la fiche, copie votre description et ouvre une note OpenStreetMap à cet endroit : collez-y le texte et envoyez-la. La correction se fait dans OpenStreetMap et arrive dans Trafficity au prochain import du secteur.
+
 ### Une intersection ou un feu
 
 - Contrôle de l'intersection : aucun panneau, arrêt sur certaines approches, cédez-le-passage sur certaines approches, arrêt toutes directions, ou feux de circulation.
 - Pour un feu : durée du cycle (de 40 à 150 s), part du vert à l'axe principal (de 20 à 80 %) et part du cycle en virage à gauche protégé. La fiche affiche le vert utile qui en résulte pour chaque axe.
 - La fiche donne aussi le niveau de service de chaque approche et de l'intersection, avec le retard moyen par véhicule.
 - « Déplacer l'intersection » et « Retirer le feu » sont aussi dans la fiche.
+- « Signaler une erreur de réseau » est aussi dans la fiche, pour un sens unique erroné ou une interdiction de virage manquante : une note OpenStreetMap s'ouvre, et la correction arrive dans Trafficity au prochain import du secteur.
 
 Les boutons « Ajouter une rue » et « Ajouter un feu » de la section « Scénario » créent une rue ou un feu qui n'existe pas encore.
 
