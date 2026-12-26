@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { decayDefaultNote } from '../engine/commute'
 import { POLES } from '../engine/types'
+import stylesheet from '../index.css?raw'
 vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 // Importing the panel loads the store, which starts the simulation worker: a stub is enough, nothing is simulated here.
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
@@ -221,5 +222,20 @@ describe('section des horaires d’autobus', () => {
     expect(html).not.toContain('chargés automatiquement')
     expect(render(undefined, { gtfsRemoved: true })).toContain('Horaires préchargés retirés : ils ne reviennent pas seuls.')
     expect(render(undefined)).not.toContain('Horaires préchargés retirés')
+  })
+})
+
+describe('boutons d’import', () => {
+  const css = stylesheet.replace(/\/\*.*?\*\//gs, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1].split(',').map((s) => s.trim()), body: m[2] }))
+
+  // Without a badge, `space-between` would push the label away from its icon.
+  it('ne pose aucun justify-content sur les boutons de .source-list', () => {
+    const spread = rules.filter((r) => r.selectors.some((s) => /\.source-list\b.*\bbutton\b/.test(s)) && r.body.includes('justify-content'))
+    expect(spread).toEqual([])
+  })
+
+  it('garde la pastille de compte à droite', () => {
+    expect(rules.find((r) => r.selectors.includes('.count'))?.body).toContain('margin-left: auto')
   })
 })
