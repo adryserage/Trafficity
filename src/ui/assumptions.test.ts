@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { buildingKindIn, DEFAULT_DEMAND } from '../engine/demand'
 import type { Building, BuildingKind, DemandParams } from '../engine/types'
-import sidebar from './Sidebar.tsx?raw'
+import panel from './AssumptionsPanel.tsx?raw'
 import { withDefaultParams } from '../state/projectFile'
 import { addLanduse, ASSUMPTION_KEYS, defaultText, differsFromDefault, resetField, removeLanduse, renameLanduse, resetParams, setHour, setLanduseKind } from './assumptions'
 
@@ -21,7 +21,7 @@ describe('assumptions panel', () => {
   })
 
   it('shows each key in the panel source', () => {
-    for (const k of ASSUMPTION_KEYS) expect(sidebar.includes(`params.${k}`) || sidebar.includes(`'${k}'`), k).toBe(true)
+    for (const k of ASSUMPTION_KEYS) expect(panel.includes(`params.${k}`) || panel.includes(`'${k}'`), k).toBe(true)
   })
 
   it('edits each new key and restores the default', () => {
@@ -96,7 +96,7 @@ describe('assumptions panel', () => {
   })
 
   it('has no placeholder label left in the panel', () => {
-    for (const label of ['courbe du modèle', 'courbes du modèle', 'poids du modèle', 'parts du modèle', 'voir ci-dessus']) expect(sidebar.includes(label), label).toBe(false)
+    for (const label of ['courbe du modèle', 'courbes du modèle', 'poids du modèle', 'parts du modèle', 'voir ci-dessus']) expect(panel.includes(label), label).toBe(false)
   })
 
   it('keeps a removed landuse row removed when the project is reopened', () => {
