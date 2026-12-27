@@ -6,6 +6,8 @@ Trafficity is free software for studying road traffic in Quebec. You import an a
 
 Every assumption of the model is shown in the interface, and you can change it.
 
+See what it does in one page: [adryserage.github.io/Trafficity](https://adryserage.github.io/Trafficity/en/).
+
 Try it in your browser, with nothing to install: [web demo](https://trafficity-quebec.vercel.app/?utm_source=github&utm_campaign=readme) (10 sectors at most, no saving to a file). The full application installs from the [releases page](https://github.com/adryserage/Trafficity/releases).
 
 ![Page views of the web demo](https://trafficity-osm.pages.dev/api/stats/visites.svg?lang=en)
