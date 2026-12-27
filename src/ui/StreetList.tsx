@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { applyEdits } from '../engine/graph'
 import { activeSector, useStore, type Sector } from '../state/store'
 import { fmt } from './format'
-import { filterList, LIST_ROWS, pageOf, streetList, type ListEntry } from './streetList'
+import { filterList, LIST_ROWS, pageOf, streetList, type ListEntry } from './streetEntries'
 
 /** The streets and intersections of the sector as a list: the same choice as a click on the map, without having to aim. */
 export function StreetList() {
