@@ -9,14 +9,15 @@ import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type LngLat } from '../engine/type
 import { simulationClient } from '../sim/client'
 import { toggleGroupTile } from '../state/actions'
 import { groupsEnabled, groupTiles } from '../state/group'
-import { activeRun, activeSector, useStore, type Anchor, type Sector } from '../state/store'
+import { activeRun, activeSector, useStore, type Anchor } from '../state/store'
 import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
 import { applyTraffic, BUILDING_COLORS, colorExpression, curbOffsetM, metersExpression, offsetExpression, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
 import { approachPoint, controlHandles, nodeUnder, shownSignals, stopOnApproach } from './controlHandles'
-import { framePadding, mapPanels } from './framePadding'
+import { framePadding, leavesFreeZone, mapPanels, MIN_ZONE_SHARE, underPanel } from './framePadding'
 import { crossingFeatures } from './crossingLayer'
 import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, SIGNAL_COLORS } from './pointLayers'
+import { roadTip } from './roadTip'
 import { siteQuality, siteTipHtml } from './siteQuality'
 import { addVehicleIcons } from './vehicleIcons'
 import { ALL_SOURCES, maskCells, SECTOR_SOURCES, sectorOutlines } from './mapSources'
@@ -577,6 +578,35 @@ export function MapView() {
     })
   }, [selection, net, mapReady, showCrossings])
 
+  // Keeps the selected element in the part of the map left free. Not on `net`: a change must not move the map.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !selection) return
+    // The card's column just narrowed the map: MapLibre would only notice a moment later.
+    map.resize()
+    const coords: LngLat[] =
+      (selection.kind === 'segment'
+        ? net?.segments[selection.id]?.coords
+        : selection.kind === 'node'
+          ? net?.nodes[selection.id] && [[net.nodes[selection.id].lon, net.nodes[selection.id].lat]]
+          : net?.buildings.find((b) => b.id === selection.id)?.ring) ?? []
+    if (coords.length === 0) return
+    const box = map.getContainer()
+    const panels = mapPanels(box)
+    // On a phone the card takes nearly the whole width: moving the map could only hide the element under it.
+    if (panels.some((p) => p.card && p.right > box.clientWidth * (1 - MIN_ZONE_SHARE))) return
+    const padding = framePadding(box.clientWidth, box.clientHeight, panels)
+    const points = coords.map((c) => map.project(c))
+    const xs = points.map((p) => p.x)
+    const ys = points.map((p) => p.y)
+    const onScreen = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
+    if (!leavesFreeZone(onScreen, box.clientWidth, box.clientHeight, padding) && !underPanel(onScreen, panels)) return
+    const lons = coords.map((c) => c[0])
+    const lats = coords.map((c) => c[1])
+    // Zooms out if needed, never in; a map turned by the user stays turned.
+    map.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding, maxZoom: map.getZoom(), bearing: map.getBearing(), duration: 500 })
+  }, [selection, mapReady]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Handles of the stop or signal tool, only while it is on.
   useEffect(() => {
     const map = mapRef.current
@@ -675,41 +705,6 @@ export function MapView() {
       <output ref={clockRef} className="sim-clock" aria-label="Heure simulée" />
     </>
   )
-}
-
-let lastScenario: { sector: Sector; net: ScenarioNetwork } | null = null
-
-/** The tooltip runs on every mouse move: reuse the scenario network until the sector changes. */
-function scenarioOf(sector: Sector): ScenarioNetwork {
-  if (lastScenario?.sector !== sector) lastScenario = { sector, net: applyEdits(sector.network, sector.edits) }
-  return lastScenario.net
-}
-
-function roadTip(slot: number): string {
-  const s = useStore.getState()
-  const sector = activeSector(s)
-  const run = activeRun(s)
-  const shown = run.scenario ?? run.base
-  if (!sector) return ''
-  const net = scenarioOf(sector)
-  const sg = net.segments[slot >> 1]
-  if (!sg) return ''
-  const name = escapeHtml(sg.name || (sg.roadClass === 'cycleway' ? 'Piste cyclable' : 'Rue sans nom'))
-  if (!shown) return `<strong>${name}</strong>`
-  const h = s.hour
-  const car = Math.round(shown.car[h][slot] ?? 0)
-  const bike = Math.round(shown.bike[h][slot] ?? 0)
-  const bus = Math.round(shown.bus[h][slot] ?? 0)
-  const truck = Math.round(shown.truck[h][slot] ?? 0)
-  const cap = shown.carCapacity[slot]
-  const lines = [`<strong>${name}</strong>`, `<div>À ${h} h dans ce sens : ${car} voitures, ${truck} camions, ${bike} vélos, ${bus} autobus</div>`]
-  if (cap > 0) lines.push(`<div>${Math.round(((car + 2 * bus + s.params.truckPce * truck) / cap) * 100)} % de la capacité (${Math.round(cap)} véh./h)</div>`)
-  if (run.scenario && run.base && slot < run.base.nSlots) {
-    const d = car - Math.round(run.base.car[h][slot])
-    lines.push(`<div>${d > 0 ? '+' : ''}${d} voitures par rapport au réseau actuel</div>`)
-  }
-  if (sg.status === 'closed') lines.push('<div>Rue fermée dans ce scénario</div>')
-  return lines.join('')
 }
 
 /** What a click lands on, for drawing: an intersection within 10 px, a street within 8 px, or empty ground. */

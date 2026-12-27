@@ -9,7 +9,10 @@ vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 // Importing the panel loads the store, which starts the simulation worker: a stub is enough, nothing is simulated here.
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
 
-const { Assumptions, JobStatus, ProjectFiles, Sectors, Timetables } = await import('./Sidebar')
+const { JobStatus, ProjectFiles } = await import('./Sidebar')
+const { Assumptions } = await import('./AssumptionsPanel')
+const { Sectors } = await import('./Sectors')
+const { Timetables } = await import('./Timetables')
 const { EMPTY_RUN, useStore } = await import('../state/store')
 const { waitMessage } = await import('../engine/osm')
 

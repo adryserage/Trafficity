@@ -8,7 +8,7 @@ import { RIGHT_ON_RED_RED_SHARE, LEFT_CRITICAL_GAP_S, LEFT_FOLLOW_UP_S } from '.
 import { MONTREAL_GRID_ROTATION_DEG } from '../engine/counts'
 import { onIslandOfMontreal, rightOnRedDefault } from '../engine/rules'
 import { activeRun, activeSector, useStore } from '../state/store'
-import { DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
+import { capacityUse, DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
 import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE } from './format'
 import { approachesOf, carSegmentsByNode, signOnApproach } from './controlHandles'
 import { noteTarget, noteText, noteUrl, type NoteTarget } from './osmNote'
@@ -29,15 +29,15 @@ export function Inspector() {
   if (!net || !selection) return null
 
   return (
-    <aside className="inspector" aria-label="Élément sélectionné">
+    // The key gives each element a fresh card: scrolled to the top, sections folded, description empty.
+    <aside key={`${sector!.id}:${selection.kind}:${selection.id}`} className="inspector" aria-label="Élément sélectionné">
       <button className="icon-button close" onClick={() => set({ selection: null })} aria-label="Fermer la fiche" title="Fermer la fiche">
         <X size={18} strokeWidth={1.75} />
       </button>
       {selection.kind === 'segment' && <SegmentCard net={net} id={selection.id} run={run.scenario ?? run.base} base={run.base} hour={hour} />}
       {selection.kind === 'node' && <NodeCard net={net} id={selection.id} run={run.scenario ?? run.base} base={run.base} hour={hour} />}
       {selection.kind === 'building' && <BuildingCard net={net} id={selection.id} />}
-      {/* The key empties the description when the selection changes. */}
-      <ReportError key={`${sector!.id}:${selection.kind}:${selection.id}`} target={noteTarget(sector!.network, net, selection)} />
+      <ReportError target={noteTarget(sector!.network, net, selection)} />
     </aside>
   )
 }
@@ -46,6 +46,7 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
   const addEdit = useStore((s) => s.addEdit)
   const set = useStore((s) => s.set)
   const sector = useStore(activeSector)
+  const truckPce = useStore((s) => s.params.truckPce)
   const sg = net.segments[id]
   if (!sg) return null
   const parking = sg.parking
@@ -60,13 +61,13 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
   const row = (slot: number, label: string) => {
     if (!run) return null
     const car = run.car[hour][slot] ?? 0
-    const cap = run.carCapacity[slot]
+    const use = capacityUse(run, hour, slot, truckPce)
     const before = base && run !== base && slot < base.nSlots ? base.car[hour][slot] : null
     return (
       <tr key={slot}>
         <th scope="row">{label}</th>
         <td>{fmt(car)}{before !== null && <span className="delta">{car - before >= 0 ? '+' : '−'}{fmt(Math.abs(car - before))}</span>}</td>
-        <td>{cap > 0 ? `${fmt(((car + 2 * (run.bus[hour][slot] ?? 0)) / cap) * 100)} %` : 'n/d'}</td>
+        <td>{use !== null ? `${fmt(use * 100)} %` : 'n/d'}</td>
         <td>{fmt(run.bike[hour][slot] ?? 0)}</td>
         <td>{fmt(run.bus[hour][slot] ?? 0)}</td>
       </tr>
@@ -76,17 +77,6 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
   return (
     <>
       <h2>{name}</h2>
-      <label className="field">
-        Nom de la rue
-        <input
-          type="text"
-          defaultValue={sg.name}
-          key={sg.ref}
-          placeholder="Rue sans nom"
-          onBlur={(e) => e.target.value !== sg.name && addEdit({ kind: 'rename', segId: sg.ref, name: e.target.value.trim() })}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-        />
-      </label>
       <p className="muted">
         {ROAD_CLASSES[sg.roadClass].label}, {fmt(sg.lengthM)} m{sg.added ? ', ajoutée au scénario' : ''}
         {sg.status === 'closed' ? '. Fermée dans ce scénario.' : '.'}
@@ -119,19 +109,6 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
         ) : (
           <button onClick={() => reopen(sg.ref)}>Rouvrir la rue</button>
         )}
-        <button
-          onClick={() =>
-            set({
-              tool: 'reshape',
-              reshapeSeg: sg.ref,
-              draft: { start: { kind: 'node', ref: net.nodeRefs[sg.from], at: sg.coords[0] }, via: [] },
-              selection: null,
-            })
-          }
-        >
-          Modifier le tracé
-        </button>
-        <ConfirmButton label="Supprimer la rue" confirm="Confirmer la suppression" onConfirm={() => { addEdit({ kind: 'delete', segId: sg.ref }); set({ selection: null }) }} />
       </div>
 
       {cars && (
@@ -145,8 +122,18 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
               </label>
             ))}
           </fieldset>
-          <div className="field-row">
-            <label>
+          <label className="field">
+            Limite de vitesse
+            <select value={sg.speedKmh} onChange={(e) => addEdit({ kind: 'speed', segId: sg.ref, speedKmh: Number(e.target.value) })}>
+              {[...new Set([...SPEEDS, sg.speedKmh])].sort((a, b) => a - b).map((v) => (
+                <option key={v} value={v}>{v} km/h</option>
+              ))}
+            </select>
+          </label>
+
+          <details className="card-section">
+            <summary>Voies et virages</summary>
+            <label className="field">
               Voies par sens
               <span className="stepper">
                 <button aria-label="Retirer une voie" disabled={lanes <= 1} onClick={() => addEdit({ kind: 'lanes', segId: sg.ref, lanes: lanes - 1 })}>−</button>
@@ -154,52 +141,80 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
                 <button aria-label="Ajouter une voie" disabled={lanes >= Math.max(lanes, ROAD_CLASSES[sg.roadClass].maxLanes)} onClick={() => addEdit({ kind: 'lanes', segId: sg.ref, lanes: lanes + 1 })}>+</button>
               </span>
             </label>
-            <label>
-              Limite de vitesse
-              <select value={sg.speedKmh} onChange={(e) => addEdit({ kind: 'speed', segId: sg.ref, speedKmh: Number(e.target.value) })}>
-                {[...new Set([...SPEEDS, sg.speedKmh])].sort((a, b) => a - b).map((v) => (
-                  <option key={v} value={v}>{v} km/h</option>
+            {lanes >= ROAD_CLASSES[sg.roadClass].maxLanes && (
+              <p className="note">Une {ROAD_CLASSES[sg.roadClass].label.toLowerCase()} n’a pas l’emprise pour plus de voies. Changez le type de rue pour en ajouter.</p>
+            )}
+            {([true, false] as const).map((forward) =>
+              (forward ? sg.lanesForward : sg.lanesBackward) > 0 ? <TurnLanesRow key={String(forward)} sg={sg} forward={forward} /> : null,
+            )}
+          </details>
+          <details className="card-section">
+            <summary>Vélo et stationnement</summary>
+            <label className="field">
+              Aménagement cyclable
+              <select
+                value={sg.bike}
+                disabled={!ROAD_CLASSES[sg.roadClass].bikeAllowed || sg.ramp}
+                onChange={(e) => addEdit({ kind: 'bike', segId: sg.ref, bike: e.target.value as BikeInfra })}
+              >
+                {(['none', 'lane', 'track'] as BikeInfra[]).map((b) => (
+                  <option key={b} value={b}>{BIKE_INFRA[b].label}</option>
                 ))}
               </select>
+              {(!ROAD_CLASSES[sg.roadClass].bikeAllowed || sg.ramp) && <span className="note">Le vélo est interdit sur les autoroutes et leurs bretelles.</span>}
             </label>
-          </div>
-          {lanes >= ROAD_CLASSES[sg.roadClass].maxLanes && (
-            <p className="note">Une {ROAD_CLASSES[sg.roadClass].label.toLowerCase()} n’a pas l’emprise pour plus de voies. Changez le type de rue pour en ajouter.</p>
-          )}
-          {([true, false] as const).map((forward) =>
-            (forward ? sg.lanesForward : sg.lanesBackward) > 0 ? <TurnLanesRow key={String(forward)} sg={sg} forward={forward} /> : null,
-          )}
-          <label className="field">
-            Aménagement cyclable
-            <select
-              value={sg.bike}
-              disabled={!ROAD_CLASSES[sg.roadClass].bikeAllowed || sg.ramp}
-              onChange={(e) => addEdit({ kind: 'bike', segId: sg.ref, bike: e.target.value as BikeInfra })}
-            >
-              {(['none', 'lane', 'track'] as BikeInfra[]).map((b) => (
-                <option key={b} value={b}>{BIKE_INFRA[b].label}</option>
-              ))}
-            </select>
-            {(!ROAD_CLASSES[sg.roadClass].bikeAllowed || sg.ramp) && <span className="note">Le vélo est interdit sur les autoroutes et leurs bretelles.</span>}
-          </label>
-          {parking && !sg.added && (
-            <fieldset className="field">
-              <legend>Stationnement sur rue</legend>
-              {(['left', 'right'] as const).map((side) => (
-                <label key={side} className="field">
-                  {side === 'left' ? 'Côté gauche (sens du tracé)' : 'Côté droit (sens du tracé)'}
-                  <select value={parking[side]} onChange={(e) => setParking(side, e.target.value as ParkingSide)}>
-                    {(Object.keys(PARKING_SIDE) as ParkingSide[]).map((v) => (
-                      <option key={v} value={v}>{PARKING_SIDE[v]}</option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-              <span className="note">Source : {PARKING_SOURCE[parking.source]}.</span>
-            </fieldset>
-          )}
+            {parking && !sg.added && (
+              <fieldset className="field">
+                <legend>Stationnement sur rue</legend>
+                {(['left', 'right'] as const).map((side) => (
+                  <label key={side} className="field">
+                    {side === 'left' ? 'Côté gauche (sens du tracé)' : 'Côté droit (sens du tracé)'}
+                    <select value={parking[side]} onChange={(e) => setParking(side, e.target.value as ParkingSide)}>
+                      {(Object.keys(PARKING_SIDE) as ParkingSide[]).map((v) => (
+                        <option key={v} value={v}>{PARKING_SIDE[v]}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <span className="note">Source : {PARKING_SOURCE[parking.source]}.</span>
+              </fieldset>
+            )}
+          </details>
         </>
       )}
+
+      <details className="card-section">
+        <summary>Nom et tracé</summary>
+        <label className="field">
+          Nom de la rue
+          <input
+            type="text"
+            defaultValue={sg.name}
+            key={sg.ref}
+            placeholder="Rue sans nom"
+            onBlur={(e) => e.target.value !== sg.name && addEdit({ kind: 'rename', segId: sg.ref, name: e.target.value.trim() })}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          />
+        </label>
+        <div className="actions">
+          <button
+            onClick={() =>
+              set({
+                tool: 'reshape',
+                reshapeSeg: sg.ref,
+                draft: { start: { kind: 'node', ref: net.nodeRefs[sg.from], at: sg.coords[0] }, via: [] },
+                selection: null,
+              })
+            }
+          >
+            Modifier le tracé
+          </button>
+        </div>
+      </details>
+
+      <div className="actions danger-zone">
+        <ConfirmButton label="Supprimer la rue" confirm="Confirmer la suppression" onConfirm={() => { addEdit({ kind: 'delete', segId: sg.ref }); set({ selection: null }) }} />
+      </div>
     </>
   )
 
