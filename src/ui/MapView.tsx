@@ -21,6 +21,7 @@ import { siteQuality, siteTipHtml } from './siteQuality'
 import { addVehicleIcons } from './vehicleIcons'
 import { ALL_SOURCES, maskCells, SECTOR_SOURCES, sectorOutlines } from './mapSources'
 import { tileClick } from './tileClick'
+import { trackPointer, type Pointed } from './trackPointer'
 import { VehicleFleet } from './vehicles'
 
 // MapLibre finds its worker next to its own entry file, which `vite build` does not copy: point it at the emitted asset.
@@ -343,22 +344,18 @@ export function MapView() {
     }
     map.on('moveend', updateGrid)
 
-    const showTip = (e: MapMouseEvent, html: string) => tip.setLngLat(e.lngLat).setHTML(html).addTo(map)
-    map.on('mousemove', (e) => {
+    const showTip = (e: Pointed, html: string) => tip.setLngLat(e.lngLat).setHTML(html).addTo(map)
+    trackPointer(map, (e) => {
       if (!loaded) return
-      const hit = map.queryRenderedFeatures(e.point, { layers: ['control-handles', 'sites', 'signals', 'controls', 'crossings', 'crossing-points', 'roads', 'roads-real'] })[0]
+      const hit = e && map.queryRenderedFeatures(e.point, { layers: ['control-handles', 'sites', 'signals', 'controls', 'crossings', 'crossing-points', 'roads', 'roads-real'] })[0]
       map.getCanvas().style.cursor = hit ? 'pointer' : ''
       hover(hit?.layer.id === 'roads' || hit?.layer.id === 'roads-real' ? (hit.properties.seg as number) : null)
-      if (!hit) {
+      if (!e || !hit) {
         tip.remove()
         return
       }
       if (hit.layer.id === 'control-handles' || hit.layer.id === 'sites' || hit.layer.id === 'signals' || hit.layer.id === 'controls' || hit.layer.id === 'crossings' || hit.layer.id === 'crossing-points') showTip(e, hit.properties.tip as string)
       else showTip(e, roadTip(hit.properties.slot as number))
-    })
-    map.on('mouseout', () => {
-      tip.remove()
-      hover(null)
     })
 
     map.on('click', (e: MapMouseEvent) => {
