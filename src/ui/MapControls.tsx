@@ -25,16 +25,17 @@ export function MapControls() {
     <div className="map-controls">
       <div className="segmented-buttons" role="radiogroup" aria-label="Ce que montrent les couleurs des rues">
         {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            role="radio"
-            aria-checked={view === v.id}
-            disabled={v.id === 'delta' && !hasScenario}
-            title={v.id === 'delta' && !hasScenario ? 'Faites un changement au réseau pour comparer.' : v.title}
-            onClick={() => set({ view: v.id })}
-          >
+          <label key={v.id}>
+            <input
+              type="radio"
+              name="view"
+              checked={view === v.id}
+              disabled={v.id === 'delta' && !hasScenario}
+              title={v.id === 'delta' && !hasScenario ? 'Faites un changement au réseau pour comparer.' : v.title}
+              onChange={() => set({ view: v.id })}
+            />
             {v.label}
-          </button>
+          </label>
         ))}
       </div>
       <label className="layer-toggle" title={`Passages piétons importés d’OpenStreetMap, visibles à partir du zoom ${CROSSINGS_MIN_ZOOM}`}>

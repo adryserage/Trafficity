@@ -9,14 +9,15 @@ import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type LngLat } from '../engine/type
 import { simulationClient } from '../sim/client'
 import { toggleGroupTile } from '../state/actions'
 import { groupsEnabled, groupTiles } from '../state/group'
-import { activeRun, activeSector, useStore, type Anchor, type Sector, type Selection } from '../state/store'
+import { activeRun, activeSector, useStore, type Anchor, type Selection } from '../state/store'
 import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
 import { applyTraffic, arrowFilter, bikeOpacity, buildingColorExpression, CLOSE_ZOOM, colorExpression, curbOffsetM, metersExpression, offsetExpression, PATH_COLOR, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
 import { approachPoint, controlHandles, nodeUnder, shownSignals, stopOnApproach } from './controlHandles'
-import { framePadding, mapPanels } from './framePadding'
+import { framePadding, leavesFreeZone, mapPanels, MIN_ZONE_SHARE, underPanel } from './framePadding'
 import { crossingFeatures } from './crossingLayer'
 import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, MARKING, MARKING_INK, SIGNAL_COLORS } from './pointLayers'
+import { roadTip } from './roadTip'
 import { siteQuality, siteTipHtml } from './siteQuality'
 import { addVehicleIcons } from './vehicleIcons'
 import { ALL_SOURCES, maskCells, SECTOR_SOURCES, sectorOutlines } from './mapSources'
@@ -26,6 +27,19 @@ import { VehicleFleet } from './vehicles'
 
 // MapLibre finds its worker next to its own entry file, which `vite build` does not copy: point it at the emitted asset.
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
+
+/** MapLibre's own labels, in French. `Map.Title` names the canvas, which takes the focus: it says how to use the map without a mouse. */
+const LOCALE = {
+  'Map.Title': 'Carte. Flèches pour la déplacer, Maj et flèches pour de petits pas, plus et moins pour zoomer, Entrée ou Espace pour choisir ce qui est sous la mire, au centre.',
+  'NavigationControl.ZoomIn': 'Zoom avant',
+  'NavigationControl.ZoomOut': 'Zoom arrière',
+  'AttributionControl.ToggleAttribution': 'Afficher ou masquer les sources de la carte',
+  'Popup.Close': 'Fermer',
+}
+
+/** Shift and an arrow move the map by this many pixels, to aim; the arrow alone moves it by 100. */
+const FINE_STEP_PX = 10
+const FINE_STEPS: Record<string, [number, number]> = { ArrowLeft: [-FINE_STEP_PX, 0], ArrowRight: [FINE_STEP_PX, 0], ArrowUp: [0, -FINE_STEP_PX], ArrowDown: [0, FINE_STEP_PX] }
 
 const MONTREAL: [number, number] = [-73.5794, 45.5236]
 /** Upper bound on animated vehicles; below it, the count follows the simulated traffic of the hour. */
@@ -58,14 +72,17 @@ export function MapView() {
   const pickedTile = useStore((s) => s.pickedTile)
   const playing = useStore((s) => s.playing)
   const mapReady = useStore((s) => s.mapReady)
+  const drawing = useStore((s) => s.draft !== null)
   const tool = useStore((s) => s.tool)
 
   const net: ScenarioNetwork | null = useMemo(() => (sector ? applyEdits(sector.network, sector.edits) : null), [sector])
 
   useEffect(() => {
-    const map = new maplibregl.Map({ container: container.current!, style: MAP_STYLE_URL, center: MONTREAL, zoom: 13, attributionControl: { compact: false } })
+    const map = new maplibregl.Map({ container: container.current!, style: MAP_STYLE_URL, center: MONTREAL, zoom: 13, attributionControl: { compact: false }, locale: LOCALE })
     mapRef.current = map
     if (import.meta.env.DEV) Object.assign(window, { __trafficityMap: map })
+    // Shift and the arrows would turn the map, with no compass to set it straight: they aim instead (see `onKey`).
+    map.keyboard.disableRotation()
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     // En haut à droite, sous le zoom : en bas, l'échelle passait sur la frise des heures.
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'top-right')
@@ -358,14 +375,15 @@ export function MapView() {
       else showTip(e, roadTip(hit.properties.slot as number))
     })
 
-    map.on('click', (e: MapMouseEvent) => {
+    /** A click of the mouse, or Enter or Space on the centre of the map: `px` is where, on screen. */
+    const clickAt = (px: { x: number; y: number }, lngLat: maplibregl.LngLat, modifier: boolean) => {
       const s = useStore.getState()
       if (!loaded) return
       const current = activeSector(s)
-      const point: [number, number] = [e.lngLat.lng, e.lngLat.lat]
+      const point: [number, number] = [lngLat.lng, lngLat.lat]
       const clicked = tileClick({
         tile: tileAt(point[0], point[1]),
-        modifier: e.originalEvent.ctrlKey || e.originalEvent.metaKey,
+        modifier,
         tool: s.tool,
         enabled: groupsEnabled(),
         activeTiles: current ? groupTiles(current) : [],
@@ -392,8 +410,8 @@ export function MapView() {
       if (s.tool === 'addStop' || s.tool === 'addSignal') {
         const handle = map.queryRenderedFeatures(
           [
-            [e.point.x - 8, e.point.y - 8],
-            [e.point.x + 8, e.point.y + 8],
+            [px.x - 8, px.y - 8],
+            [px.x + 8, px.y + 8],
           ],
           { layers: ['control-handles'] },
         )[0]
@@ -408,7 +426,7 @@ export function MapView() {
         }
         if (s.tool === 'addStop') return
       }
-      const anchor = anchorAt(map, scenario, e.point, point)
+      const anchor = anchorAt(map, scenario, px, point)
       if (s.tool === 'addRoad') {
         if (!s.draft) s.set({ draft: { start: anchor, via: [] } })
         else if (anchor.kind === 'free') s.set({ draft: { ...s.draft, via: [...s.draft.via, point] } })
@@ -430,15 +448,16 @@ export function MapView() {
         return
       }
       const box: [[number, number], [number, number]] = [
-        [e.point.x - 6, e.point.y - 6],
-        [e.point.x + 6, e.point.y + 6],
+        [px.x - 6, px.y - 6],
+        [px.x + 6, px.y + 6],
       ]
       const hit = map.queryRenderedFeatures(box, { layers: ['signals', 'controls', 'roads', 'roads-real', 'buildings'] })[0]
       if (hit?.layer.id === 'signals' || hit?.layer.id === 'controls') s.set({ selection: { kind: 'node', id: hit.properties.node as number } })
       else if (hit?.layer.id === 'roads' || hit?.layer.id === 'roads-real') s.set({ selection: { kind: 'segment', id: hit.properties.seg as number } })
       else if (hit?.layer.id === 'buildings') s.set({ selection: { kind: 'building', id: hit.properties.id as number } })
       else s.set({ selection: null })
-    })
+    }
+    map.on('click', (e: MapMouseEvent) => clickAt(e.point, e.lngLat, e.originalEvent.ctrlKey || e.originalEvent.metaKey))
 
     // A double click ends the road being drawn at a new dead end.
     map.on('dblclick', (e: MapMouseEvent) => {
@@ -456,10 +475,11 @@ export function MapView() {
       finishRoad({ kind: 'free', at: [e.lngLat.lng, e.lngLat.lat] })
     })
 
-    map.on('mousemove', (e) => {
+    /** Draws the line in progress up to the pointer, or to the centre of the map for the keyboard. */
+    const drawPending = (to: maplibregl.LngLat) => {
       const s = useStore.getState()
       if ((s.tool !== 'addRoad' && s.tool !== 'reshape') || !s.draft || !loaded) return
-      const line = [s.draft.start.at, ...s.draft.via, [e.lngLat.lng, e.lngLat.lat]]
+      const line = [s.draft.start.at, ...s.draft.via, [to.lng, to.lat]]
       source(map, 'pending')?.setData({
         type: 'FeatureCollection',
         features: [
@@ -467,18 +487,38 @@ export function MapView() {
           { type: 'Feature', geometry: { type: 'Point', coordinates: s.draft.start.at }, properties: {} },
         ],
       })
+    }
+    map.on('mousemove', (e) => drawPending(e.lngLat))
+    map.on('move', () => {
+      if (map.getCanvas().matches(':focus-visible')) drawPending(map.getCenter())
     })
 
-    // Escape cancels the tool in use; Enter ends the road or shape being drawn at the last point clicked.
+    // On the map, Enter and Space click its centre. Anywhere: Escape cancels the tool in use; Enter ends the road or shape being drawn at the last point clicked.
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.matches('select, textarea, input:not([type=radio], [type=checkbox], [type=range])')) return
       const s = useStore.getState()
+      if (target === map.getCanvas()) {
+        const step = e.shiftKey ? FINE_STEPS[e.key] : undefined
+        if (step) {
+          e.preventDefault()
+          map.panBy(step, { duration: 0 })
+          return
+        }
+        if (e.key === ' ' || (e.key === 'Enter' && !s.draft)) {
+          e.preventDefault()
+          // Held down, the key repeats: one press is one click.
+          if (e.repeat) return
+          const { clientWidth, clientHeight } = map.getCanvas()
+          const centre: [number, number] = [clientWidth / 2, clientHeight / 2]
+          clickAt({ x: centre[0], y: centre[1] }, map.unproject(centre), e.ctrlKey || e.metaKey)
+          return
+        }
+      }
       if (e.key === 'Escape') {
         if (s.tool !== 'select' || s.draft || s.pickedTile) s.set({ tool: 'select', draft: null, reshapeSeg: null, pendingNode: null, pickedTile: null })
         else s.set({ selection: null })
-        source(map, 'pending')?.setData(empty())
-      } else if (e.key === 'Enter' && s.draft) {
+      } else if (e.key === 'Enter' && s.draft && !target?.closest('button, a, summary, input')) {
         e.preventDefault()
         if (s.tool === 'reshape') finishReshape(s.draft.via)
         else if (s.tool === 'addRoad' && s.draft.via.length > 0) {
@@ -486,7 +526,6 @@ export function MapView() {
           useStore.setState({ draft: { ...s.draft, via: s.draft.via.slice(0, -1) } })
           finishRoad({ kind: 'free', at: last })
         }
-        source(map, 'pending')?.setData(empty())
       }
     }
     window.addEventListener('keydown', onKey)
@@ -598,6 +637,35 @@ export function MapView() {
     })
   }, [selection, net, mapReady, showCrossings])
 
+  // Keeps the selected element in the part of the map left free. Not on `net`: a change must not move the map.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !selection) return
+    // The card's column just narrowed the map: MapLibre would only notice a moment later.
+    map.resize()
+    const coords: LngLat[] =
+      (selection.kind === 'segment'
+        ? net?.segments[selection.id]?.coords
+        : selection.kind === 'node'
+          ? net?.nodes[selection.id] && [[net.nodes[selection.id].lon, net.nodes[selection.id].lat]]
+          : net?.buildings.find((b) => b.id === selection.id)?.ring) ?? []
+    if (coords.length === 0) return
+    const box = map.getContainer()
+    const panels = mapPanels(box)
+    // On a phone the card takes nearly the whole width: moving the map could only hide the element under it.
+    if (panels.some((p) => p.card && p.right > box.clientWidth * (1 - MIN_ZONE_SHARE))) return
+    const padding = framePadding(box.clientWidth, box.clientHeight, panels)
+    const points = coords.map((c) => map.project(c))
+    const xs = points.map((p) => p.x)
+    const ys = points.map((p) => p.y)
+    const onScreen = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
+    if (!leavesFreeZone(onScreen, box.clientWidth, box.clientHeight, padding) && !underPanel(onScreen, panels)) return
+    const lons = coords.map((c) => c[0])
+    const lats = coords.map((c) => c[1])
+    // Zooms out if needed, never in; a map turned by the user stays turned.
+    map.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding, maxZoom: map.getZoom(), bearing: map.getBearing(), duration: 500 })
+  }, [selection, mapReady]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Handles of the stop or signal tool, only while it is on.
   useEffect(() => {
     const map = mapRef.current
@@ -614,13 +682,18 @@ export function MapView() {
     })
   }, [net, tool, mapReady])
 
-  // First point of a road being drawn, or the intersection being moved.
+  // The intersection being moved. The line of a road being drawn (`drawPending`) goes with its draft, whatever ends it.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
     const n = pendingNode !== null ? net?.nodes[pendingNode] : null
     source(map, 'pending')?.setData(n ? { type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: {} } : empty())
-  }, [pendingNode, net, mapReady])
+  }, [pendingNode, drawing, net, mapReady])
+
+  // A tool works on the map: the keyboard goes there with it.
+  useEffect(() => {
+    if (tool !== 'select') mapRef.current?.getCanvas().focus()
+  }, [tool])
 
   // Count sites, ringed by how well the model matches them at this hour.
   useEffect(() => {
@@ -692,45 +765,11 @@ export function MapView() {
 
   return (
     <>
-      <div ref={container} className="map" role="application" aria-label="Carte : cliquez sur une case pour importer un secteur, puis une rue, une intersection ou un immeuble pour le modifier" />
+      <div ref={container} className="map" role="application" aria-label="Carte : cliquez sur une case pour importer un secteur, puis une rue, une intersection ou un immeuble pour le modifier. Au clavier, tout se choisit au centre de la carte." />
+      <div className="map-target" aria-hidden="true" />
       <output ref={clockRef} className="sim-clock" aria-label="Heure simulée" />
     </>
   )
-}
-
-let lastScenario: { sector: Sector; net: ScenarioNetwork } | null = null
-
-/** The tooltip runs on every mouse move: reuse the scenario network until the sector changes. */
-function scenarioOf(sector: Sector): ScenarioNetwork {
-  if (lastScenario?.sector !== sector) lastScenario = { sector, net: applyEdits(sector.network, sector.edits) }
-  return lastScenario.net
-}
-
-function roadTip(slot: number): string {
-  const s = useStore.getState()
-  const sector = activeSector(s)
-  const run = activeRun(s)
-  const shown = run.scenario ?? run.base
-  if (!sector) return ''
-  const net = scenarioOf(sector)
-  const sg = net.segments[slot >> 1]
-  if (!sg) return ''
-  const name = escapeHtml(sg.name || (sg.roadClass === 'cycleway' ? 'Piste cyclable' : 'Rue sans nom'))
-  if (!shown) return `<strong>${name}</strong>`
-  const h = s.hour
-  const car = Math.round(shown.car[h][slot] ?? 0)
-  const bike = Math.round(shown.bike[h][slot] ?? 0)
-  const bus = Math.round(shown.bus[h][slot] ?? 0)
-  const truck = Math.round(shown.truck[h][slot] ?? 0)
-  const cap = shown.carCapacity[slot]
-  const lines = [`<strong>${name}</strong>`, `<div>À ${h} h dans ce sens : ${car} voitures, ${truck} camions, ${bike} vélos, ${bus} autobus</div>`]
-  if (cap > 0) lines.push(`<div>${Math.round(((car + 2 * bus + s.params.truckPce * truck) / cap) * 100)} % de la capacité (${Math.round(cap)} véh./h)</div>`)
-  if (run.scenario && run.base && slot < run.base.nSlots) {
-    const d = car - Math.round(run.base.car[h][slot])
-    lines.push(`<div>${d > 0 ? '+' : ''}${d} voitures par rapport au réseau actuel</div>`)
-  }
-  if (sg.status === 'closed') lines.push('<div>Rue fermée dans ce scénario</div>')
-  return lines.join('')
 }
 
 /** What a click lands on, for drawing: an intersection within 10 px, a street within 8 px, or empty ground. */

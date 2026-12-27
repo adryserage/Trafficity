@@ -1,5 +1,5 @@
 import { X } from './icons'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { applyEdits, defaultSignal, MAX_LEFT_PHASE, SIGNAL_LOST_S, type ScenarioNetwork } from '../engine/graph'
 import { BIKE_INFRA, ROAD_CLASSES } from '../engine/roadClasses'
 import { turnLanesOf } from '../engine/turnLanes'
@@ -8,8 +8,9 @@ import { RIGHT_ON_RED_RED_SHARE, LEFT_CRITICAL_GAP_S, LEFT_FOLLOW_UP_S } from '.
 import { MONTREAL_GRID_ROTATION_DEG } from '../engine/counts'
 import { onIslandOfMontreal, rightOnRedDefault } from '../engine/rules'
 import { activeRun, activeSector, useStore } from '../state/store'
-import { DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
-import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE } from './format'
+import { capacityUse, DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
+import { focusFirst, focusLost, mapCanvas } from './focus'
+import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE, streetName } from './format'
 import { approachesOf, carSegmentsByNode, signOnApproach } from './controlHandles'
 import { noteTarget, noteText, noteUrl, type NoteTarget } from './osmNote'
 import { withParking } from './parkingEdit'
@@ -26,18 +27,35 @@ export function Inspector() {
   const hour = useStore((s) => s.hour)
   const set = useStore((s) => s.set)
   const net = useMemo(() => (sector ? applyEdits(sector.network, sector.edits) : null), [sector])
+  const card = useRef<HTMLElement>(null)
+  /** What had the focus when the card opened; null while the card is closed. */
+  const origin = useRef<Element | null>(null)
+  const open = Boolean(net && selection)
+
+  // Each choice makes a new selection object, so a change made in the card leaves the focus where it is.
+  useEffect(() => {
+    if (open) {
+      // Choosing another element replaces the card, and the focus it held is lost: the origin stays the first one.
+      if (!card.current!.contains(document.activeElement) && !(origin.current && focusLost())) origin.current = document.activeElement
+      card.current!.focus()
+    } else if (origin.current) {
+      if (focusLost()) focusFirst(origin.current, mapCanvas())
+      origin.current = null
+    }
+  }, [open, selection])
+
   if (!net || !selection) return null
 
   return (
-    <aside className="inspector" aria-label="Élément sélectionné">
+    // The key gives each element a fresh card: scrolled to the top, sections folded, description empty.
+    <aside key={`${sector!.id}:${selection.kind}:${selection.id}`} ref={card} tabIndex={-1} className="inspector" aria-labelledby="inspector-title">
       <button className="icon-button close" onClick={() => set({ selection: null })} aria-label="Fermer la fiche" title="Fermer la fiche">
         <X size={18} strokeWidth={1.75} />
       </button>
       {selection.kind === 'segment' && <SegmentCard net={net} id={selection.id} run={run.scenario ?? run.base} base={run.base} hour={hour} />}
       {selection.kind === 'node' && <NodeCard net={net} id={selection.id} run={run.scenario ?? run.base} base={run.base} hour={hour} />}
       {selection.kind === 'building' && <BuildingCard net={net} id={selection.id} />}
-      {/* The key empties the description when the selection changes. */}
-      <ReportError key={`${sector!.id}:${selection.kind}:${selection.id}`} target={noteTarget(sector!.network, net, selection)} />
+      <ReportError target={noteTarget(sector!.network, net, selection)} />
     </aside>
   )
 }
@@ -46,6 +64,7 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
   const addEdit = useStore((s) => s.addEdit)
   const set = useStore((s) => s.set)
   const sector = useStore(activeSector)
+  const truckPce = useStore((s) => s.params.truckPce)
   const sg = net.segments[id]
   if (!sg) return null
   const parking = sg.parking
@@ -56,17 +75,16 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
   const cars = ROAD_CLASSES[sg.roadClass].cars
   const direction: Direction = sg.lanesForward > 0 && sg.lanesBackward > 0 ? 'both' : sg.lanesForward > 0 ? 'forward' : 'backward'
   const lanes = Math.max(sg.lanesForward, sg.lanesBackward)
-  const name = sg.name || (sg.roadClass === 'cycleway' ? 'Piste cyclable' : 'Rue sans nom')
   const row = (slot: number, label: string) => {
     if (!run) return null
     const car = run.car[hour][slot] ?? 0
-    const cap = run.carCapacity[slot]
+    const use = capacityUse(run, hour, slot, truckPce)
     const before = base && run !== base && slot < base.nSlots ? base.car[hour][slot] : null
     return (
       <tr key={slot}>
         <th scope="row">{label}</th>
         <td>{fmt(car)}{before !== null && <span className="delta">{car - before >= 0 ? '+' : '−'}{fmt(Math.abs(car - before))}</span>}</td>
-        <td>{cap > 0 ? `${fmt(((car + 2 * (run.bus[hour][slot] ?? 0)) / cap) * 100)} %` : 'n/d'}</td>
+        <td>{use !== null ? `${fmt(use * 100)} %` : 'n/d'}</td>
         <td>{fmt(run.bike[hour][slot] ?? 0)}</td>
         <td>{fmt(run.bus[hour][slot] ?? 0)}</td>
       </tr>
@@ -75,18 +93,7 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
 
   return (
     <>
-      <h2>{name}</h2>
-      <label className="field">
-        Nom de la rue
-        <input
-          type="text"
-          defaultValue={sg.name}
-          key={sg.ref}
-          placeholder="Rue sans nom"
-          onBlur={(e) => e.target.value !== sg.name && addEdit({ kind: 'rename', segId: sg.ref, name: e.target.value.trim() })}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-        />
-      </label>
+      <h2 id="inspector-title">{streetName(sg)}</h2>
       <p className="muted">
         {ROAD_CLASSES[sg.roadClass].label}, {fmt(sg.lengthM)} m{sg.added ? ', ajoutée au scénario' : ''}
         {sg.status === 'closed' ? '. Fermée dans ce scénario.' : '.'}
@@ -119,19 +126,6 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
         ) : (
           <button onClick={() => reopen(sg.ref)}>Rouvrir la rue</button>
         )}
-        <button
-          onClick={() =>
-            set({
-              tool: 'reshape',
-              reshapeSeg: sg.ref,
-              draft: { start: { kind: 'node', ref: net.nodeRefs[sg.from], at: sg.coords[0] }, via: [] },
-              selection: null,
-            })
-          }
-        >
-          Modifier le tracé
-        </button>
-        <ConfirmButton label="Supprimer la rue" confirm="Confirmer la suppression" onConfirm={() => { addEdit({ kind: 'delete', segId: sg.ref }); set({ selection: null }) }} />
       </div>
 
       {cars && (
@@ -145,8 +139,18 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
               </label>
             ))}
           </fieldset>
-          <div className="field-row">
-            <label>
+          <label className="field">
+            Limite de vitesse
+            <select value={sg.speedKmh} onChange={(e) => addEdit({ kind: 'speed', segId: sg.ref, speedKmh: Number(e.target.value) })}>
+              {[...new Set([...SPEEDS, sg.speedKmh])].sort((a, b) => a - b).map((v) => (
+                <option key={v} value={v}>{v} km/h</option>
+              ))}
+            </select>
+          </label>
+
+          <details className="card-section">
+            <summary>Voies et virages</summary>
+            <label className="field">
               Voies par sens
               <span className="stepper">
                 <button aria-label="Retirer une voie" disabled={lanes <= 1} onClick={() => addEdit({ kind: 'lanes', segId: sg.ref, lanes: lanes - 1 })}>−</button>
@@ -154,52 +158,80 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
                 <button aria-label="Ajouter une voie" disabled={lanes >= Math.max(lanes, ROAD_CLASSES[sg.roadClass].maxLanes)} onClick={() => addEdit({ kind: 'lanes', segId: sg.ref, lanes: lanes + 1 })}>+</button>
               </span>
             </label>
-            <label>
-              Limite de vitesse
-              <select value={sg.speedKmh} onChange={(e) => addEdit({ kind: 'speed', segId: sg.ref, speedKmh: Number(e.target.value) })}>
-                {[...new Set([...SPEEDS, sg.speedKmh])].sort((a, b) => a - b).map((v) => (
-                  <option key={v} value={v}>{v} km/h</option>
+            {lanes >= ROAD_CLASSES[sg.roadClass].maxLanes && (
+              <p className="note">Une {ROAD_CLASSES[sg.roadClass].label.toLowerCase()} n’a pas l’emprise pour plus de voies. Changez le type de rue pour en ajouter.</p>
+            )}
+            {([true, false] as const).map((forward) =>
+              (forward ? sg.lanesForward : sg.lanesBackward) > 0 ? <TurnLanesRow key={String(forward)} sg={sg} forward={forward} /> : null,
+            )}
+          </details>
+          <details className="card-section">
+            <summary>Vélo et stationnement</summary>
+            <label className="field">
+              Aménagement cyclable
+              <select
+                value={sg.bike}
+                disabled={!ROAD_CLASSES[sg.roadClass].bikeAllowed || sg.ramp}
+                onChange={(e) => addEdit({ kind: 'bike', segId: sg.ref, bike: e.target.value as BikeInfra })}
+              >
+                {(['none', 'lane', 'track'] as BikeInfra[]).map((b) => (
+                  <option key={b} value={b}>{BIKE_INFRA[b].label}</option>
                 ))}
               </select>
+              {(!ROAD_CLASSES[sg.roadClass].bikeAllowed || sg.ramp) && <span className="note">Le vélo est interdit sur les autoroutes et leurs bretelles.</span>}
             </label>
-          </div>
-          {lanes >= ROAD_CLASSES[sg.roadClass].maxLanes && (
-            <p className="note">Une {ROAD_CLASSES[sg.roadClass].label.toLowerCase()} n’a pas l’emprise pour plus de voies. Changez le type de rue pour en ajouter.</p>
-          )}
-          {([true, false] as const).map((forward) =>
-            (forward ? sg.lanesForward : sg.lanesBackward) > 0 ? <TurnLanesRow key={String(forward)} sg={sg} forward={forward} /> : null,
-          )}
-          <label className="field">
-            Aménagement cyclable
-            <select
-              value={sg.bike}
-              disabled={!ROAD_CLASSES[sg.roadClass].bikeAllowed || sg.ramp}
-              onChange={(e) => addEdit({ kind: 'bike', segId: sg.ref, bike: e.target.value as BikeInfra })}
-            >
-              {(['none', 'lane', 'track'] as BikeInfra[]).map((b) => (
-                <option key={b} value={b}>{BIKE_INFRA[b].label}</option>
-              ))}
-            </select>
-            {(!ROAD_CLASSES[sg.roadClass].bikeAllowed || sg.ramp) && <span className="note">Le vélo est interdit sur les autoroutes et leurs bretelles.</span>}
-          </label>
-          {parking && !sg.added && (
-            <fieldset className="field">
-              <legend>Stationnement sur rue</legend>
-              {(['left', 'right'] as const).map((side) => (
-                <label key={side} className="field">
-                  {side === 'left' ? 'Côté gauche (sens du tracé)' : 'Côté droit (sens du tracé)'}
-                  <select value={parking[side]} onChange={(e) => setParking(side, e.target.value as ParkingSide)}>
-                    {(Object.keys(PARKING_SIDE) as ParkingSide[]).map((v) => (
-                      <option key={v} value={v}>{PARKING_SIDE[v]}</option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-              <span className="note">Source : {PARKING_SOURCE[parking.source]}.</span>
-            </fieldset>
-          )}
+            {parking && !sg.added && (
+              <fieldset className="field">
+                <legend>Stationnement sur rue</legend>
+                {(['left', 'right'] as const).map((side) => (
+                  <label key={side} className="field">
+                    {side === 'left' ? 'Côté gauche (sens du tracé)' : 'Côté droit (sens du tracé)'}
+                    <select value={parking[side]} onChange={(e) => setParking(side, e.target.value as ParkingSide)}>
+                      {(Object.keys(PARKING_SIDE) as ParkingSide[]).map((v) => (
+                        <option key={v} value={v}>{PARKING_SIDE[v]}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <span className="note">Source : {PARKING_SOURCE[parking.source]}.</span>
+              </fieldset>
+            )}
+          </details>
         </>
       )}
+
+      <details className="card-section">
+        <summary>Nom et tracé</summary>
+        <label className="field">
+          Nom de la rue
+          <input
+            type="text"
+            defaultValue={sg.name}
+            key={sg.ref}
+            placeholder="Rue sans nom"
+            onBlur={(e) => e.target.value !== sg.name && addEdit({ kind: 'rename', segId: sg.ref, name: e.target.value.trim() })}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          />
+        </label>
+        <div className="actions">
+          <button
+            onClick={() =>
+              set({
+                tool: 'reshape',
+                reshapeSeg: sg.ref,
+                draft: { start: { kind: 'node', ref: net.nodeRefs[sg.from], at: sg.coords[0] }, via: [] },
+                selection: null,
+              })
+            }
+          >
+            Modifier le tracé
+          </button>
+        </div>
+      </details>
+
+      <div className="actions danger-zone">
+        <ConfirmButton label="Supprimer la rue" confirm="Confirmer la suppression" onConfirm={() => { addEdit({ kind: 'delete', segId: sg.ref }); set({ selection: null }) }} />
+      </div>
     </>
   )
 
@@ -330,7 +362,7 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
 
   return (
     <>
-      <h2>{streets.length ? streets.join(' / ') : 'Intersection'}</h2>
+      <h2 id="inspector-title">{streets.length ? streets.join(' / ') : 'Intersection'}</h2>
       {node.gateway && <p className="muted">Entrée du secteur : le trafic de l’extérieur passe ici.</p>}
       {(signal || stopped.size > 0) && (
         <div className="actions">
@@ -495,10 +527,10 @@ function BuildingCard({ net, id }: { net: ScenarioNetwork; id: number }) {
   const set = useStore((s) => s.set)
   const maxFloorM2 = useStore((s) => s.params.maxBuildingFloorM2)
   const b = net.buildings.find((x) => x.id === id)
-  if (!b) return <p className="muted">Cet immeuble est retiré dans ce scénario.</p>
+  if (!b) return <p id="inspector-title" className="muted">Cet immeuble est retiré dans ce scénario.</p>
   return (
     <>
-      <h2>{BUILDING_LABELS[b.kind]}</h2>
+      <h2 id="inspector-title">{BUILDING_LABELS[b.kind]}</h2>
       <p className="muted">Surface de plancher estimée : {fmt(b.floorM2)} m² (emprise au sol multipliée par le nombre d’étages d’OpenStreetMap).</p>
       {b.floorM2 > maxFloorM2 && <p className="note">La demande n’en compte que {fmt(maxFloorM2)} m², le maximum par immeuble des hypothèses du modèle.</p>}
       <p className="note">Retirer l’immeuble supprime les déplacements qui en partent ou qui y vont. Utile pour étudier une expropriation ou une démolition.</p>

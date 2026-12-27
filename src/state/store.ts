@@ -17,6 +17,9 @@ export type Job =
 export type MapView = 'car' | 'bike' | 'bus' | 'delta' | 'los'
 export type Tool = 'select' | 'addRoad' | 'addSignal' | 'addStop' | 'moveNode' | 'reshape'
 
+/** The tabs of the left panel, one per step of the work. */
+export type SidebarTab = 'secteur' | 'scenario' | 'resultats' | 'donnees'
+
 /** Where a road being drawn starts or ends: an existing node, a cut in a street, or a new dead end. */
 export type Anchor =
   | { kind: 'node'; ref: number; at: LngLat }
@@ -88,6 +91,8 @@ export interface Project {
 interface State extends Project {
   runs: Record<string, SectorRun>
   job: Job
+  /** Open tab of the left panel. Never saved. */
+  tab: SidebarTab
   hour: number
   view: MapView
   /** Pedestrian crossings layer on the map. */
@@ -130,6 +135,7 @@ export const useStore = create<State>((set, get) => ({
   calibrate: true,
   runs: {},
   job: { kind: 'idle' },
+  tab: 'secteur',
   hour: 8,
   view: 'car',
   showCrossings: true,
@@ -152,6 +158,12 @@ export const useStore = create<State>((set, get) => ({
   addEdits: (id, edits) => set((s) => patchUnit(s, id, (u) => ({ edits: edits.reduce((list, edit) => [...list.filter((e) => !sameTarget(e, edit)), edit], u.edits) }))),
   removeEdit: (index) => set((s) => patchUnit(s, s.activeId, (u) => ({ edits: u.edits.filter((_, i) => i !== index) }))),
 }))
+
+// A square picked on the map is imported from one tab, and the instructions of a tool are in another: open the one needed.
+useStore.subscribe((s, prev) => {
+  if (s.pickedTile && s.pickedTile !== prev.pickedTile) s.set({ tab: 'secteur' })
+  else if (s.tool !== 'select' && s.tool !== prev.tool) s.set({ tab: 'scenario' })
+})
 
 /** Changes the sector or the group `id`. */
 function patchUnit(s: Pick<Project, 'sectors' | 'groups'>, id: string | null, patch: (unit: Sector) => Partial<Sector>): Partial<Project> {

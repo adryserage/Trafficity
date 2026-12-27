@@ -93,7 +93,7 @@ describe('règle du jaune', () => {
   it('ne sert dans l’application qu’à la sélection et à l’action principale', () => {
     const yellow = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /var\(--marking(-soft)?\)/.test(m[2])).map((m) => m[1].trim())
     expect(yellow.toSorted()).toEqual(
-      ['::selection', 'button.primary', "button[aria-pressed='true']", '.picked', ".segmented-buttons button[aria-checked='true']", '.hour.current .bars'].toSorted(),
+      ['::selection', 'button.primary', "button[aria-pressed='true']", '.picked', ".segmented-buttons label:has(:checked),\n.segmented-buttons button[aria-selected='true']", '.hour.current .bars'].toSorted(),
     )
   })
 

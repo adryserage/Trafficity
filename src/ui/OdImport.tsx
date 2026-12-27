@@ -46,6 +46,24 @@ export function OdImport() {
           }}
         />
       </div>
+      <details>
+        <summary>Format de la matrice</summary>
+        <p className="note">
+          Fichier JSON au format trafficity-od, 20 Mo au plus : zones avec leur contour en longitude et latitude, puis lignes origine, destination, heure (0 à 23),
+          motif, mode et nombre de déplacements.
+        </p>
+      </details>
+      <details>
+        <summary>Comment la matrice entre dans le calcul</summary>
+        <p className="note">
+          Chaque cellule de demande suit la zone d’enquête qui contient son centre. Entre deux cellules couvertes, la matrice remplace le modèle heure par heure, puis le
+          choix modal du modèle répartit les personnes entre voiture, vélo et autobus. Une zone plus grande que le secteur n’y garde que la part de sa surface située
+          dans le secteur, à chaque bout d’un déplacement ; le reste de la zone compte comme l’extérieur. Une zone dont la part dans le secteur atteint le
+          seuil des hypothèses du modèle, ici {fmt1(params.odWholeZoneShare * 100)} %, y compte entière, sans porte. Une zone hors du secteur passe par la porte ouverte la plus
+          proche, le reste d’une zone coupée par les portes ouvertes situées dans la zone, et seuls les conducteurs y comptent. Le trafic qui traverse le secteur reste
+          au modèle.
+        </p>
+      </details>
       {od && totals ? (
         <>
           <p className="fit">
@@ -76,18 +94,6 @@ export function OdImport() {
       ) : (
         <p className="note">Sans matrice, toute la demande vient du modèle gravitaire, d’après les immeubles du secteur.</p>
       )}
-      <p className="note">
-        Chaque cellule de demande suit la zone d’enquête qui contient son centre. Entre deux cellules couvertes, la matrice remplace le modèle heure par heure, puis le
-        choix modal du modèle répartit les personnes entre voiture, vélo et autobus. Une zone plus grande que le secteur n’y garde que la part de sa surface située
-        dans le secteur, à chaque bout d’un déplacement ; le reste de la zone compte comme l’extérieur. Une zone dont la part dans le secteur atteint le
-        seuil des hypothèses du modèle, ici {fmt1(params.odWholeZoneShare * 100)} %, y compte entière, sans porte. Une zone hors du secteur passe par la porte ouverte la plus
-        proche, le reste d’une zone coupée par les portes ouvertes situées dans la zone, et seuls les conducteurs y comptent. Le trafic qui traverse le secteur reste
-        au modèle.
-      </p>
-      <p className="note">
-        Fichier JSON au format trafficity-od, 20 Mo au plus : zones avec leur contour en longitude et latitude, puis lignes origine, destination, heure (0 à 23),
-        motif, mode et nombre de déplacements.
-      </p>
     </section>
   )
 }

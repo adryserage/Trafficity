@@ -7,6 +7,9 @@ const HEIGHT = 64
 /** Simulated seconds per real second. ×1 is real time. */
 const SPEEDS = [0.5, 1, 2, 5, 10, 30]
 
+/** Hours each key moves by. */
+const HOUR_KEYS: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }
+
 /** The day hour by hour: car delay on the current network and in the scenario. Click an hour to show it on the map. */
 export function Timeline() {
   const run = useStore(activeRun)
@@ -18,7 +21,8 @@ export function Timeline() {
   const base = run.base?.hours ?? null
   const scenario = run.scenario?.hours ?? null
   const max = Math.max(1, ...(base ?? []).map((h) => h.carDelayHours), ...(scenario ?? []).map((h) => h.carDelayHours))
-  const focus = hovered ?? hour
+  const delays = (h: number) => (base ? `${fmt1(base[h].carDelayHours)} véh.-h${scenario ? ` actuel, ${fmt1(scenario[h].carDelayHours)} avec le scénario` : ''}` : null)
+  const shown = hovered ?? hour
 
   return (
     <div className="timeline">
@@ -47,7 +51,7 @@ export function Timeline() {
           )}
           {base && (
             <span className="readout">
-              {focus} h : {fmt1(base[focus].carDelayHours)} véh.-h{scenario ? ` actuel, ${fmt1(scenario[focus].carDelayHours)} avec le scénario` : ''}
+              {shown} h : {delays(shown)}
             </span>
           )}
         </div>
@@ -59,10 +63,12 @@ export function Timeline() {
           aria-valuemin={0}
           aria-valuemax={23}
           aria-valuenow={hour}
-          aria-valuetext={`${hour} h`}
+          aria-valuetext={base ? `${hour} h, retard des voitures : ${delays(hour)}` : `${hour} h`}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowRight') set({ hour: (hour + 1) % 24 })
-            if (e.key === 'ArrowLeft') set({ hour: (hour + 23) % 24 })
+            const next = e.key === 'Home' ? 0 : e.key === 'End' ? 23 : e.key in HOUR_KEYS ? (hour + HOUR_KEYS[e.key] + 24) % 24 : null
+            if (next === null) return
+            e.preventDefault()
+            set({ hour: next })
           }}
           onMouseLeave={() => setHovered(null)}
         >
@@ -70,13 +76,13 @@ export function Timeline() {
             const b = base ? (base[h].carDelayHours / max) * HEIGHT : 0
             const s = scenario ? (scenario[h].carDelayHours / max) * HEIGHT : 0
             return (
-              <button key={h} className={`hour${h === hour ? ' current' : ''}`} onClick={() => set({ hour: h })} onMouseEnter={() => setHovered(h)} tabIndex={-1} aria-label={`${h} h`}>
+              <div key={h} className={`hour${h === hour ? ' current' : ''}`} onClick={() => set({ hour: h })} onMouseEnter={() => setHovered(h)}>
                 <span className="bars" style={{ height: HEIGHT }}>
                   <span className="bar base" style={{ height: Math.max(b, base ? 1 : 0) }} />
                   {scenario && <span className="bar scenario" style={{ height: Math.max(s, 1) }} />}
                 </span>
                 <span className="hour-label">{h % 3 === 0 ? h : ''}</span>
-              </button>
+              </div>
             )
           })}
         </div>

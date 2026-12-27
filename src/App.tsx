@@ -16,12 +16,12 @@ export default function App() {
       <Sidebar />
       <main className="stage">
         <MapView />
-        <Inspector />
         <div className="map-bottom">
           <MapControls />
           <Timeline />
         </div>
       </main>
+      <Inspector />
       <Report />
     </div>
   )

@@ -11,6 +11,12 @@ Changes that users of Trafficity can see, version by version. Downloads are on t
 - The load of the streets stands out on the map of a sector. Buildings are neutral and take the colour of their kind when you zoom in, direction arrows show on the street you hover or select, and cycle lanes and tracks fade outside the "Vélos" tab.
 - In the left panel, a yellow button shows the next step: import the square, add a street, then open the report. Buttons of lesser weight, such as "Annuler" and "À propos", lose their border.
 - The interface uses five text sizes, and yellow only marks the selection and the main action. The application and the landing page share the same colours and the same sign before the name. `DESIGN.md` describes the whole.
+- The left panel is split into four tabs: "Secteur" (sector), "Scénario" (scenario), "Résultats" (results) and "Données" (data). Picking a square on the map opens "Secteur", and taking a tool opens "Scénario". The model assumptions and the driving of vehicles are at the bottom of "Données".
+- The file formats and the list of bus lines are folded and open on demand.
+
+### Fixed
+
+- The card of a street now counts trucks in the share of capacity used, and shows the same percentage as the popup on the map.
 
 ## 0.2.0 (2026-12-26)
 
