@@ -28,7 +28,7 @@ L'application est en français.
 
 ## Essayer un scénario
 
-Trafficity se découvre en essayant. Fermez une rue, ajoutez un feu à une intersection ou mettez une piste cyclable sur une rue. Le calcul repart de lui-même : la vue « Écart » de la carte montre où le trafic des voitures monte ou baisse, et les statistiques comparent les déplacements et les temps de parcours de chaque mode avec le réseau actuel. Un changement qui ne donne pas ce que vous espériez s'annule d'un clic, et vous en essayez un autre.
+Fermez une rue, ajoutez un feu à une intersection ou mettez une piste cyclable sur une rue. Le calcul repart de lui-même : la vue « Écart » de la carte montre où le trafic des voitures monte ou baisse, et les statistiques comparent les déplacements et les temps de parcours de chaque mode avec le réseau actuel. Un changement s'annule d'un clic.
 
 ![La fiche de la rue Saint-Hubert : volumes à 8 h dans chaque sens, part de la capacité, et changements possibles](docs/wiki/images/rue.png)
 

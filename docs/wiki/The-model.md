@@ -2,7 +2,7 @@
 
 # The model
 
-Trafficity computes a typical weekday, hour by hour, on a sector 1 km by 1 km. The computation follows the four classic steps of a transportation model: generate trips, distribute them between origins and destinations, choose a mode, then assign each trip to a path. This page describes each step and gives the default values. All of them can be changed in the "Hypothèses du modèle" (model assumptions) section of the left panel, and the report lists them.
+Trafficity computes a typical weekday, hour by hour, on a sector 1 km by 1 km. The computation follows the four classic steps of a transportation model: generate trips, distribute them between origins and destinations, choose a mode, then assign each trip to a path. All the default values below can be changed in the "Hypothèses du modèle" (model assumptions) section of the left panel, and the report lists them.
 
 ## The network
 

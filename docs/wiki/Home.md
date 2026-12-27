@@ -2,7 +2,7 @@
 
 # Trafficity
 
-Trafficity is free software for studying road traffic in Quebec. You pick a 1 km by 1 km sector on the map, Trafficity imports its streets from OpenStreetMap and simulates a typical weekday, hour by hour, for cars, bicycles, buses and trucks. You then change the network (close a street, change a direction, adjust a traffic signal, add a bike lane) and compare the result with the current network.
+Trafficity is free software for studying road traffic in Quebec. You pick a 1 km by 1 km sector on the map, Trafficity imports its streets from OpenStreetMap and simulates a typical weekday, hour by hour, for cars, bicycles, buses and trucks. You then change the network (close a street, change a direction, adjust a traffic signal, add a bike lane) and compare the result with the current network. Every assumption is visible in the interface and in the report, and you can change it.
 
 The application's interface is in French. These pages quote its labels as they appear on screen, with an English translation in parentheses.
 
@@ -25,7 +25,6 @@ A traffic question ("if this street becomes one-way, where does the traffic go?"
 - It does not simulate walking: the bicycle mode stands for all non-motorised trips.
 - Version 1 covers Quebec only. When OpenStreetMap lacks the information, default values follow Quebec's Highway Safety Code (Code de la sécurité routière).
 - It downloads no survey and no private schedule: Origin-Destination matrices, GTFS schedules and signal plans are imported from your own files.
-- It hides no value: every assumption is visible in the interface and in the report, and you can change it.
 
 ## Where to start
 

@@ -2,7 +2,7 @@
 
 # Désinstaller
 
-Comment retirer l'application de bureau Trafficity. La démo web n'installe rien : fermer l'onglet suffit.
+Les étapes ci-dessous retirent l'application de bureau. La démo web n'installe rien : fermer l'onglet suffit.
 
 La désinstallation ne touche jamais les fichiers de projet `.trafficity` que vous avez enregistrés vous-même, où qu'ils soient. Gardez-les ou supprimez-les à la main.
 

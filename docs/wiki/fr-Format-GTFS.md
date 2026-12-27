@@ -15,7 +15,7 @@ Le bouton « Fichier GTFS (.zip) » de la section « Horaires d'autobus (GTFS) �
 | `calendar.txt` | non | jours de service |
 | `calendar_dates.txt` | non | ajouts et retraits de jours (fériés) |
 
-Il faut au moins l'un de `calendar.txt` ou `calendar_dates.txt`. Il manque un fichier obligatoire : l'import est refusé et le message le nomme. Le zip est lu en continu : un gros `stop_times.txt` ne tient jamais en mémoire en entier.
+Il faut au moins l'un de `calendar.txt` ou `calendar_dates.txt`. S'il manque un fichier obligatoire, l'import est refusé et le message le nomme. Le zip est lu en continu : un gros `stop_times.txt` ne tient jamais en mémoire en entier.
 
 ## Colonnes obligatoires
 
@@ -28,7 +28,7 @@ Il faut au moins l'un de `calendar.txt` ou `calendar_dates.txt`. Il manque un fi
 | `calendar.txt` | `service_id`, `monday` à `sunday`, `start_date`, `end_date` |
 | `calendar_dates.txt` | `service_id`, `date`, `exception_type` |
 
-Il manque l'une de ces colonnes dans un fichier qui a au moins une rangée : l'import est refusé et le message nomme la colonne et le fichier. `stop_id` n'est pas exigé dans `stop_times.txt` quand ce fichier a `location_id` ou `location_group_id`.
+S'il manque l'une de ces colonnes dans un fichier qui a au moins une rangée, l'import est refusé et le message nomme la colonne et le fichier. `stop_id` n'est pas exigé dans `stop_times.txt` quand ce fichier a `location_id` ou `location_group_id`.
 
 ## Le jour retenu
 

@@ -2,7 +2,7 @@
 
 # Contribuer
 
-Trafficity avance grâce aux personnes qui l'utilisent : une idée, un résultat qui semble faux, un comptage local ou une correction de code aident tous. Voici le chemin d'une contribution.
+Vous pouvez aider avec une idée, un résultat qui semble faux, un comptage local ou une correction de code.
 
 ## 1. Commencer par une discussion
 
@@ -12,7 +12,7 @@ Une idée, une question ou un résultat surprenant se discute d'abord dans les [
 - ce que vous attendiez et ce que Trafficity a donné ;
 - pour une idée, le problème qu'elle règle et pour qui.
 
-La discussion permet de vérifier que l'idée va dans le sens du projet avant que quelqu'un y passe du temps.
+La discussion sert à vérifier que l'idée va dans le sens du projet avant que quelqu'un y passe du temps.
 
 ## 2. Ouvrir une issue
 

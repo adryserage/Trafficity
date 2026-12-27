@@ -671,7 +671,7 @@ export function MapView() {
 
   return (
     <>
-      <div ref={container} className="map" role="application" aria-label="Carte : cliquez une case pour importer un secteur, puis une rue, une intersection ou un immeuble pour le modifier" />
+      <div ref={container} className="map" role="application" aria-label="Carte : cliquez sur une case pour importer un secteur, puis une rue, une intersection ou un immeuble pour le modifier" />
       <output ref={clockRef} className="sim-clock" aria-label="Heure simulée" />
     </>
   )

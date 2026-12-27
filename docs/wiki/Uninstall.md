@@ -2,7 +2,7 @@
 
 # Uninstall
 
-How to remove the Trafficity desktop application. The web demo installs nothing: closing the tab is enough.
+The steps below remove the desktop application. The web demo installs nothing: closing the tab is enough.
 
 Uninstalling never touches the `.trafficity` project files you saved yourself, wherever you put them. Keep or delete them by hand.
 

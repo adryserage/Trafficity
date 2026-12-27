@@ -2,7 +2,7 @@
 
 # Contributing to Trafficity
 
-Thank you for your interest in Trafficity. This file explains how to run the project, what to check before proposing a change and what happens to your proposal. Participation follows the [code of conduct](CODE_OF_CONDUCT.md). You can write in English or French.
+Thank you for your interest in Trafficity. Participation follows the [code of conduct](CODE_OF_CONDUCT.md). You can write in English or French.
 
 ## Run the project
 
