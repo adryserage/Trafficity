@@ -476,7 +476,18 @@ describe('animation : autobus et modes de l’affectation', () => {
         const gtfs = timetable('R', perHour, '24')
         expect(shown([line(ways, gtfs), line([...ways].reverse(), gtfs, 2)])).toHaveLength(shown([line(ways, gtfs)]).length)
       }),
-      { examples: [[[1003], 30]] },
+      { examples: [[[1003], 30], [[1001, 1005], 78]] },
+    )
+  })
+
+  it('propriété : l’ordre des rues d’une ligne ne change pas ses trajets', () => {
+    const reordered = someWays.chain((ways) => fc.tuple(fc.constant(ways), fc.shuffledSubarray(ways, { minLength: ways.length })))
+    fc.assert(
+      fc.property(reordered, frequency, ([ways, other], perHour) => {
+        const gtfs = timetable('R', perHour, '24')
+        expect(shown([line(other, gtfs)])).toEqual(shown([line(ways, gtfs)]))
+      }),
+      { examples: [[[[1001, 1005], [1005, 1001]], 78]] },
     )
   })
 
