@@ -429,10 +429,6 @@ details.panel-section[open] summary {
   gap: 6px;
 }
 
-.source-list button {
-  justify-content: space-between;
-}
-
 .count {
   margin-left: auto;
   padding: 0 7px;
