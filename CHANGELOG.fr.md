@@ -4,6 +4,13 @@
 
 Les changements visibles pour les utilisateurs de Trafficity, version par version. Les téléchargements sont sur la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
+## Non publié
+
+### Modifié
+
+- Le panneau de gauche est découpé en quatre onglets : « Secteur », « Scénario », « Résultats » et « Données ». Choisir une case sur la carte ouvre « Secteur », et prendre un outil ouvre « Scénario ». Les hypothèses du modèle et la conduite des véhicules sont au bas de « Données ».
+- Les formats de fichiers et la liste des lignes d'autobus sont repliés et s'ouvrent à la demande.
+
 ## 0.2.0 (2026-12-26)
 
 ### Ajouté
