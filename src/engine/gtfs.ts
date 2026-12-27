@@ -189,6 +189,7 @@ export function isBusRouteType(type: string | undefined): boolean {
 }
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+const DAY_MS = 86_400_000
 const parseDate = (d: string) => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(4, 6)) - 1, Number(d.slice(6, 8))))
 const isoDate = (d: Date) => d.toISOString().slice(0, 10)
 const compactDate = (d: Date) => isoDate(d).replaceAll('-', '')
@@ -227,15 +228,38 @@ function typicalDate(calendar: Record<string, string>[], exceptions: Record<stri
   if (!first || !last) throw new Error('Ce GTFS n’a ni calendar.txt ni calendar_dates.txt exploitable.')
   const tally = new Map<string, { count: number; date: Date; services: Set<string> }>()
   // Compared as instants: past the year 9999, the text of a date sorts before every `last`.
-  const end = parseDate(last).getTime()
-  for (let d = parseDate(first); d.getTime() <= end; d = new Date(d.getTime() + 86_400_000)) {
-    if (d.getUTCDay() !== 2 && d.getUTCDay() !== 3) continue
-    const services = activeServices(calendar, exceptions, d)
-    if (services.size === 0) continue
-    const id = JSON.stringify([...services].sort())
-    const entry = tally.get(id)
-    if (entry) entry.count++
-    else tally.set(id, { count: 1, date: d, services })
+  const start = parseDate(first).getTime()
+  const end = parseDate(last).getTime() + DAY_MS
+  // The running services change only where a row of the calendar starts or ends, or around an exception.
+  const changes = new Set([start, end])
+  const addChange = (text: string, after: number) => {
+    const t = parseDate(text).getTime() + after
+    if (t >= start && t <= end) changes.add(t)
+  }
+  for (const c of calendar) {
+    addChange(c.start_date, 0)
+    addChange(c.end_date, DAY_MS)
+  }
+  for (const { date } of exceptions) {
+    if (!isDate(date)) continue
+    addChange(date, 0)
+    addChange(date, DAY_MS)
+  }
+  const bounds = [...changes].sort((a, b) => a - b)
+  for (let i = 1; i < bounds.length; i++) {
+    const [from, to] = [bounds[i - 1], bounds[i]]
+    // Between two changes only the day of the week matters: its first date stands for all of them.
+    for (let t = from; t < Math.min(to, from + 7 * DAY_MS); t += DAY_MS) {
+      const d = new Date(t)
+      if (d.getUTCDay() !== 2 && d.getUTCDay() !== 3) continue
+      const services = activeServices(calendar, exceptions, d)
+      if (services.size === 0) continue
+      const id = JSON.stringify([...services].sort())
+      const days = Math.ceil((to - t) / (7 * DAY_MS))
+      const entry = tally.get(id)
+      if (entry) entry.count += days
+      else tally.set(id, { count: days, date: d, services })
+    }
   }
   const best = [...tally.values()].sort((a, b) => b.count - a.count || a.date.getTime() - b.date.getTime())[0]
   if (!best) throw new Error('Ce GTFS n’a aucun service un mardi ou un mercredi.')
