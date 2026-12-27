@@ -68,6 +68,7 @@ export function MapView() {
   const pickedTile = useStore((s) => s.pickedTile)
   const playing = useStore((s) => s.playing)
   const mapReady = useStore((s) => s.mapReady)
+  const drawing = useStore((s) => s.draft !== null)
   const tool = useStore((s) => s.tool)
 
   const net: ScenarioNetwork | null = useMemo(() => (sector ? applyEdits(sector.network, sector.edits) : null), [sector])
@@ -507,7 +508,6 @@ export function MapView() {
       if (e.key === 'Escape') {
         if (s.tool !== 'select' || s.draft || s.pickedTile) s.set({ tool: 'select', draft: null, reshapeSeg: null, pendingNode: null, pickedTile: null })
         else s.set({ selection: null })
-        source(map, 'pending')?.setData(empty())
       } else if (e.key === 'Enter' && s.draft && !target?.closest('button, a, summary, input')) {
         e.preventDefault()
         if (s.tool === 'reshape') finishReshape(s.draft.via)
@@ -516,7 +516,6 @@ export function MapView() {
           useStore.setState({ draft: { ...s.draft, via: s.draft.via.slice(0, -1) } })
           finishRoad({ kind: 'free', at: last })
         }
-        source(map, 'pending')?.setData(empty())
       }
     }
     window.addEventListener('keydown', onKey)
@@ -632,13 +631,13 @@ export function MapView() {
     })
   }, [net, tool, mapReady])
 
-  // First point of a road being drawn, or the intersection being moved.
+  // The intersection being moved. The line of a road being drawn (`drawPending`) goes with its draft, whatever ends it.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
     const n = pendingNode !== null ? net?.nodes[pendingNode] : null
     source(map, 'pending')?.setData(n ? { type: 'Feature', geometry: { type: 'Point', coordinates: [n.lon, n.lat] }, properties: {} } : empty())
-  }, [pendingNode, net, mapReady])
+  }, [pendingNode, drawing, net, mapReady])
 
   // A tool works on the map: the keyboard goes there with it.
   useEffect(() => {

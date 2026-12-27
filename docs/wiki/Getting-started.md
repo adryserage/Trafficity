@@ -59,7 +59,7 @@ Click a street to see its volumes at the selected hour, in each direction, and t
 Everything on this page can be done without a mouse.
 
 - Tab moves the focus to the map, and a target marks its centre. The arrow keys move the map, in small steps with Shift; + and − zoom. Enter or Space picks what is under the target: a square, a street, an intersection or a building.
-- The "Rues et intersections" (streets and intersections) section of the left panel lists the same streets and intersections. Type a name in "Filtrer par nom de rue" (filter by street name), with or without accents, then open the card with Enter.
+- The "Rues et intersections" (streets and intersections) section of the left panel lists the same streets and intersections. Type a name in "Filtrer par nom de rue" (filter by street name), with or without accents, then open the card with Enter. Past 50 names, "Précédents" (previous) and "Suivants" (next) go through the list.
 - While drawing a line, Space adds a point and Enter finishes. Esc cancels the tool, closes the card or closes the report.
 - The arrow keys switch tabs and, on the chart at the bottom, change the hour.
 

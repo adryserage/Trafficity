@@ -13,7 +13,7 @@ export interface ListEntry {
   detail: string
 }
 
-/** Entries shown per list; the filter reaches the others. */
+/** Entries shown at once in a list. */
 export const LIST_ROWS = 50
 
 /** Text compared by the filter: without accents, capitals or punctuation, so "sacre coeur" finds "Sacré-Cœur". */
@@ -54,6 +54,13 @@ export function streetList(net: ScenarioNetwork): { streets: ListEntry[]; crossi
     crossings.push({ id: node, ref: net.nodeRefs[node], name: names(node) || 'Intersection', detail: `${control}, ${segments.length} tronçons` })
   }
   return { streets: streets.sort(byName), crossings: crossings.sort(byName) }
+}
+
+/** One page of a list, from 0; past the end, the last one. The filter cannot tell namesakes apart: only the pages reach them all. */
+export function pageOf(entries: ListEntry[], page: number): { rows: ListEntry[]; page: number; last: number } {
+  const last = Math.max(0, Math.ceil(entries.length / LIST_ROWS) - 1)
+  const current = Math.min(page, last)
+  return { rows: entries.slice(current * LIST_ROWS, (current + 1) * LIST_ROWS), page: current, last }
 }
 
 export function filterList(entries: ListEntry[], query: string): ListEntry[] {

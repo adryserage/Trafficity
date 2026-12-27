@@ -59,7 +59,7 @@ Cliquez sur une rue pour voir ses volumes à l'heure choisie, dans chaque sens, 
 Tout le parcours de cette page se fait sans souris.
 
 - Tab amène le focus sur la carte ; une mire en marque le centre. Les flèches déplacent la carte, à petits pas avec Maj ; + et − zooment. Entrée ou Espace choisit ce qui est sous la mire : une case, une rue, une intersection ou un immeuble.
-- La section « Rues et intersections » du panneau de gauche donne les mêmes rues et intersections en liste. Tapez un nom dans « Filtrer par nom de rue », avec ou sans accents, puis ouvrez la fiche avec Entrée.
+- La section « Rues et intersections » du panneau de gauche donne les mêmes rues et intersections en liste. Tapez un nom dans « Filtrer par nom de rue », avec ou sans accents, puis ouvrez la fiche avec Entrée. Au-delà de 50 noms, « Précédents » et « Suivants » parcourent la liste.
 - Pendant un tracé, Espace place un point et Entrée termine. Échap annule l'outil, ferme la fiche ou ferme le rapport.
 - Les flèches changent d'onglet et, sur le graphique du bas, d'heure.
 

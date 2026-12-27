@@ -5,7 +5,9 @@ import { createServer, type ViteDevServer } from 'vite'
 import type * as Client from './sim/client'
 import type * as Store from './state/store'
 import { gridResponse, LAT0, LON0, STEP } from './engine/engine.fixtures'
+import { applyEdits } from './engine/graph'
 import { tileAt, tileBbox } from './state/tiles'
+import { LIST_ROWS, streetList } from './ui/streetList'
 
 // The app in Google Chrome, driven by the keyboard alone: no test here may call `click`, `hover`, `check` or `mouse`.
 // Nothing leaves the machine: the map style is empty, OpenStreetMap answers with the test grid, the rest is cut off.
@@ -13,7 +15,7 @@ import { tileAt, tileBbox } from './state/tiles'
 declare global {
   interface Window {
     __trafficity: { useStore: typeof Store.useStore; simulationClient: typeof Client.simulationClient }
-    __trafficityMap: { project(at: [number, number]): { x: number; y: number }; getZoom(): number; isMoving(): boolean }
+    __trafficityMap: { project(at: [number, number]): { x: number; y: number }; getZoom(): number; isMoving(): boolean; getSource(id: string): { getData(): Promise<GeoJSON.GeoJSON> } }
   }
 }
 
@@ -212,12 +214,12 @@ describe('accessibilité dans le navigateur', () => {
     expect(await timeline.getAttribute('aria-valuetext')).toMatch(/^8 h, retard des voitures : [\d\s]+,\d véh\.-h actuel, [\d\s]+,\d avec le scénario$/)
     expect(await timeline.locator('button, a, input, [tabindex], [role]').count()).toBe(0)
 
-    // Without a filter, each list stops at 50 entries and the total says there are more.
+    // Without a filter, each list shows 50 entries at a time and the total says there are more.
     await openFromList(page, 'Rues', ' ')
     expect(await page.getByRole('list', { name: 'Rues' }).getByRole('button').count()).toBe(50)
     const total = await page.evaluate(() => window.__trafficity.useStore.getState().sectors[0].network.segments.length)
     expect(total).toBeGreaterThan(50)
-    expect(await page.locator('details', { hasText: 'Filtrer par nom de rue' }).getByRole('status').textContent()).toContain(`${total} tronçons`)
+    expect(await page.locator('details', { hasText: 'Filtrer par nom de rue' }).getByRole('status').first().textContent()).toContain(`${total} tronçons`)
 
     // Escape works from a view, a radio button, as from the map.
     await openFromList(page, 'Rues', 'rangee 1')
@@ -262,7 +264,14 @@ describe('accessibilité dans le navigateur', () => {
     await page.keyboard.press('Enter')
     expect(await state()).toMatchObject({ tool: 'select', via: null, edits: ['reshape'] })
 
-    // With a line in progress, Enter on a button is that button's, not the end of the line.
+    /** Points and lines of the provisional line drawn on the map. */
+    const pending = () => page.evaluate(async () => {
+      const data = await window.__trafficityMap.getSource('pending').getData()
+      return data.type === 'FeatureCollection' ? data.features.length : 1
+    })
+    await expect.poll(pending).toBe(0)
+
+    // With a line in progress, Enter on a button is that button's, not the end of the line. The line leaves the map with it.
     await tabTo(page, page.getByRole('button', { name: 'Ajouter une rue' }), 'Shift+Tab')
     await page.keyboard.press('Enter')
     await focused(canvas(page))
@@ -270,9 +279,22 @@ describe('accessibilité dans le navigateur', () => {
     await page.keyboard.press('ArrowUp')
     await page.waitForFunction(() => !window.__trafficityMap.isMoving())
     await page.keyboard.press('Shift+ArrowRight')
+    await expect.poll(pending).toBe(2)
     await tabTo(page, page.getByRole('button', { name: 'Annuler la rue' }), 'Shift+Tab')
     await page.keyboard.press('Enter')
     expect(await state()).toMatchObject({ tool: 'select', via: null, edits: ['reshape'] })
+    await expect.poll(pending).toBe(0)
+
+    // So it does when an entry of the list is chosen instead.
+    await page.keyboard.press('Enter')
+    await focused(canvas(page))
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Shift+ArrowRight')
+    await expect.poll(pending).toBe(2)
+    await openFromList(page, 'Rues', 'rangee 1')
+    expect(await state()).toMatchObject({ tool: 'select', via: null, edits: ['reshape'] })
+    await expect.poll(pending).toBe(0)
+    await page.keyboard.press('Escape')
 
     await openFromList(page, 'Intersections', 'colonne 2')
     await tabTo(page, page.getByRole('button', { name: 'Déplacer l’intersection' }))
@@ -291,6 +313,46 @@ describe('accessibilité dans le navigateur', () => {
     await page.keyboard.press('Enter')
     await focused(canvas(page))
     expect((await state()).edits).toContain('delete')
+    await page.context().close()
+  })
+
+  it('atteint au clavier le dernier de plus de 50 homonymes, dans les deux listes', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    // The grid twice, without a name: the filter cannot tell one street or intersection from another.
+    const network = await page.evaluate(() => {
+      const { sectors, updateSector } = window.__trafficity.useStore.getState()
+      const { nodes, segments, ...rest } = sectors[0].network
+      const copies = segments.map((sg) => ({ ...sg, id: sg.id + segments.length, from: sg.from + nodes.length, to: sg.to + nodes.length }))
+      const doubled = { ...rest, nodes: [...nodes, ...nodes], segments: [...segments, ...copies].map((sg) => ({ ...sg, name: '' })) }
+      updateSector(sectors[0].id, { network: doubled })
+      return doubled
+    })
+    const expected = streetList(applyEdits(network, []))
+    for (const [part, entries, query] of [['Rues', expected.streets, 'sans nom'], ['Intersections', expected.crossings, 'intersection']] as const) {
+      expect(entries.length).toBeGreaterThan(LIST_ROWS)
+      expect(new Set(entries.map((e) => e.name)).size).toBe(1)
+      await openFromList(page, part, query)
+      await page.keyboard.press('Escape')
+      const pages = page.getByRole('group', { name: `Pages de la liste ${part}` })
+      await expectNoSeriousViolation(page, `pages, ${part}`)
+      await expectLargeTargets(page, `pages, ${part}`)
+      const next = pages.getByRole('button', { name: 'Suivants' })
+      await tabTo(page, next, 'Shift+Tab')
+      // One press more than there are pages: the last one stays, and the button keeps the focus.
+      for (let i = 0; i < Math.ceil(entries.length / LIST_ROWS); i++) await page.keyboard.press('Enter')
+      expect(await isFocused(next)).toBe(true)
+      expect(await pages.getByRole('status').textContent()).toMatch(new RegExp(`à ${entries.length} sur ${entries.length}$`))
+      await tabTo(page, page.getByRole('list', { name: part }).getByRole('button').last())
+      await page.keyboard.press('Enter')
+      await focused(page.locator('.inspector'))
+      expect(await page.evaluate(() => window.__trafficity.useStore.getState().selection?.id)).toBe(entries.at(-1)!.id)
+      await page.keyboard.press('Escape')
+      // Another filter starts again from the first page.
+      await openFromList(page, part, query.slice(1))
+      expect(await pages.getByRole('status').textContent()).toMatch(/^1 à 50 sur/)
+      await page.keyboard.press('Escape')
+    }
     await page.context().close()
   })
 

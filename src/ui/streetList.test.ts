@@ -4,7 +4,7 @@ import { bbox, gridResponse } from '../engine/engine.fixtures'
 import { applyEdits } from '../engine/graph'
 import { buildNetwork } from '../engine/osm'
 import type { Edit } from '../engine/types'
-import { filterList, searchKey, streetList, type ListEntry } from './streetList'
+import { filterList, LIST_ROWS, pageOf, searchKey, streetList, type ListEntry } from './streetList'
 
 const network = buildNetwork(gridResponse(), bbox)
 const list = (edits: Edit[] = []) => streetList(applyEdits(network, edits))
@@ -42,6 +42,23 @@ describe('filtre de la liste des rues', () => {
         for (const e of all) expect(kept.includes(e)).toBe(searchKey(e.name).includes(searchKey(query)))
         expect(filterList(all, '')).toEqual(all)
       }),
+    )
+  })
+})
+
+describe('pages de la liste', () => {
+  it('propriété : homonymes compris, chaque entrée est sur une page et une seule, dans l’ordre, 50 au plus par page', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 260 }), (total) => {
+        const all = Array.from({ length: total }, (_, id) => entry('Rue sans nom', id))
+        const { last } = pageOf(all, 0)
+        const pages = Array.from({ length: last + 1 }, (_, i) => pageOf(all, i).rows)
+        expect(pages.flat()).toEqual(all)
+        expect(pages.every((rows) => rows.length <= LIST_ROWS)).toBe(true)
+        // A page past the end, after an edit shortened the list, is the last one.
+        expect(pageOf(all, last + 3)).toEqual(pageOf(all, last))
+      }),
+      { examples: [[50], [51], [0]] },
     )
   })
 })

@@ -71,12 +71,13 @@ a.button {
   text-align: left;
 }
 
-button:hover:not(:disabled),
+button:hover:not(:disabled, [aria-disabled='true']),
 a.button:hover {
   border-color: var(--ink);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -347,6 +348,10 @@ details.panel-section[open] summary {
 .sector-list li.active .sector {
   border-color: var(--ink);
   background: var(--raised);
+}
+
+.list-pages {
+  align-items: center;
 }
 
 .street-list {
