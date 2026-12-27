@@ -6,6 +6,8 @@ Trafficity est un logiciel libre d'étude de la circulation routière au Québec
 
 Toutes les hypothèses du modèle sont affichées dans l'interface, et on peut les modifier.
 
+Le projet expliqué en une page : [adryserage.github.io/Trafficity](https://adryserage.github.io/Trafficity/).
+
 On peut l'essayer dans le navigateur, sans rien installer : [démo web](https://trafficity-quebec.vercel.app/?utm_source=github&utm_campaign=readme) (10 secteurs au plus, pas d'enregistrement dans un fichier). L'application complète s'installe depuis la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
 ![Vues de pages de la démo web](https://trafficity-osm.pages.dev/api/stats/visites.svg?lang=fr)

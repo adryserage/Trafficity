@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<script>document.documentElement.classList.add('js')</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trafficity: what if we closed this street?</title>
+<meta name="description" content="Trafficity simulates a day of traffic in your part of Quebec and shows what a change moves, street by street. Free software.">
+<meta property="og:title" content="What if we closed this street?">
+<meta property="og:description" content="A day of traffic in Quebec, simulated street by street. Free software.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://adryserage.github.io/Trafficity/en/">
+<meta property="og:locale" content="en_CA">
+<meta property="og:image" content="https://adryserage.github.io/Trafficity/partage-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://adryserage.github.io/Trafficity/en/">
+<link rel="alternate" hreflang="fr" href="https://adryserage.github.io/Trafficity/">
+<link rel="alternate" hreflang="en" href="https://adryserage.github.io/Trafficity/en/">
+<link rel="icon" href="../favicon.svg">
+<link rel="preload" href="../public-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../page.css">
+</head>
+<body>
+<header><b>Trafficity</b><nav class="row"><a href="../" lang="fr" hreflang="fr">Français</a><a href="https://github.com/adryserage/Trafficity/wiki">Guide</a><a href="https://github.com/adryserage/Trafficity">Source code</a></nav><a href="https://trafficity-quebec.vercel.app/">Try it</a></header>
+<main>
+<div id="journey">
+ <div id="stage"><canvas id="map" role="img" aria-label="Animated map of an area of Plateau-Mont-Royal: moving dots show car traffic"></canvas><div id="label" hidden></div><div id="clock" aria-hidden="true">5:00</div></div>
+ <div id="steps">
+  <section class="step" data-h="5"><div><h1>What if we closed this street?</h1><p>Trafficity simulates a day of traffic in your neighbourhood, then shows what a change moves, street by street. Scroll: the day begins.</p><a class="btn" href="https://trafficity-quebec.vercel.app/">Try it in your browser</a></div></section>
+  <section class="step" data-h="6.4"><div><h2>Pick a square kilometre.</h2><p>This is Plateau-Mont-Royal in Montréal: <strong>274 street segments, 2,204 buildings, 31 traffic lights</strong>. Trafficity reads them from OpenStreetMap and open data. Anywhere in Quebec, you pick a square on the map and import it.</p></div></section>
+  <section class="step" data-h="7.7"><div><h2>The city gets moving.</h2><p>The engine estimates trips from the buildings and from the entry points of the area. It splits them between car, bicycle and bus, then assigns them to the streets, hour by hour.</p><p>At 8 a.m.: <strong>6,253 trips by car</strong>. Red dots move where a street is almost full.</p></div></section>
+  <section class="step" data-h="8.2" id="act"><div><h2>Your turn. Close Boulevard Saint-Laurent.</h2><p>A single 276-metre segment, north of Avenue du Mont-Royal. The 1,123 cars that use it between 8 and 9 a.m. will have to find another way.</p><button class="btn" id="close" type="button">Close the street</button><p id="now" role="status"></p></div></section>
+  <section class="step" data-h="16" data-closed><div><h2>The real trouble comes at 4 p.m.</h2><div class="big">+29%</div><p>more time lost by cars, against 16% at 8 a.m. Rue Saint-Dominique and Rue De Bullion each take <strong>over 300 more cars per hour</strong> on their most affected segment.</p><p>Red: more cars. Blue: fewer.</p></div></section>
+  <section class="step" data-h="23" data-closed><div><h2>Night falls. The idea can still change.</h2><p>Reopen the street, change its direction, add a traffic light or a bike lane: the day is computed again. When the result suits you, the study report gathers the changes, the figures and every assumption.</p><div class="row"><button class="btn" id="again" type="button">Reopen the street</button></div></div></section>
+ </div>
+</div>
+<div id="day"><label for="hour">Time lost by cars, hour by hour</label><div id="bars" aria-hidden="true"></div><input id="hour" type="range" min="5" max="23" step="1" value="5"></div>
+<div class="after">
+ <div class="grid"><h2>To discuss a street with figures</h2><dl>
+  <div><dt>Residents</dt><dd>See what a project changes on your street, and what it moves to your neighbours’.</dd></div>
+  <div><dt>Elected officials and municipal staff</dt><dd>Compare a closure, a one-way street or a bike lane before debating it.</dd></div>
+  <div><dt>Planners and engineers</dt><dd>Get a first look at an area before the detailed study, with your own counts, GTFS schedules, signal plans and origin-destination matrix.</dd></div>
+  <div><dt>Students</dt><dd>Understand how a traffic model reaches its results.</dd></div></dl></div>
+ <div class="grid"><h2>Where the figures come from</h2><dl>
+  <div><dt>The network</dt><dd>OpenStreetMap: streets, directions, lanes, buildings, shops, bus lines. Where it gives no speed limit, the model follows the Quebec Highway Safety Code.</dd></div>
+  <div><dt>The counts</dt><dd>You can compare the result with the counts published by the City of Montréal and the Quebec transport ministry. The GEH statistic measures the gap: under 5 is considered a good match.</dd></div>
+  <div><dt>The assumptions</dt><dd>Speed, capacity, share of each mode: the application shows every assumption, and you can change it.</dd></div></dl></div>
+ <div class="grid"><h2>What Trafficity does not do</h2><dl>
+  <div><dt>Sign a study</dt><dd>It gives a first look. It does not replace a traffic study signed by an engineer.</dd></div>
+  <div><dt>Predict the future</dt><dd>The model describes a typical weekday. The example on this page is not calibrated on counts.</dd></div>
+  <div><dt>Leave Quebec</dt><dd>Version 1 covers the province only, and the application itself is in French.</dd></div></dl></div>
+</div>
+<div class="end"><h2>What about your street?</h2><div class="row"><a class="btn" href="https://trafficity-quebec.vercel.app/">Try it in your browser</a><a href="https://github.com/adryserage/Trafficity/releases">Install on Windows, macOS or Linux</a><a href="https://github.com/adryserage/Trafficity/blob/main/CONTRIBUTING.md">Contribute</a><a href="../" lang="fr" hreflang="fr">Français</a></div>
+<small>Free software under the AGPL-3.0 licence. Web demo: 10 areas at most, no saving to a file. Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL), City of Montréal and Quebec Ministry of Transportation and Sustainable Mobility (CC-BY 4.0). The results on this page come from the Trafficity 0.2.0 engine; the moving dots illustrate those volumes.</small></div>
+</main>
+<script type="module" src="../page.js" onerror="document.documentElement.classList.remove('js')"></script>
+</body>
+</html>

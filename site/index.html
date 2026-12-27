@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<script>document.documentElement.classList.add('js')</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trafficity : et si on fermait cette rue ?</title>
+<meta name="description" content="Trafficity simule une journée de circulation dans votre quartier au Québec et montre ce qu’un changement déplace, rue par rue. Logiciel libre.">
+<meta property="og:title" content="Et si on fermait cette rue ?">
+<meta property="og:description" content="Une journée de circulation au Québec, simulée rue par rue. Logiciel libre.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://adryserage.github.io/Trafficity/">
+<meta property="og:locale" content="fr_CA">
+<meta property="og:image" content="https://adryserage.github.io/Trafficity/partage.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://adryserage.github.io/Trafficity/">
+<link rel="alternate" hreflang="fr" href="https://adryserage.github.io/Trafficity/">
+<link rel="alternate" hreflang="en" href="https://adryserage.github.io/Trafficity/en/">
+<link rel="icon" href="favicon.svg">
+<link rel="preload" href="public-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<header><b>Trafficity</b><nav class="row"><a href="en/" lang="en" hreflang="en">English</a><a href="https://github.com/adryserage/Trafficity/wiki">Guide</a><a href="https://github.com/adryserage/Trafficity">Code source</a></nav><a href="https://trafficity-quebec.vercel.app/">Essayer</a></header>
+<main>
+<div id="journey">
+ <div id="stage"><canvas id="map" role="img" aria-label="Carte animée d’un secteur du Plateau-Mont-Royal : les points en mouvement montrent la circulation"></canvas><div id="label" hidden></div><div id="clock" aria-hidden="true">5 h</div></div>
+ <div id="steps">
+  <section class="step" data-h="5"><div><h1>Et si on fermait cette rue ?</h1><p>Trafficity simule une journée de circulation dans votre quartier, puis montre ce qu’un changement déplace, rue par rue. Défilez : la journée commence.</p><a class="btn" href="https://trafficity-quebec.vercel.app/">Essayer dans le navigateur</a></div></section>
+  <section class="step" data-h="6.4"><div><h2>Choisissez un kilomètre carré.</h2><p>Ici, le Plateau-Mont-Royal : <strong>274 tronçons, 2 204 immeubles, 31 feux</strong>. Trafficity les lit dans OpenStreetMap et les données ouvertes. Partout au Québec, vous choisissez une case sur la carte et vous l’importez.</p></div></section>
+  <section class="step" data-h="7.7"><div><h2>La ville se met en route.</h2><p>Le moteur estime les départs à partir des immeubles et des entrées du secteur. Il répartit les trajets entre voiture, vélo et autobus, puis les place dans les rues, heure par heure.</p><p>À 8 h : <strong>6 253 déplacements en voiture</strong>. Les points rouges roulent là où la rue est presque pleine.</p></div></section>
+  <section class="step" data-h="8.2" id="act"><div><h2>À vous. Fermez le boulevard Saint-Laurent.</h2><p>Un seul tronçon de 276 mètres, au nord de l’avenue du Mont-Royal. Les 1 123 voitures qui y passent entre 8 h et 9 h devront trouver un autre chemin.</p><button class="btn" id="close" type="button">Fermer la rue</button><p id="now" role="status"></p></div></section>
+  <section class="step" data-h="16" data-closed><div><h2>Le vrai problème arrive à 16 h.</h2><div class="big">+29 %</div><p>de temps perdu par les voitures, contre +16 % à 8 h. La rue Saint-Dominique et la rue De Bullion reçoivent <strong>plus de 300 voitures de plus par heure</strong> sur leur tronçon le plus touché.</p><p>Rouge : plus de voitures. Bleu : moins.</p></div></section>
+  <section class="step" data-h="23" data-closed><div><h2>La nuit tombe. L’idée peut encore changer.</h2><p>Rouvrez la rue, changez son sens, ajoutez un feu ou une piste cyclable : la journée se recalcule. Quand le résultat vous convient, le rapport d’étude réunit les changements, les chiffres et toutes les hypothèses.</p><div class="row"><button class="btn" id="again" type="button">Rouvrir la rue</button></div></div></section>
+ </div>
+</div>
+<div id="day"><label for="hour">Temps perdu par les voitures, heure par heure</label><div id="bars" aria-hidden="true"></div><input id="hour" type="range" min="5" max="23" step="1" value="5"></div>
+<div class="after">
+ <div class="grid"><h2>Pour discuter d’une rue avec des chiffres</h2><dl>
+  <div><dt>Résidents</dt><dd>Voir ce qu’un projet change devant chez vous, et ce qu’il déplace chez les voisins.</dd></div>
+  <div><dt>Élus et équipes municipales</dt><dd>Comparer une fermeture, un sens unique ou une piste cyclable avant d’en débattre.</dd></div>
+  <div><dt>Urbanistes et ingénieurs</dt><dd>Dégrossir un secteur avant l’étude détaillée, avec vos comptages, vos horaires GTFS, vos plans de feux et votre matrice origine-destination.</dd></div>
+  <div><dt>Étudiants</dt><dd>Comprendre comment un modèle de circulation arrive à ses résultats.</dd></div></dl></div>
+ <div class="grid"><h2>D’où viennent les chiffres</h2><dl>
+  <div><dt>Le réseau</dt><dd>OpenStreetMap : rues, sens, voies, immeubles, commerces, lignes d’autobus. Quand la limite de vitesse manque, le modèle suit le Code de la sécurité routière.</dd></div>
+  <div><dt>Les comptages</dt><dd>Vous pouvez comparer le résultat aux comptages publiés par la Ville de Montréal et le ministère des Transports. L’indice GEH mesure l’écart : sous 5, l’accord est jugé bon.</dd></div>
+  <div><dt>Les hypothèses</dt><dd>Vitesse, capacité, part de chaque mode : l’application affiche chaque hypothèse, et vous pouvez la changer.</dd></div></dl></div>
+ <div class="grid"><h2>Ce que Trafficity ne fait pas</h2><dl>
+  <div><dt>Signer une étude</dt><dd>C’est un premier regard. Il ne remplace pas une étude de circulation signée par un ingénieur.</dd></div>
+  <div><dt>Prédire l’avenir</dt><dd>Le modèle décrit une journée de semaine type. L’exemple de cette page n’est pas calé sur des comptages.</dd></div>
+  <div><dt>Sortir du Québec</dt><dd>La version 1 couvre la province seulement, et l’application est en français.</dd></div></dl></div>
+</div>
+<div class="end"><h2>Et votre rue à vous ?</h2><div class="row"><a class="btn" href="https://trafficity-quebec.vercel.app/">Essayer dans le navigateur</a><a href="https://github.com/adryserage/Trafficity/releases">Installer sur Windows, macOS ou Linux</a><a href="https://github.com/adryserage/Trafficity/blob/main/CONTRIBUTING.fr.md">Contribuer</a><a href="en/" lang="en" hreflang="en">English</a></div>
+<small>Logiciel libre, licence AGPL-3.0. Démo web : 10 secteurs au plus, sans enregistrement dans un fichier. Données © les contributeurs d’<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL), Ville de Montréal et ministère des Transports et de la Mobilité durable (CC-BY 4.0). Les résultats de cette page viennent du moteur de Trafficity 0.2.0 ; le mouvement des points est une illustration de ces volumes.</small></div>
+</main>
+<script type="module" src="page.js" onerror="document.documentElement.classList.remove('js')"></script>
+</body>
+</html>
