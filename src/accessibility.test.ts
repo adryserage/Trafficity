@@ -7,7 +7,7 @@ import type * as Store from './state/store'
 import { gridResponse, LAT0, LON0, STEP } from './engine/engine.fixtures'
 import { applyEdits } from './engine/graph'
 import { tileAt, tileBbox } from './state/tiles'
-import { LIST_ROWS, streetList } from './ui/streetList'
+import { LIST_ROWS, streetList } from './ui/streetEntries'
 
 // The app in Google Chrome, driven by the keyboard alone: no test here may call `click`, `hover`, `check` or `mouse`.
 // Nothing leaves the machine: the map style is empty, OpenStreetMap answers with the test grid, the rest is cut off.

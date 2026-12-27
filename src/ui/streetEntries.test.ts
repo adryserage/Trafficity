@@ -4,7 +4,7 @@ import { bbox, gridResponse } from '../engine/engine.fixtures'
 import { applyEdits } from '../engine/graph'
 import { buildNetwork } from '../engine/osm'
 import type { Edit } from '../engine/types'
-import { filterList, LIST_ROWS, pageOf, searchKey, streetList, type ListEntry } from './streetList'
+import { filterList, LIST_ROWS, pageOf, searchKey, streetList, type ListEntry } from './streetEntries'
 
 const network = buildNetwork(gridResponse(), bbox)
 const list = (edits: Edit[] = []) => streetList(applyEdits(network, edits))
