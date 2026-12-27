@@ -16,12 +16,11 @@ Click what you want to change on the map: a street, an intersection, a traffic s
 
 - "Fermer la rue" (close the street): no car uses it any more. "Rouvrir la rue" (reopen the street) cancels it.
 - Direction of traffic: two-way, one-way in the drawing direction or in the opposite direction.
-- Lanes per direction: − and + buttons, up to the maximum of the street class.
 - Speed limit: from 20 to 100 km/h.
-- Left, through and right turn lanes, for each direction.
-- Cycling infrastructure: none, painted bike lane or separated bike path. Cycling stays forbidden on motorways and their ramps.
-- On-street parking, on each side: none, parallel, angled or perpendicular.
-- Edit the street's geometry or delete the street.
+- Under "Voies et virages" (lanes and turns): lanes per direction (− and + buttons, up to the maximum of the street class) and left, through and right turn lanes, for each direction.
+- Under "Vélo et stationnement" (bicycle and parking): cycling infrastructure (none, painted bike lane or separated bike path; cycling stays forbidden on motorways and their ramps) and on-street parking, on each side (none, parallel, angled or perpendicular).
+- Under "Nom et tracé" (name and path): rename the street or edit its geometry.
+- Delete the street: at the bottom of the card.
 
 Each value states its origin: read from OpenStreetMap, or the Highway Safety Code default when OpenStreetMap does not give it.
 
@@ -49,7 +48,7 @@ The values of the "Hypothèses du modèle" (model assumptions) section apply to 
 
 1. Close a street: click the street, then "Fermer la rue". The "Écart" (difference) tab shows the nearby streets that take over its traffic.
 2. Change a signal: click the signal (black dot), then lengthen the cycle or give more green to the main road. The level of service of the approaches changes on the card.
-3. Add a bike path: click the street, then choose "Piste séparée" (separated path) under "Aménagement cyclable" (cycling infrastructure). The "Vélo" (bicycle) row of the panel shows the trips gained; the "Vélos" tab shows where they ride.
+3. Add a bike path: click the street, unfold "Vélo et stationnement" (bicycle and parking), then choose "Piste séparée" (separated path) under "Aménagement cyclable" (cycling infrastructure). The "Vélo" (bicycle) row of the panel shows the trips gained; the "Vélos" tab shows where they ride.
 
 ## Read the difference
 

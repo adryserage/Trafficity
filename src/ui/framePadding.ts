@@ -3,6 +3,8 @@ export type Side = 'top' | 'right' | 'bottom' | 'left'
 /** A panel lying over the map, in pixels from the map's top-left corner, and the side of the map it takes up. */
 export interface MapPanel {
   side: Side
+  /** The card of the selected element. */
+  card?: boolean
   left: number
   top: number
   right: number
@@ -37,6 +39,11 @@ export function framePadding(width: number, height: number, panels: readonly Map
   return { top, right, bottom, left }
 }
 
+/** Whether a box on screen, in pixels from the map's top-left corner, goes past the zone that `padding` leaves free. */
+export function leavesFreeZone(box: Omit<MapPanel, 'side' | 'card'>, width: number, height: number, padding: Record<Side, number>): boolean {
+  return box.left < padding.left || box.top < padding.top || box.right > width - padding.right || box.bottom > height - padding.bottom
+}
+
 /** The panels shown over the map right now, measured in the page. */
 export function mapPanels(map: HTMLElement): MapPanel[] {
   const stage = map.parentElement!
@@ -49,10 +56,12 @@ export function mapPanels(map: HTMLElement): MapPanel[] {
     ['.maplibregl-ctrl-top-right > *', 'right'],
     ['.sim-clock', 'top'],
   ]
-  return selectors.flatMap(([selector, side]) =>
-    [...stage.querySelectorAll(selector)]
+  const panels = (elements: Iterable<Element>, side: Side) =>
+    [...elements]
       .map((el) => el.getBoundingClientRect())
       .filter((r) => r.width > 0 && r.height > 0)
-      .map((r) => ({ side, left: r.left - origin.left, top: r.top - origin.top, right: r.right - origin.left, bottom: r.bottom - origin.top })),
-  )
+      .map((r) => ({ side, left: r.left - origin.left, top: r.top - origin.top, right: r.right - origin.left, bottom: r.bottom - origin.top }))
+  // The card sits beside the stage. On a narrow window it lies over the map; as a column it covers nothing.
+  const card = panels(stage.parentElement?.querySelectorAll('.inspector') ?? [], 'left').filter((p) => p.right > 0 && p.left < origin.width && p.bottom > 0 && p.top < origin.height).map((p) => ({ ...p, card: true }))
+  return [...selectors.flatMap(([selector, side]) => panels(stage.querySelectorAll(selector), side)), ...card]
 }

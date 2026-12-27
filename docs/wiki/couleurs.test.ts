@@ -24,11 +24,11 @@ const MOTS: Record<string, { fr: string; en: string }> = {
   vehKm: { fr: 'kilomètres', en: 'kilometres' },
 }
 
-/** The sentences of step 5, point 3, that name the red, the blue and the grey differences. */
+/** The sentences of step 5, point 2, that name the red, the blue and the grey differences. */
 function phrases(nom: string, rouge: RegExp, bleu: RegExp, gris: RegExp) {
   const ligne = readFileSync(join(wiki, nom), 'utf8')
     .split('\n')
-    .find((l) => l.startsWith('3. ') && rouge.test(l))
+    .find((l) => l.startsWith('2. ') && rouge.test(l))
   if (!ligne) return { rouge: '', bleu: '', gris: '' }
   const parties = ligne.split(/(?<=\.) (?=[A-Z])/).map((p) => p.toLowerCase())
   const trouver = (motif: RegExp) => parties.find((p) => motif.test(p)) ?? ''

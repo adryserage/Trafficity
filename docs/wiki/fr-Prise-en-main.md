@@ -56,22 +56,21 @@ Cliquez sur une rue pour voir ses volumes à l'heure choisie, dans chaque sens, 
 
 ## 4. Faire un premier scénario
 
-1. Cliquez sur une rue de la carte, de préférence une rue chargée (orange ou rouge) : fermer une petite rue ne change presque rien. Une fiche s'ouvre par-dessus la carte, avec le nom de la rue, son type (rue résidentielle, artère principale…), sa longueur et ses volumes. Cliquez loin des carrefours : un clic près d'un carrefour ouvre la fiche de l'intersection, titrée elle aussi du nom des rues qui s'y croisent, avec « Virages permis », « Déplacer l'intersection » et « Supprimer l'intersection ». Fermez-la et cliquez plus au milieu de la rue.
+1. Cliquez sur une rue de la carte, de préférence une rue chargée (orange ou rouge) : fermer une petite rue ne change presque rien. Une fiche s'ouvre à droite de la carte (par-dessus la carte dans une fenêtre étroite), avec le nom de la rue, son type (rue résidentielle, artère principale…), sa longueur et ses volumes. Cliquez loin des carrefours : un clic près d'un carrefour ouvre la fiche de l'intersection, titrée elle aussi du nom des rues qui s'y croisent, avec « Virages permis », « Déplacer l'intersection » et « Supprimer l'intersection ». Fermez-la et cliquez plus au milieu de la rue.
 2. Cliquez sur « Fermer la rue ». Le bouton devient « Rouvrir la rue » et la fiche affiche « Fermée dans ce scénario ». Après le recalcul, les volumes de la rue passent à 0 et la colonne « Capacité » affiche « n/d » : une rue fermée n'a plus de capacité, la part qu'en prennent les volumes ne se calcule pas.
 3. Attendez le recalcul, qui prend quelques secondes. Le changement apparaît dans la section « Scénario » du panneau de gauche, sous la section « Rapport » (faites défiler le panneau pour la voir), sous la forme « Fermer » suivi du nom de la rue, et le nombre de changements s'affiche à la fin du résumé du secteur (« 17 lignes, 1 changement »).
 
 ![La fiche d'une rue, avec ses volumes et les changements possibles](images/rue.png)
 
-La fiche permet aussi de renommer la rue (« Nom de la rue »), de changer le sens de circulation, le nombre de voies, la limite de vitesse, les voies de virage, l'aménagement cyclable et le stationnement sur rue, de redessiner son tracé (« Modifier le tracé ») et de la retirer du réseau (« Supprimer la rue »). Le détail est dans [Scénarios et rapports](fr-Scenarios-et-rapports).
+La fiche permet aussi de changer le sens de circulation et la limite de vitesse, et de retirer la rue du réseau (« Supprimer la rue », au bas de la fiche). Le reste est dans des sections à déplier : « Voies et virages » (nombre de voies, voies de virage), « Vélo et stationnement » (aménagement cyclable, stationnement sur rue) et « Nom et tracé » (« Nom de la rue », « Modifier le tracé »). Le détail est dans [Scénarios et rapports](fr-Scenarios-et-rapports).
 
 ## 5. Comparer
 
 Dès le premier changement, le panneau de gauche porte le titre « scénario comparé au réseau actuel » et affiche l'écart sous chaque chiffre.
 
-1. Fermez la fiche de la rue (croix en haut à droite, ou touche Échap) : elle cache une partie des onglets.
-2. Cliquez sur l'onglet « Écart ». La carte montre où le trafic des voitures change par rapport au réseau actuel : en rouge, les rues qui gagnent des voitures ; en bleu, celles qui en perdent ; en gris clair, celles qui ne changent pas. La rue fermée est en gris foncé.
-3. Lisez les écarts du panneau de gauche. Un écart en rouge est une dégradation : durée moyenne plus longue, pour chaque mode (Vélo et Camion compris), retard ou tronçons saturés en hausse. Un écart en bleu est une amélioration (durée, retard ou tronçons saturés en baisse). Les écarts de déplacements et de kilomètres restent en gris, et un chiffre qui ne bouge pas affiche « sans changement ».
-4. Le graphique du bas montre deux barres par heure : le réseau actuel en gris et le scénario en noir.
+1. Cliquez sur l'onglet « Écart ». La carte montre où le trafic des voitures change par rapport au réseau actuel : en rouge, les rues qui gagnent des voitures ; en bleu, celles qui en perdent ; en gris clair, celles qui ne changent pas. La rue fermée est en gris foncé.
+2. Lisez les écarts du panneau de gauche. Un écart en rouge est une dégradation : durée moyenne plus longue, pour chaque mode (Vélo et Camion compris), retard ou tronçons saturés en hausse. Un écart en bleu est une amélioration (durée, retard ou tronçons saturés en baisse). Les écarts de déplacements et de kilomètres restent en gris, et un chiffre qui ne bouge pas affiche « sans changement ».
+3. Le graphique du bas montre deux barres par heure : le réseau actuel en gris et le scénario en noir.
 
 Pour revenir en arrière, cliquez sur « Revenir au réseau actuel » dans la section « Scénario », ou retirez un changement avec la flèche de retour à droite de sa ligne, nommée « Annuler ce changement » au survol.
 

@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { BASE_PADDING, framePadding, MIN_ZONE_SHARE, type MapPanel, type Side } from './framePadding'
+import { BASE_PADDING, framePadding, leavesFreeZone, MIN_ZONE_SHARE, type MapPanel, type Side } from './framePadding'
 
 const SIDES: Side[] = ['top', 'right', 'bottom', 'left']
 
@@ -80,5 +80,43 @@ describe('framePadding', () => {
 
   it('uses the base margin without panels', () => {
     expect(framePadding(1060, 900, [])).toEqual({ top: 40, right: 40, bottom: 40, left: 40 })
+  })
+})
+
+describe('leavesFreeZone', () => {
+  const margin = fc.double({ min: 0, max: 300, noNaN: true })
+  /** A map with margins that leave a zone, and four positions inside that zone (a point when two are equal). */
+  const framed = fc
+    .record({ padding: fc.record({ top: margin, right: margin, bottom: margin, left: margin }), zoneWidth: size, zoneHeight: size, xs: fc.tuple(share, share), ys: fc.tuple(share, share) })
+    .map(({ padding, zoneWidth, zoneHeight, xs, ys }) => {
+      const width = padding.left + zoneWidth + padding.right
+      const height = padding.top + zoneHeight + padding.bottom
+      const x = (s: number) => Math.min(padding.left + s * zoneWidth, width - padding.right)
+      const y = (s: number) => Math.min(padding.top + s * zoneHeight, height - padding.bottom)
+      const box = { left: x(Math.min(...xs)), right: x(Math.max(...xs)), top: y(Math.min(...ys)), bottom: y(Math.max(...ys)) }
+      return { width, height, padding, box }
+    })
+
+  it('never reports a box, or a point, inside the free zone', () => {
+    fc.assert(
+      fc.property(framed, fc.boolean(), ({ width, height, padding, box }, point) => {
+        const b = point ? { ...box, right: box.left, bottom: box.top } : box
+        expect(leavesFreeZone(b, width, height, padding)).toBe(false)
+      }),
+      { numRuns: 500 },
+    )
+  })
+
+  it('always reports a box, or a point, that goes past one side', () => {
+    fc.assert(
+      fc.property(framed, fc.constantFrom(...SIDES), fc.double({ min: 0.001, max: 1000, noNaN: true }), fc.boolean(), ({ width, height, padding, box }, side, over, point) => {
+        const b = point ? { ...box, right: box.left, bottom: box.top } : { ...box }
+        const edge = { left: padding.left - over, right: width - padding.right + over, top: padding.top - over, bottom: height - padding.bottom + over }[side]
+        b[side] = edge
+        if (point) b[({ left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const)[side]] = edge
+        expect(leavesFreeZone(b, width, height, padding)).toBe(true)
+      }),
+      { numRuns: 500 },
+    )
   })
 })

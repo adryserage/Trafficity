@@ -56,22 +56,21 @@ Click a street to see its volumes at the selected hour, in each direction, and t
 
 ## 4. Make a first scenario
 
-1. Click a street on the map, preferably a busy one (orange or red): closing a small street changes almost nothing. A card opens over the map, with the street's name, its type (residential street, main arterial…), its length and its volumes. Click away from intersections: a click near an intersection opens the intersection card, also titled with the names of the streets that meet there, with "Virages permis" (allowed turns), "Déplacer l'intersection" (move the intersection) and "Supprimer l'intersection" (delete the intersection). Close it and click closer to the middle of the street.
+1. Click a street on the map, preferably a busy one (orange or red): closing a small street changes almost nothing. A card opens to the right of the map (over the map in a narrow window), with the street's name, its type (residential street, main arterial…), its length and its volumes. Click away from intersections: a click near an intersection opens the intersection card, also titled with the names of the streets that meet there, with "Virages permis" (allowed turns), "Déplacer l'intersection" (move the intersection) and "Supprimer l'intersection" (delete the intersection). Close it and click closer to the middle of the street.
 2. Click "Fermer la rue" (close the street). The button becomes "Rouvrir la rue" (reopen the street) and the card shows "Fermée dans ce scénario" (closed in this scenario). After the new computation, the street's volumes drop to 0 and the "Capacité" (capacity) column shows "n/d" (not available): a closed street has no capacity left, so the share the volumes take of it cannot be computed.
 3. Wait for the new computation, which takes a few seconds. The change appears in the "Scénario" section of the left panel, below the "Rapport" (report) section (scroll the panel to see it), as "Fermer" (close) followed by the street name, and the number of changes shows at the end of the sector summary ("17 lignes, 1 changement": 17 lines, 1 change).
 
 ![A street card, with its volumes and the possible changes](images/rue.png)
 
-The card also lets you rename the street ("Nom de la rue", street name), change the direction of traffic, the number of lanes, the speed limit, turn lanes, cycling infrastructure and on-street parking, redraw its path ("Modifier le tracé", edit the path) and remove it from the network ("Supprimer la rue", delete the street). Details are in [Scenarios and reports](Scenarios-and-reports).
+The card also lets you change the direction of traffic and the speed limit, and remove the street from the network ("Supprimer la rue", delete the street, at the bottom of the card). The rest is in sections to unfold: "Voies et virages" (lanes and turns: number of lanes, turn lanes), "Vélo et stationnement" (bicycle and parking: cycling infrastructure, on-street parking) and "Nom et tracé" (name and path: "Nom de la rue", street name, and "Modifier le tracé", edit the path). Details are in [Scenarios and reports](Scenarios-and-reports).
 
 ## 5. Compare
 
 From the first change on, the left panel's title is "scénario comparé au réseau actuel" (scenario compared with the current network) and it shows the difference under each figure.
 
-1. Close the street card (cross at the top right, or the Esc key): it hides some of the tabs.
-2. Click the "Écart" tab. The map shows where car traffic changes compared with the current network: red streets gain cars, blue streets lose cars, light grey streets do not change. The closed street is dark grey.
-3. Read the differences in the left panel. A difference in red is a deterioration: a longer average travel time for any mode (Vélo and Camion included), or more delay or saturated links. A difference in blue is an improvement (shorter travel time, less delay or fewer saturated links). Differences in trips and kilometres stay grey, and a figure that does not move shows "sans changement" (no change).
-4. The chart at the bottom shows two bars per hour: the current network in grey and the scenario in black.
+1. Click the "Écart" tab. The map shows where car traffic changes compared with the current network: red streets gain cars, blue streets lose cars, light grey streets do not change. The closed street is dark grey.
+2. Read the differences in the left panel. A difference in red is a deterioration: a longer average travel time for any mode (Vélo and Camion included), or more delay or saturated links. A difference in blue is an improvement (shorter travel time, less delay or fewer saturated links). Differences in trips and kilometres stay grey, and a figure that does not move shows "sans changement" (no change).
+3. The chart at the bottom shows two bars per hour: the current network in grey and the scenario in black.
 
 To go back, click "Revenir au réseau actuel" (back to the current network) in the "Scénario" section, or remove one change with the undo arrow at the right of its line, named "Annuler ce changement" (undo this change) on hover.
 
