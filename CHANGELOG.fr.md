@@ -4,6 +4,12 @@
 
 Les changements visibles pour les utilisateurs de Trafficity, version par version. Les téléchargements sont sur la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
+## À venir
+
+### Corrigé
+
+- La fiche d’une rue compte maintenant les camions dans la part de capacité utilisée, et montre le même pourcentage que l’infobulle sur la carte.
+
 ## 0.2.0 (2026-12-26)
 
 ### Ajouté

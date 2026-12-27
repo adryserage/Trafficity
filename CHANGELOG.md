@@ -4,6 +4,12 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+## Unreleased
+
+### Fixed
+
+- The card of a street now counts trucks in the share of capacity used, and shows the same percentage as the popup on the map.
+
 ## 0.2.0 (2026-12-26)
 
 ### Added

@@ -9,7 +9,7 @@ import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type LngLat } from '../engine/type
 import { simulationClient } from '../sim/client'
 import { toggleGroupTile } from '../state/actions'
 import { groupsEnabled, groupTiles } from '../state/group'
-import { activeRun, activeSector, useStore, type Anchor, type Sector } from '../state/store'
+import { activeRun, activeSector, useStore, type Anchor } from '../state/store'
 import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
 import { applyTraffic, BUILDING_COLORS, colorExpression, curbOffsetM, metersExpression, offsetExpression, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
@@ -17,6 +17,7 @@ import { approachPoint, controlHandles, nodeUnder, shownSignals, stopOnApproach 
 import { framePadding, mapPanels } from './framePadding'
 import { crossingFeatures } from './crossingLayer'
 import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, SIGNAL_COLORS } from './pointLayers'
+import { roadTip } from './roadTip'
 import { siteQuality, siteTipHtml } from './siteQuality'
 import { addVehicleIcons } from './vehicleIcons'
 import { ALL_SOURCES, maskCells, SECTOR_SOURCES, sectorOutlines } from './mapSources'
@@ -675,41 +676,6 @@ export function MapView() {
       <output ref={clockRef} className="sim-clock" aria-label="Heure simulée" />
     </>
   )
-}
-
-let lastScenario: { sector: Sector; net: ScenarioNetwork } | null = null
-
-/** The tooltip runs on every mouse move: reuse the scenario network until the sector changes. */
-function scenarioOf(sector: Sector): ScenarioNetwork {
-  if (lastScenario?.sector !== sector) lastScenario = { sector, net: applyEdits(sector.network, sector.edits) }
-  return lastScenario.net
-}
-
-function roadTip(slot: number): string {
-  const s = useStore.getState()
-  const sector = activeSector(s)
-  const run = activeRun(s)
-  const shown = run.scenario ?? run.base
-  if (!sector) return ''
-  const net = scenarioOf(sector)
-  const sg = net.segments[slot >> 1]
-  if (!sg) return ''
-  const name = escapeHtml(sg.name || (sg.roadClass === 'cycleway' ? 'Piste cyclable' : 'Rue sans nom'))
-  if (!shown) return `<strong>${name}</strong>`
-  const h = s.hour
-  const car = Math.round(shown.car[h][slot] ?? 0)
-  const bike = Math.round(shown.bike[h][slot] ?? 0)
-  const bus = Math.round(shown.bus[h][slot] ?? 0)
-  const truck = Math.round(shown.truck[h][slot] ?? 0)
-  const cap = shown.carCapacity[slot]
-  const lines = [`<strong>${name}</strong>`, `<div>À ${h} h dans ce sens : ${car} voitures, ${truck} camions, ${bike} vélos, ${bus} autobus</div>`]
-  if (cap > 0) lines.push(`<div>${Math.round(((car + 2 * bus + s.params.truckPce * truck) / cap) * 100)} % de la capacité (${Math.round(cap)} véh./h)</div>`)
-  if (run.scenario && run.base && slot < run.base.nSlots) {
-    const d = car - Math.round(run.base.car[h][slot])
-    lines.push(`<div>${d > 0 ? '+' : ''}${d} voitures par rapport au réseau actuel</div>`)
-  }
-  if (sg.status === 'closed') lines.push('<div>Rue fermée dans ce scénario</div>')
-  return lines.join('')
 }
 
 /** What a click lands on, for drawing: an intersection within 10 px, a street within 8 px, or empty ground. */
