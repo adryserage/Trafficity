@@ -208,9 +208,8 @@ export class VehicleFleet {
     return `${v.trip.slots[v.step]}:${v.trip.mode === 'bike' ? 'b' : v.lane}`
   }
 
-  private advanceConstant(simSeconds: number) {
-    if (!this.controls || simSeconds <= 0) return
-    this.clock += simSeconds
+  /** The vehicles of each lane, the one in front first, and where the last one is: a vehicle does not enter a street whose entry is full. */
+  private byLane() {
     const groups = new Map<string, Vehicle[]>()
     for (const v of this.vehicles) {
       const key = this.laneKey(v)
@@ -218,12 +217,20 @@ export class VehicleFleet {
       if (list) list.push(v)
       else groups.set(key, [v])
     }
-    // Where the last vehicle of each lane is, so a car does not enter a street whose entry is full.
     const tail = new Map<string, number>()
-    for (const [key, list] of groups) tail.set(key, Math.min(...list.map((v) => v.pos)))
+    for (const [key, list] of groups) {
+      list.sort((a, b) => b.pos - a.pos)
+      tail.set(key, list[list.length - 1].pos)
+    }
+    return { groups, tail }
+  }
+
+  private advanceConstant(simSeconds: number) {
+    if (!this.controls || simSeconds <= 0) return
+    this.clock += simSeconds
+    const { groups, tail } = this.byLane()
 
     for (const list of groups.values()) {
-      list.sort((a, b) => b.pos - a.pos)
       let leader = Infinity
       for (const v of list) {
         const slot = v.trip.slots[v.step]
@@ -281,19 +288,9 @@ export class VehicleFleet {
   private stepIdm(h: number, p: IdmParams) {
     const controls = this.controls!
     this.clock += h
-    const groups = new Map<string, Vehicle[]>()
-    for (const v of this.vehicles) {
-      const key = this.laneKey(v)
-      const list = groups.get(key)
-      if (list) list.push(v)
-      else groups.set(key, [v])
-    }
-    // Where the last vehicle of each lane is, so a vehicle does not enter a street whose entry is full.
-    const tail = new Map<string, number>()
-    for (const [key, list] of groups) tail.set(key, Math.min(...list.map((v) => v.pos)))
+    const { groups, tail } = this.byLane()
 
     for (const list of groups.values()) {
-      list.sort((a, b) => b.pos - a.pos)
       let leaderPos = Infinity
       let leaderSpeed = 0
       for (const v of list) {
