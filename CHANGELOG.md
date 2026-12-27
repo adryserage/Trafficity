@@ -6,13 +6,14 @@ Changes that users of Trafficity can see, version by version. Downloads are on t
 
 ## Unreleased
 
-### Fixed
-
-- The card of a street now counts trucks in the share of capacity used, and shows the same percentage as the popup on the map.
 ### Changed
 
 - The left panel is split into four tabs: "Secteur" (sector), "Scénario" (scenario), "Résultats" (results) and "Données" (data). Picking a square on the map opens "Secteur", and taking a tool opens "Scénario". The model assumptions and the driving of vehicles are at the bottom of "Données".
 - The file formats and the list of bus lines are folded and open on demand.
+
+### Fixed
+
+- The card of a street now counts trucks in the share of capacity used, and shows the same percentage as the popup on the map.
 
 ## 0.2.0 (2026-12-26)
 
