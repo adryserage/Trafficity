@@ -8,7 +8,7 @@ The interface is in French: labels are quoted as they appear on screen, followed
 
 ## Make a change
 
-Click what you want to change on the map: a street, an intersection, a traffic signal or a building. A card opens with its figures at the selected hour and the possible changes. Each change is added to the "Scénario" section of the left panel and the computation starts again (a few seconds depending on the sector).
+Click what you want to change on the map: a street, an intersection, a traffic signal or a building. A card opens with its figures at the selected hour and the possible changes. Each change is added to the "Scénario" tab of the left panel and the computation starts again (a few seconds depending on the sector).
 
 ![The card of rue Saint-Hubert: volumes at 8 a.m. in each direction, share of capacity, and possible changes](images/rue.png)
 
@@ -35,7 +35,7 @@ Is the street wrong in OpenStreetMap? "Signaler une erreur de réseau" (report a
 - "Déplacer l'intersection" (move the intersection) and "Retirer le feu" (remove the signal) are also on the card.
 - "Signaler une erreur de réseau" (report a network error) is also on the card, for a wrong one-way or a missing turn ban: it opens an OpenStreetMap note, and the fix reaches Trafficity at the next import of the sector.
 
-The "Ajouter une rue" (add a street) and "Ajouter un feu" (add a signal) buttons of the "Scénario" section create a street or a signal that does not exist yet.
+The "Ajouter une rue" (add a street) and "Ajouter un feu" (add a signal) buttons of the "Scénario" tab create a street or a signal that does not exist yet.
 
 ### A building
 
@@ -43,20 +43,20 @@ The "Ajouter une rue" (add a street) and "Ajouter un feu" (add a signal) buttons
 
 ### The assumptions
 
-The values of the "Hypothèses du modèle" (model assumptions) section apply to both the current network and the scenario: they change both computations, not only the difference. See [The model](The-model).
+The values of the "Hypothèses du modèle" (model assumptions) section, at the bottom of the "Données" (data) tab, apply to both the current network and the scenario: they change both computations, not only the difference. See [The model](The-model).
 
 ## Three examples
 
 1. Close a street: click the street, then "Fermer la rue". The "Écart" (difference) tab shows the nearby streets that take over its traffic.
 2. Change a signal: click the signal (black dot), then lengthen the cycle or give more green to the main road. The level of service of the approaches changes on the card.
-3. Add a bike path: click the street, then choose "Piste séparée" (separated path) under "Aménagement cyclable" (cycling infrastructure). The "Vélo" (bicycle) row of the panel shows the trips gained; the "Vélos" tab shows where they ride.
+3. Add a bike path: click the street, then choose "Piste séparée" (separated path) under "Aménagement cyclable" (cycling infrastructure). The "Vélo" (bicycle) row of the "Résultats" tab shows the trips gained; the "Vélos" tab of the map shows where they ride.
 
 ## Read the difference
 
 ![The "Écart" tab after closing rue Saint-Hubert: panel compared with the current network and car delay hour by hour](images/ecart.png)
 
 - In the "Écart" tab, the map colours each street by the difference in cars per hour between the scenario and the current network: from dark blue (300 fewer cars per hour) to dark red (300 more), through light grey (no change). A closed street is dark grey. "Légende" (legend) gives the scale.
-- The left panel, titled "scénario comparé au réseau actuel" (scenario compared with the current network), shows the difference under each figure for the selected hour: trips and average travel time of each mode, car delay, saturated links, truck-km. A difference in red is a deterioration. Car-km have no difference there; the report gives it for the whole day.
+- The "Résultats" (results) tab of the left panel, titled "scénario comparé au réseau actuel" (scenario compared with the current network), shows the difference under each figure for the selected hour: trips and average travel time of each mode, car delay, saturated links, truck-km. A difference in red is a deterioration. Car-km have no difference there; the report gives it for the whole day.
 - The chart at the bottom shows, for each hour, the car delay of the current network (grey) and of the scenario (black).
 
 Read a difference with care. A few trips more or less over one hour are within the model's margin. Compare car delay and saturated links over the whole day instead, in the report, and check that the streets gaining traffic are plausible.
@@ -65,11 +65,11 @@ Read a difference with care. A few trips more or less over one hour are within t
 
 The play button under the map, "Animer les véhicules" (animate the vehicles), moves cars and buses on the streets for the hour shown. The trips are drawn from that hour's computed traffic, mode by mode, through traffic and count calibration included. "Vitesse" (speed) runs the clock from ×0.5 to ×30; ×1 is real time.
 
-By default each vehicle keeps the speed the calculation gives its street, stops at red lights and stop signs, and queues behind the vehicle ahead. In "Conduite des véhicules animés" (driving of animated vehicles), the box "Accélérer et freiner selon le modèle IDM" (accelerate and brake with the IDM model) makes each vehicle speed up and slow down behind the one ahead. Its five values (desired time headway, maximum acceleration, comfortable deceleration, minimum gap when stopped, acceleration exponent) start from Treiber, Hennecke and Helbing (2000). The animation never changes the computed volumes or times.
+By default each vehicle keeps the speed the calculation gives its street, stops at red lights and stop signs, and queues behind the vehicle ahead. In "Conduite des véhicules animés" (driving of animated vehicles), at the bottom of the "Données" tab, the box "Accélérer et freiner selon le modèle IDM" (accelerate and brake with the IDM model) makes each vehicle speed up and slow down behind the one ahead. Its five values (desired time headway, maximum acceleration, comfortable deceleration, minimum gap when stopped, acceleration exponent) start from Treiber, Hennecke and Helbing (2000). The animation never changes the computed volumes or times.
 
 ## Off-street car parks
 
-"Stationnement hors rue" (off-street parking) lists the sector's car parks from OpenStreetMap, largest first (the 50 largest are shown), with their type and access. A car park without a `capacity` tag gets an estimate, marked "estimée" (estimated): its area divided by 25 m² per space, over 2 levels for a multi-storey car park without `parking:levels`, and 0 for a car park mapped as a point. Type a capacity to correct it: the car park is then marked "modifiée" (changed), and the correction is saved with the project and carried into a sector group. The calculation does not use these capacities yet.
+In the "Données" tab, "Stationnement hors rue" (off-street parking) lists the sector's car parks from OpenStreetMap, largest first (the 50 largest are shown), with their type and access. A car park without a `capacity` tag gets an estimate, marked "estimée" (estimated): its area divided by 25 m² per space, over 2 levels for a multi-storey car park without `parking:levels`, and 0 for a car park mapped as a point. Type a capacity to correct it: the car park is then marked "modifiée" (changed), and the correction is saved with the project and carried into a sector group. The calculation does not use these capacities yet.
 
 ## Undo
 
@@ -77,7 +77,7 @@ Each change in the "Scénario" list can be removed on its own. "Revenir au rése
 
 ## The study report
 
-The "Rapport" (report) button turns on when the computation is up to date.
+The "Rapport" (report) button, in the "Résultats" tab, turns on when the computation is up to date.
 
 ![The study report: sector header, then the table of computation assumptions](images/rapport.png)
 

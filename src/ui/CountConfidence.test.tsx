@@ -8,7 +8,8 @@ import type { Sector } from '../state/store'
 vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
 
-const { Assumptions, RealData } = await import('./Sidebar')
+const { Assumptions } = await import('./AssumptionsPanel')
+const { RealData } = await import('./RealData')
 const { confidenceValue, withConfidenceValue } = await import('./assumptions')
 const { useStore } = await import('../state/store')
 

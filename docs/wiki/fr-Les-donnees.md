@@ -2,7 +2,7 @@
 
 # Les données
 
-Trafficity part des données ouvertes que l'application télécharge elle-même, puis accepte vos fichiers pour les compléter. Rien n'est envoyé ailleurs : vos fichiers restent dans le projet.
+Trafficity part des données ouvertes que l'application télécharge elle-même, puis accepte vos fichiers pour les compléter, dans l'onglet « Données » du panneau de gauche. Le format attendu s'ouvre sous chaque bouton d'import de comptages, de plans de feux ou de matrice. Rien n'est envoyé ailleurs : vos fichiers restent dans le projet.
 
 | Donnée | D'où elle vient | Licence | Format de vos fichiers |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Les réponses d'Overpass sont gardées sur votre poste : un secteur déjà impor
 
 ## Comptages réels
 
-La section « Comptages réels » du panneau de gauche importe :
+La section « Comptages réels » de l'onglet « Données » importe :
 
 - « Ville de Montréal, intersections » : les comptages des véhicules, cyclistes et piétons aux intersections munies de feux, par tranche de 15 minutes. Trafficity garde la campagne la plus récente de chaque intersection. Une ligne est ignorée quand sa classe de véhicule (`Code_Banque`) est inconnue, vide ou absente, ou quand sa latitude est hors de −90 à 90 ou sa longitude hors de −180 à 180. Une date qui n'est pas écrite `AAAA-MM-JJ` compte comme vide : le comptage est gardé sans année et passe après les comptages datés de la même intersection. Quand un comptage donne à une intersection plusieurs noms ou positions, l'intersection prend le premier nom dans l'ordre des caractères (noms vides à part) et la position la plus à l'ouest, puis la plus au sud. Une heure où un quart d'heure de la même classe revient deux fois n'a pas de valeur. Les espaces autour de `Id_Intersection`, `Id_Reference` et `Date` sont ignorés.
 - « Ministère des Transports, DJMA » : le débit journalier moyen annuel de chaque tronçon du réseau du Ministère.
@@ -40,7 +40,7 @@ Chaque comptage est rattaché au nœud ou au tronçon le plus proche, à moins d
 
 ## Horaires d'autobus (GTFS)
 
-Sans horaire, chaque ligne d'autobus d'OpenStreetMap suit la fréquence par défaut du modèle, et la liste de la section « Horaires d'autobus (GTFS) » l'indique ligne par ligne. OpenStreetMap décrit souvent une ligne par une relation par sens : les relations de même réseau (`network`, sinon `operator`) et de même numéro comptent une seule fois dans chaque sens d'une rue. Un sens écrit après une espace ou un trait d'union (`107-N`, `100 S`) ne fait pas partie du numéro ; une lettre collée (`12E`) n'est un sens que si le même réseau a aussi la lettre opposée (`12O`). Une relation sans réseau ni exploitant, ou sans numéro, compte pour elle seule. Un secteur importé avant cette règle doit être importé de nouveau. Un fichier GTFS (le `.zip` publié par la société de transport : STM, RTC, exo, RTL, STL) donne les vrais passages par heure. Le RTL et la STL permettent le téléchargement direct de leur fichier depuis un navigateur ; la STM, le RTC et exo ne le permettent pas. Trafficity ne le télécharge pas lui-même chez la société : téléchargez le zip sur sa page officielle, puis importez-le. Détails dans [Format GTFS](fr-Format-GTFS).
+Sans horaire, chaque ligne d'autobus d'OpenStreetMap suit la fréquence par défaut du modèle, et la liste des lignes, à ouvrir dans la section « Horaires d'autobus (GTFS) », l'indique ligne par ligne. OpenStreetMap décrit souvent une ligne par une relation par sens : les relations de même réseau (`network`, sinon `operator`) et de même numéro comptent une seule fois dans chaque sens d'une rue. Un sens écrit après une espace ou un trait d'union (`107-N`, `100 S`) ne fait pas partie du numéro ; une lettre collée (`12E`) n'est un sens que si le même réseau a aussi la lettre opposée (`12O`). Une relation sans réseau ni exploitant, ou sans numéro, compte pour elle seule. Un secteur importé avant cette règle doit être importé de nouveau. Un fichier GTFS (le `.zip` publié par la société de transport : STM, RTC, exo, RTL, STL) donne les vrais passages par heure. Le RTL et la STL permettent le téléchargement direct de leur fichier depuis un navigateur ; la STM, le RTC et exo ne le permettent pas. Trafficity ne le télécharge pas lui-même chez la société : téléchargez le zip sur sa page officielle, puis importez-le. Détails dans [Format GTFS](fr-Format-GTFS).
 
 ### Horaires préchargés
 

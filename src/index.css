@@ -153,10 +153,43 @@ input[type='range'] {
 }
 
 .sidebar {
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   border-right: 1px solid var(--line);
   background: var(--surface);
   scrollbar-color: var(--line-strong) transparent;
+}
+
+/* The bound leaves room for the open tab in a short window. */
+.sidebar-top {
+  flex: none;
+  max-height: 50%;
+  overflow-y: auto;
+}
+
+.sidebar .sidebar-tabs {
+  flex: none;
+  display: flex;
+  margin: 12px;
+}
+
+.sidebar-tabs button {
+  padding: 6px 8px;
+}
+
+/* Inside, because the group and the panel cut off what sticks out. */
+.sidebar-tabs button:focus-visible,
+.sidebar-panel:focus-visible {
+  outline-offset: -3px;
+}
+
+/* No `display` here: it would show the panels that `hidden` hides. */
+.sidebar-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
 }
 
 .brand {
@@ -595,7 +628,8 @@ details.panel-section[open] summary {
   border-radius: 0;
 }
 
-.segmented-buttons button[aria-checked='true'] {
+.segmented-buttons button[aria-checked='true'],
+.segmented-buttons button[aria-selected='true'] {
   background: var(--ink);
   color: #fff;
 }
@@ -803,8 +837,13 @@ details.panel-section[open] summary {
   }
 
   .sidebar {
+    display: block;
     grid-row: 2;
     border-right: 0;
+  }
+
+  .sidebar-top {
+    max-height: none;
   }
 
   .legend {
@@ -824,7 +863,8 @@ details.panel-section[open] summary {
 }
 
 .turns summary,
-.osm-note summary {
+.osm-note summary,
+section.panel-section details summary {
   cursor: pointer;
   font-size: 0.9rem;
   font-weight: 600;

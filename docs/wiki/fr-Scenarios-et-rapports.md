@@ -6,7 +6,7 @@ Un scénario est une liste de changements appliqués au réseau actuel d'un sect
 
 ## Faire un changement
 
-Cliquez sur ce que vous voulez modifier dans la carte : une rue, une intersection, un feu ou un immeuble. Une fiche s'ouvre avec ses chiffres à l'heure choisie et les changements possibles. Chaque changement s'ajoute à la section « Scénario » du panneau de gauche et le calcul repart (quelques secondes selon le secteur).
+Cliquez sur ce que vous voulez modifier dans la carte : une rue, une intersection, un feu ou un immeuble. Une fiche s'ouvre avec ses chiffres à l'heure choisie et les changements possibles. Chaque changement s'ajoute à l'onglet « Scénario » du panneau de gauche et le calcul repart (quelques secondes selon le secteur).
 
 ![La fiche de la rue Saint-Hubert : volumes à 8 h dans chaque sens, part de la capacité, et changements possibles](images/rue.png)
 
@@ -33,7 +33,7 @@ La rue est fausse dans OpenStreetMap ? « Signaler une erreur de réseau », au 
 - « Déplacer l'intersection » et « Retirer le feu » sont aussi dans la fiche.
 - « Signaler une erreur de réseau » est aussi dans la fiche, pour un sens unique erroné ou une interdiction de virage manquante : une note OpenStreetMap s'ouvre, et la correction arrive dans Trafficity au prochain import du secteur.
 
-Les boutons « Ajouter une rue » et « Ajouter un feu » de la section « Scénario » créent une rue ou un feu qui n'existe pas encore.
+Les boutons « Ajouter une rue » et « Ajouter un feu » de l'onglet « Scénario » créent une rue ou un feu qui n'existe pas encore.
 
 ### Un immeuble
 
@@ -41,20 +41,20 @@ Les boutons « Ajouter une rue » et « Ajouter un feu » de la section « Scén
 
 ### Les hypothèses
 
-Les valeurs de la section « Hypothèses du modèle » s'appliquent au réseau actuel et au scénario à la fois : elles changent les deux calculs, pas l'écart seul. Voir [Le modèle](fr-Le-modele).
+Les valeurs de la section « Hypothèses du modèle », au bas de l'onglet « Données », s'appliquent au réseau actuel et au scénario à la fois : elles changent les deux calculs, pas l'écart seul. Voir [Le modèle](fr-Le-modele).
 
 ## Trois exemples
 
 1. Fermer une rue : cliquez sur la rue, puis « Fermer la rue ». L'onglet « Écart » montre les rues voisines qui reprennent son trafic.
 2. Changer un feu : cliquez sur le feu (point noir), puis allongez le cycle ou donnez plus de vert à l'axe principal. Le niveau de service des approches change dans la fiche.
-3. Ajouter une piste cyclable : cliquez sur la rue, puis choisissez « Piste séparée » sous « Aménagement cyclable ». La ligne « Vélo » du panneau montre les déplacements gagnés ; l'onglet « Vélos » montre où ils passent.
+3. Ajouter une piste cyclable : cliquez sur la rue, puis choisissez « Piste séparée » sous « Aménagement cyclable ». La ligne « Vélo » de l'onglet « Résultats » montre les déplacements gagnés ; l'onglet « Vélos » de la carte montre où ils passent.
 
 ## Lire l'écart
 
 ![L'onglet « Écart » après la fermeture de la rue Saint-Hubert : panneau comparé au réseau actuel et retard des voitures heure par heure](images/ecart.png)
 
 - La carte, dans l'onglet « Écart », colore chaque rue selon la différence de voitures par heure entre le scénario et le réseau actuel : du bleu foncé (300 voitures par heure de moins) au rouge foncé (300 de plus), en passant par le gris clair (sans changement). Une rue fermée est en gris foncé. « Légende » donne l'échelle.
-- Le panneau de gauche, intitulé « scénario comparé au réseau actuel », affiche l'écart sous chaque chiffre de l'heure choisie : déplacements et durée moyenne de chaque mode, retard des voitures, tronçons saturés, camions-km. Un écart en rouge est une dégradation. Les voitures-km n'y ont pas d'écart ; le rapport le donne pour la journée.
+- L'onglet « Résultats » du panneau de gauche, intitulé « scénario comparé au réseau actuel », affiche l'écart sous chaque chiffre de l'heure choisie : déplacements et durée moyenne de chaque mode, retard des voitures, tronçons saturés, camions-km. Un écart en rouge est une dégradation. Les voitures-km n'y ont pas d'écart ; le rapport le donne pour la journée.
 - Le graphique du bas montre, pour chaque heure, le retard des voitures du réseau actuel (gris) et du scénario (noir).
 
 Un écart s'interprète avec prudence. Quelques déplacements de plus ou de moins sur une heure restent dans la marge du modèle. Comparez plutôt le retard des voitures et les tronçons saturés sur la journée, dans le rapport, et vérifiez que les rues qui gagnent du trafic sont plausibles.
@@ -63,11 +63,11 @@ Un écart s'interprète avec prudence. Quelques déplacements de plus ou de moin
 
 Le bouton de lecture sous la carte, « Animer les véhicules », fait rouler voitures et autobus dans les rues pour l'heure affichée. Les trajets sont tirés du trafic calculé de cette heure, mode par mode, trafic de transit et calage sur les comptages compris. « Vitesse » fait tourner l'horloge de ×0,5 à ×30 ; ×1 est le temps réel.
 
-Par défaut, chaque véhicule garde la vitesse que le calcul donne à sa rue, s'arrête aux feux rouges et aux arrêts, et fait la file derrière le véhicule devant lui. Dans « Conduite des véhicules animés », la case « Accélérer et freiner selon le modèle IDM » fait accélérer et ralentir chaque véhicule derrière celui qui le précède. Ses cinq valeurs (intervalle de temps souhaité, accélération maximale, décélération confortable, écart minimal à l'arrêt, exposant de l'accélération) partent de Treiber, Hennecke et Helbing (2000). L'animation ne change jamais les volumes ni les temps calculés.
+Par défaut, chaque véhicule garde la vitesse que le calcul donne à sa rue, s'arrête aux feux rouges et aux arrêts, et fait la file derrière le véhicule devant lui. Dans « Conduite des véhicules animés », au bas de l'onglet « Données », la case « Accélérer et freiner selon le modèle IDM » fait accélérer et ralentir chaque véhicule derrière celui qui le précède. Ses cinq valeurs (intervalle de temps souhaité, accélération maximale, décélération confortable, écart minimal à l'arrêt, exposant de l'accélération) partent de Treiber, Hennecke et Helbing (2000). L'animation ne change jamais les volumes ni les temps calculés.
 
 ## Stationnements hors rue
 
-« Stationnement hors rue » liste les stationnements du secteur lus dans OpenStreetMap, du plus grand au plus petit (les 50 plus grands sont affichés), avec leur type et leur accès. Un stationnement sans étiquette `capacity` reçoit une estimation, marquée « estimée » : son aire divisée par 25 m² par place, sur 2 étages pour un stationnement étagé sans `parking:levels`, et 0 pour un stationnement dessiné comme un point. Tapez une capacité pour la corriger : le stationnement est alors marqué « modifiée », et la correction est gardée dans le projet et reportée dans un groupe de secteurs. Le calcul n'utilise pas encore ces capacités.
+Dans l'onglet « Données », « Stationnement hors rue » liste les stationnements du secteur lus dans OpenStreetMap, du plus grand au plus petit (les 50 plus grands sont affichés), avec leur type et leur accès. Un stationnement sans étiquette `capacity` reçoit une estimation, marquée « estimée » : son aire divisée par 25 m² par place, sur 2 étages pour un stationnement étagé sans `parking:levels`, et 0 pour un stationnement dessiné comme un point. Tapez une capacité pour la corriger : le stationnement est alors marqué « modifiée », et la correction est gardée dans le projet et reportée dans un groupe de secteurs. Le calcul n'utilise pas encore ces capacités.
 
 ## Annuler
 
@@ -75,7 +75,7 @@ Chaque changement de la liste « Scénario » se retire seul. « Revenir au rés
 
 ## Le rapport d'étude
 
-Le bouton « Rapport » s'active quand le calcul est à jour.
+Le bouton « Rapport », dans l'onglet « Résultats », s'active quand le calcul est à jour.
 
 ![Le rapport d'étude : en-tête du secteur, puis la table des hypothèses du calcul](images/rapport.png)
 
