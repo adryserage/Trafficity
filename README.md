@@ -88,6 +88,10 @@ Neither Montréal nor the Ministry publishes signal timings as open data. Each s
 
 The data sources, their licences and the third-party components shipped with the application are listed in [`NOTICE`](NOTICE).
 
+## Author
+
+Trafficity is created and maintained by [Adryan Serage](https://adryanserage.ca/en/).
+
 ## Licence
 
 Trafficity is released under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
