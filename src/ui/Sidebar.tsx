@@ -193,7 +193,7 @@ export function Sectors() {
         </div>
       )}
       {sectors.length === 0 && !picked && (
-        <p className="empty">Zoomez sur une ville du Québec, puis cliquez une case de la grille pour importer ses rues, ses immeubles, ses lignes d’autobus et ses feux.</p>
+        <p className="empty">Zoomez sur une ville du Québec, puis cliquez sur une case de la grille pour importer ses rues, ses immeubles, ses lignes d’autobus et ses feux.</p>
       )}
       <ul className="sector-list">
         {sectors.map((sc) => (
@@ -335,23 +335,23 @@ function Changes() {
       </div>
       {tool === 'addRoad' && (
         <p className="note">
-          Cliquez le départ : une intersection, n’importe quel point d’une rue (elle sera coupée) ou un terrain vide. Chaque clic dans le vide ajoute un point de passage. Terminez
-          en cliquant une intersection ou une rue, ou par un double-clic ou Entrée pour une rue sans issue. Échap annule.
+          Cliquez sur le départ : une intersection, n’importe quel point d’une rue (elle sera coupée) ou un terrain vide. Chaque clic dans le vide ajoute un point de passage. Terminez
+          en cliquant sur une intersection ou une rue, ou par un double-clic ou Entrée pour une rue sans issue. Échap annule.
         </p>
       )}
       {tool === 'reshape' && (
         <p className="note">
-          Cliquez les points du nouveau tracé, dans un sens ou dans l’autre. Double-clic ou Entrée pour terminer, Échap pour annuler.{' '}
+          Cliquez pour placer les points du nouveau tracé, dans un sens ou dans l’autre. Double-clic ou Entrée pour terminer, Échap pour annuler.{' '}
           <button className="link" onClick={() => set({ tool: 'select', draft: null, reshapeSeg: null })}>
             Annuler
           </button>
         </p>
       )}
-      {tool === 'addSignal' && <p className="note">Cliquez une intersection (point blanc), ou un point d’une rue pour un feu de traverse. Échap annule.</p>}
-      {tool === 'addStop' && <p className="note">Cliquez le point blanc devant l’approche à arrêter : l’arrêt se pose sur cette approche seulement. Échap annule.</p>}
-      {tool === 'moveNode' && <p className="note">Cliquez le nouvel emplacement de l’intersection.</p>}
+      {tool === 'addSignal' && <p className="note">Cliquez sur une intersection (point blanc), ou sur un point d’une rue pour un feu de traverse. Échap annule.</p>}
+      {tool === 'addStop' && <p className="note">Cliquez sur le point blanc devant l’approche à arrêter : l’arrêt se pose sur cette approche seulement. Échap annule.</p>}
+      {tool === 'moveNode' && <p className="note">Cliquez sur le nouvel emplacement de l’intersection.</p>}
       {sector.edits.length === 0 ? (
-        <p className="empty">Cliquez une rue, une intersection, un feu ou un immeuble sur la carte pour le modifier. Le secteur se recalcule à chaque changement.</p>
+        <p className="empty">Cliquez sur une rue, une intersection, un feu ou un immeuble de la carte pour le modifier. Le secteur se recalcule à chaque changement.</p>
       ) : (
         <>
           <ol className="edit-list">

@@ -10,7 +10,7 @@ Les données de ce dossier sont publiées sous la licence Open Database License 
 
 ## Comment un comptage entre ici
 
-1. Proposez-le dans une Discussion de la catégorie Données ou avec le formulaire d'issue « Données locales ».
+1. Proposez-le dans une Discussion de la catégorie General ou avec le formulaire d'issue « Données locales ».
 2. Le mainteneur vérifie trois points : la source est citée et consultable, la date du comptage est connue, la méthode est indiquée (manuel, tube ou caméra).
 3. Le comptage accepté est ajouté ici par une PR, puis il entre dans la version publiée suivante.
 

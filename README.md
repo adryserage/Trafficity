@@ -28,7 +28,7 @@ The application itself is in French.
 
 ## Try a scenario
 
-The quickest way to learn Trafficity is to try it. Close a street, add a signal at an intersection or put a bike lane on a street. The simulation reruns on its own: the map's "Écart" (difference) view shows where car traffic goes up or down, and the statistics compare trips and travel times for each mode with the current network. A change that does not give what you hoped for is undone in one click, and you try another.
+Close a street, add a signal at an intersection or put a bike lane on a street. The simulation reruns on its own: the map's "Écart" (difference) view shows where car traffic goes up or down, and the statistics compare trips and travel times for each mode with the current network. One click undoes a change.
 
 ![The card of rue Saint-Hubert: volumes at 8 a.m. in each direction, share of capacity, and possible changes](docs/wiki/images/rue.png)
 

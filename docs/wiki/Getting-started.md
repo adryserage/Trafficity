@@ -36,7 +36,7 @@ Trafficity downloads the square from OpenStreetMap in two steps, each with its o
 
 A "Cases voisines : 3 sur 8" bar (neighbouring squares: 3 of 8), with its percentage, may appear below the first two: Trafficity also loads the streets of the surrounding squares, to display them and read their counts. It is not part of the computation; you can carry on without waiting for it.
 
-The "Simulation de la journée, heure par heure" bar (simulation of the day, hour by hour), below the others, shows the progress of the computation of the day as a percentage. Wait until all three bars (step 1, step 2 and simulation) are done: while any of them is shown, the figures are incomplete: Vélo and Autobus stay at 0, and the Voiture figures still change. Allow from a few seconds to a minute depending on the square and your computer.
+The "Simulation de la journée, heure par heure" bar (simulation of the day, hour by hour), below the others, shows the progress of the computation of the day as a percentage. Wait until all three bars (step 1, step 2 and simulation) are done: while any of them is shown, the figures are incomplete. Vélo and Autobus stay at 0, and the Voiture figures still change. Allow from a few seconds to a minute depending on the square and your computer.
 
 - The demo limits the number of imports per minute. If it shows "Trop d'imports en peu de temps" (too many imports in a short time), wait a minute, then click "Importer ce secteur" again.
 

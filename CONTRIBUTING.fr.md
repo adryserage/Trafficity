@@ -2,7 +2,7 @@
 
 # Contribuer à Trafficity
 
-Merci de l'intérêt que vous portez à Trafficity. Ce fichier décrit comment lancer le projet, quoi vérifier avant de proposer un changement et ce qui arrive à votre proposition. La participation suit le [code de conduite](CODE_OF_CONDUCT.fr.md). Vous pouvez écrire en français ou en anglais.
+Merci de l'intérêt que vous portez à Trafficity. La participation suit le [code de conduite](CODE_OF_CONDUCT.fr.md). Vous pouvez écrire en français ou en anglais.
 
 ## Lancer le projet
 

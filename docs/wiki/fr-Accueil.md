@@ -2,7 +2,7 @@
 
 # Trafficity
 
-Trafficity est un logiciel libre d'étude de la circulation routière au Québec. On choisit un secteur de 1 km de côté sur la carte, Trafficity importe ses rues depuis OpenStreetMap et simule une journée de semaine, heure par heure, pour les voitures, les vélos, les autobus et les camions. On modifie ensuite le réseau (fermer une rue, changer un sens, régler un feu, ajouter une piste cyclable) et on compare le résultat avec le réseau actuel.
+Trafficity est un logiciel libre d'étude de la circulation routière au Québec. On choisit un secteur de 1 km de côté sur la carte, Trafficity importe ses rues depuis OpenStreetMap et simule une journée de semaine, heure par heure, pour les voitures, les vélos, les autobus et les camions. On modifie ensuite le réseau (fermer une rue, changer un sens, régler un feu, ajouter une piste cyclable) et on compare le résultat avec le réseau actuel. Chaque hypothèse est visible dans l'interface et dans le rapport, et on peut la changer.
 
 ![Un secteur du Plateau-Mont-Royal importé et calculé : la carte colore chaque rue selon sa charge à 8 h](images/secteur.png)
 
@@ -23,7 +23,6 @@ Une question de circulation (« si on met cette rue en sens unique, où va le tr
 - Il ne simule pas la marche : le mode vélo représente tous les déplacements non motorisés.
 - Il ne couvre que le Québec dans sa version 1. Quand OpenStreetMap n'a pas l'information, les valeurs par défaut suivent le Code de la sécurité routière du Québec.
 - Il ne télécharge aucune enquête ni aucun horaire privé : les matrices Origine-Destination, les horaires GTFS et les plans de feux s'importent depuis vos fichiers.
-- Il ne cache aucune valeur : chaque hypothèse est visible dans l'interface et dans le rapport, et vous pouvez la changer.
 
 ## Par où commencer
 

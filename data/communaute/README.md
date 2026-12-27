@@ -10,7 +10,7 @@ The data in this folder is published under the Open Database License 1.0 (ODbL 1
 
 ## How a count gets here
 
-1. Propose it in a Discussion of the Data category or with the "Local data" issue form.
+1. Propose it in a Discussion of the General category or with the "Local data" issue form.
 2. The maintainer checks three points: the source is cited and can be consulted, the date of the count is known, the method is stated (manual, tube or camera).
 3. The accepted count is added here by a pull request, then ships with the next published version.
 

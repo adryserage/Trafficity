@@ -6,7 +6,7 @@ Un scénario est une liste de changements appliqués au réseau actuel d'un sect
 
 ## Faire un changement
 
-Cliquez sur la carte ce que vous voulez modifier : une rue, une intersection, un feu ou un immeuble. Une fiche s'ouvre avec ses chiffres à l'heure choisie et les changements possibles. Chaque changement s'ajoute à la section « Scénario » du panneau de gauche et le calcul repart (quelques secondes selon le secteur).
+Cliquez sur ce que vous voulez modifier dans la carte : une rue, une intersection, un feu ou un immeuble. Une fiche s'ouvre avec ses chiffres à l'heure choisie et les changements possibles. Chaque changement s'ajoute à la section « Scénario » du panneau de gauche et le calcul repart (quelques secondes selon le secteur).
 
 ![La fiche de la rue Saint-Hubert : volumes à 8 h dans chaque sens, part de la capacité, et changements possibles](images/rue.png)
 
@@ -45,9 +45,9 @@ Les valeurs de la section « Hypothèses du modèle » s'appliquent au réseau a
 
 ## Trois exemples
 
-1. Fermer une rue : cliquez la rue, puis « Fermer la rue ». L'onglet « Écart » montre les rues voisines qui reprennent son trafic.
-2. Changer un feu : cliquez le feu (point noir), puis allongez le cycle ou donnez plus de vert à l'axe principal. Le niveau de service des approches change dans la fiche.
-3. Ajouter une piste cyclable : cliquez la rue, puis choisissez « Piste séparée » sous « Aménagement cyclable ». La ligne « Vélo » du panneau montre les déplacements gagnés ; l'onglet « Vélos » montre où ils passent.
+1. Fermer une rue : cliquez sur la rue, puis « Fermer la rue ». L'onglet « Écart » montre les rues voisines qui reprennent son trafic.
+2. Changer un feu : cliquez sur le feu (point noir), puis allongez le cycle ou donnez plus de vert à l'axe principal. Le niveau de service des approches change dans la fiche.
+3. Ajouter une piste cyclable : cliquez sur la rue, puis choisissez « Piste séparée » sous « Aménagement cyclable ». La ligne « Vélo » du panneau montre les déplacements gagnés ; l'onglet « Vélos » montre où ils passent.
 
 ## Lire l'écart
 

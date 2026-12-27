@@ -2,7 +2,7 @@
 
 # Contributing
 
-Trafficity moves forward thanks to the people who use it: an idea, a result that looks wrong, a local count or a code fix all help. Here is the path of a contribution.
+You can help with an idea, a result that looks wrong, a local count or a code fix.
 
 ## 1. Start with a discussion
 
