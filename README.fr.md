@@ -88,6 +88,10 @@ Les minuteries des feux ne sont publiées en données ouvertes ni par Montréal 
 
 Les sources, leurs licences et les composants tiers livrés avec l'application sont listés dans [`NOTICE`](NOTICE).
 
+## Auteur
+
+Trafficity est créé et maintenu par [Adryan Serage](https://adryanserage.ca/).
+
 ## Licence
 
 Trafficity est publié sous la licence [GNU Affero General Public License v3.0 seulement](LICENSE) (AGPL-3.0-only).
