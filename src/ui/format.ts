@@ -1,5 +1,5 @@
 import { decimalComma, type Cell, type CellFormat } from '../engine/report'
-import type { ParkingKind, ParkingSide, ParkingSource } from '../engine/types'
+import type { ParkingKind, ParkingSide, ParkingSource, RoadClass } from '../engine/types'
 
 const integer = new Intl.NumberFormat('fr-CA', { maximumFractionDigits: 0 })
 const oneDecimal = new Intl.NumberFormat('fr-CA', { maximumFractionDigits: 1, minimumFractionDigits: 1 })
@@ -24,6 +24,9 @@ export function signed(delta: number, digits = 0): string {
   const text = digits === 0 ? integer.format(Math.abs(rounded)) : oneDecimal.format(Math.abs(rounded))
   return `${rounded > 0 ? '+' : '−'}${text}`
 }
+
+/** Name shown for a street; OpenStreetMap leaves some without one. */
+export const streetName = (sg: { name: string; roadClass: RoadClass }) => sg.name || (sg.roadClass === 'cycleway' ? 'Piste cyclable' : 'Rue sans nom')
 
 export const hourLabel = (h: number) => `${h} h`
 

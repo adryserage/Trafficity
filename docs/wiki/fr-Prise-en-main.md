@@ -56,6 +56,15 @@ La barre « Simulation de la journée, heure par heure », sous les autres, mont
 
 Cliquez sur une rue pour voir ses volumes à l'heure choisie, dans chaque sens, et la part de sa capacité qu'ils prennent.
 
+### Au clavier
+
+Tout le parcours de cette page se fait sans souris.
+
+- Tab amène le focus sur la carte ; une mire en marque le centre. Les flèches déplacent la carte, à petits pas avec Maj ; + et − zooment. Entrée ou Espace choisit ce qui est sous la mire : une case, une rue, une intersection ou un immeuble.
+- La section « Rues et intersections » de l'onglet « Secteur » donne les mêmes rues et intersections en liste. Tapez un nom dans « Filtrer par nom de rue », avec ou sans accents, puis ouvrez la fiche avec Entrée. Au-delà de 50 noms, « Précédents » et « Suivants » parcourent la liste.
+- Pendant un tracé, Espace place un point et Entrée termine. Échap annule l'outil, ferme la fiche ou ferme le rapport.
+- Les flèches changent d'onglet et, sur le graphique du bas, d'heure.
+
 ## 4. Faire un premier scénario
 
 1. Cliquez sur une rue de la carte, de préférence une rue chargée (orange ou rouge) : fermer une petite rue ne change presque rien. Une fiche s'ouvre à droite de la carte (par-dessus la carte dans une fenêtre étroite), avec le nom de la rue, son type (rue résidentielle, artère principale…), sa longueur et ses volumes. Cliquez loin des carrefours : un clic près d'un carrefour ouvre la fiche de l'intersection, titrée elle aussi du nom des rues qui s'y croisent, avec « Virages permis », « Déplacer l'intersection » et « Supprimer l'intersection ». Fermez-la et cliquez plus au milieu de la rue.
@@ -78,7 +87,7 @@ Pour revenir en arrière, cliquez sur « Revenir au réseau actuel » dans l'ong
 
 ## 6. Produire le rapport
 
-Ouvrez l'onglet « Résultats », puis cliquez sur « Rapport ». Le bouton reste inactif tant que le calcul n'est pas fini. Le rapport donne les hypothèses, les changements du scénario, les indicateurs heure par heure, la comparaison avec le réseau actuel et la validation contre les comptages. Sans comptage importé, la validation affiche « Aucune validation : pas de comptage. » Le rapport se ferme avec le bouton « Fermer » en haut. Dans l'application de bureau, il s'imprime ou s'enregistre en PDF, et chaque tableau s'exporte en CSV.
+Ouvrez l'onglet « Résultats », puis cliquez sur « Rapport ». Le bouton reste inactif tant que le calcul n'est pas fini. Le rapport donne les hypothèses, les changements du scénario, les indicateurs heure par heure, la comparaison avec le réseau actuel et la validation contre les comptages. Sans comptage importé, la validation affiche « Aucune validation : pas de comptage. » Le rapport se ferme avec le bouton « Fermer » en haut ou la touche Échap. Dans l'application de bureau, il s'imprime ou s'enregistre en PDF, et chaque tableau s'exporte en CSV.
 
 ## Et ensuite
 

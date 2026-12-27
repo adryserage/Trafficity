@@ -101,7 +101,7 @@ const BOXES = [
 /** Everything the single column held for the sector of `full`, by the place that holds it now. The titles of the folded formats are new. */
 const INVENTORY: Record<'top' | TabId, string[]> = {
   top: ['Ouvrir un projet', 'Enregistrer sous…', 'À propos', 'Tout réinitialiser', NO_FIELD],
-  secteur: ['# Secteurs', 'Importer ce secteur', 'Annuler', 'Rosemont', 'Retirer le secteur Rosemont', NO_FIELD],
+  secteur: ['# Secteurs', 'Importer ce secteur', 'Annuler', 'Rosemont', 'Retirer le secteur Rosemont', '# Rues et intersections', NO_FIELD],
   scenario: ['# Scénario', 'Ajouter une rue', 'Ajouter un feu', 'Ajouter un arrêt', 'Annuler ce changement', 'Revenir au réseau actuel', NO_FIELD],
   resultats: ['# Rapport', 'Rapport', '# À 8 h scénario comparé au réseau actuel', NO_FIELD],
   donnees: [
@@ -203,7 +203,7 @@ const STATES: [string, object, Partial<Record<'top' | TabId, Record<string, stri
     'aucun secteur',
     { sectors: [], activeId: null, pickedTile: null, runs: {} },
     {
-      secteur: { 'Importer ce secteur': [], Annuler: [], Rosemont: [], 'Retirer le secteur Rosemont': [] },
+      secteur: { 'Importer ce secteur': [], Annuler: [], Rosemont: [], 'Retirer le secteur Rosemont': [], '# Rues et intersections': [] },
       scenario: Object.fromEntries(INVENTORY.scenario.slice(0, -1).map((line) => [line, []])),
       resultats: Object.fromEntries(INVENTORY.resultats.slice(0, -1).map((line) => [line, []])),
       donnees: {

@@ -54,22 +54,22 @@ export function Changes() {
       {tool === 'addRoad' && (
         <p className="note">
           Cliquez sur le départ : une intersection, n’importe quel point d’une rue (elle sera coupée) ou un terrain vide. Chaque clic dans le vide ajoute un point de passage. Terminez
-          en cliquant sur une intersection ou une rue, ou par un double-clic ou Entrée pour une rue sans issue. Échap annule.
+          en cliquant sur une intersection ou une rue, ou par un double-clic ou Entrée pour une rue sans issue. Au clavier, Espace clique sous la mire. Échap annule.
         </p>
       )}
       {tool === 'reshape' && (
         <p className="note">
-          Cliquez pour placer les points du nouveau tracé, dans un sens ou dans l’autre. Double-clic ou Entrée pour terminer, Échap pour annuler.{' '}
+          Cliquez pour placer les points du nouveau tracé, dans un sens ou dans l’autre. Au clavier, Espace place un point sous la mire. Double-clic ou Entrée pour terminer, Échap pour annuler.{' '}
           <button className="link" onClick={() => set({ tool: 'select', draft: null, reshapeSeg: null })}>
             Annuler
           </button>
         </p>
       )}
-      {tool === 'addSignal' && <p className="note">Cliquez sur une intersection (point blanc), ou sur un point d’une rue pour un feu de traverse. Échap annule.</p>}
-      {tool === 'addStop' && <p className="note">Cliquez sur le point blanc devant l’approche à arrêter : l’arrêt se pose sur cette approche seulement. Échap annule.</p>}
-      {tool === 'moveNode' && <p className="note">Cliquez sur le nouvel emplacement de l’intersection.</p>}
+      {tool === 'addSignal' && <p className="note">Cliquez sur une intersection (point blanc), ou sur un point d’une rue pour un feu de traverse. Au clavier, Entrée clique sous la mire. Échap annule.</p>}
+      {tool === 'addStop' && <p className="note">Cliquez sur le point blanc devant l’approche à arrêter : l’arrêt se pose sur cette approche seulement. Au clavier, Entrée clique sous la mire. Échap annule.</p>}
+      {tool === 'moveNode' && <p className="note">Cliquez sur le nouvel emplacement de l’intersection. Au clavier, Entrée la pose sous la mire. Échap annule.</p>}
       {sector.edits.length === 0 ? (
-        <p className="empty">Cliquez sur une rue, une intersection, un feu ou un immeuble de la carte pour le modifier. Le secteur se recalcule à chaque changement.</p>
+        <p className="empty">Cliquez sur une rue, une intersection, un feu ou un immeuble de la carte pour le modifier, ou choisissez-les dans « Rues et intersections », sous l’onglet Secteur. Le secteur se recalcule à chaque changement.</p>
       ) : (
         <>
           <ol className="edit-list">

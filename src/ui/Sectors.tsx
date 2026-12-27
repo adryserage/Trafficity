@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Trash2 } from './icons'
 import { ROAD_CLASSES } from '../engine/roadClasses'
 import type { Network } from '../engine/types'
@@ -5,7 +6,8 @@ import { importTile, removeGroup, removeSector } from '../state/actions'
 import { crossingSummary } from './crossingLayer'
 import { groupsEnabled } from '../state/group'
 import { useStore } from '../state/store'
-import { inQuebec } from '../state/tiles'
+import { inQuebec, tileKey } from '../state/tiles'
+import { focusFirst, focusLost, mapCanvas } from './focus'
 import { fmt } from './format'
 
 export function Sectors() {
@@ -15,12 +17,28 @@ export function Sectors() {
   const job = useStore((s) => s.job)
   const set = useStore((s) => s.set)
   const busy = job.kind === 'busy'
+  const block = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  /** Key of the cell whose block is on screen. */
+  const offered = useRef<string | null>(null)
+
+  // The block of a cell just picked takes the focus. Gone, it hands it to the sector it imported, else to the map.
+  useEffect(() => {
+    if (picked) block.current!.focus()
+    else if (offered.current && focusLost()) focusFirst(offered.current === activeId ? list.current!.querySelector('[aria-current="true"]') : null, mapCanvas())
+    offered.current = picked && tileKey(picked)
+  }, [picked]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The import disables its own button, which drops the focus: a failed import gives it back to the block.
+  useEffect(() => {
+    if (!busy && focusLost()) block.current?.focus()
+  }, [busy])
 
   return (
     <section className="panel-section" aria-labelledby="sectors-title">
       <h2 id="sectors-title">Secteurs</h2>
       {picked && (
-        <div className="picked">
+        <div ref={block} tabIndex={-1} role="group" aria-label="Case choisie" className="picked">
           <p>{inQuebec(picked) ? 'Case de 1 km² choisie sur la carte.' : 'Cette case est hors du Québec. La version 1 couvre la province.'}</p>
           <div className="actions">
             <button className="primary" disabled={busy || !inQuebec(picked)} onClick={() => void importTile(picked)}>
@@ -31,9 +49,9 @@ export function Sectors() {
         </div>
       )}
       {sectors.length === 0 && !picked && (
-        <p className="empty">Zoomez sur une ville du Québec, puis cliquez sur une case de la grille pour importer ses rues, ses immeubles, ses lignes d’autobus et ses feux.</p>
+        <p className="empty">Zoomez sur une ville du Québec, puis cliquez sur une case de la grille pour importer ses rues, ses immeubles, ses lignes d’autobus et ses feux. Au clavier, sur la carte : les flèches la déplacent (avec Maj, à petits pas), + et − zooment, Entrée choisit la case sous la mire.</p>
       )}
-      <ul className="sector-list">
+      <ul ref={list} className="sector-list">
         {sectors.map((sc) => (
           <li key={sc.id} className={sc.id === activeId ? 'active' : ''}>
             <button className="sector" onClick={() => set({ activeId: sc.id, selection: null, pickedTile: null })} aria-current={sc.id === activeId}>

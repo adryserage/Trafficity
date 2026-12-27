@@ -1,9 +1,10 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { buildReport, csvFileName, toCsv, type ReportTable } from '../engine/report'
 import { activeRun, activeSector, useStore } from '../state/store'
 import { isDemo } from '../state/demo'
 import { groupTiles, isGroup } from '../state/group'
 import { tileKey } from '../state/tiles'
+import { focusFirst, mapCanvas } from './focus'
 import { fmt1, showCell } from './format'
 
 function download(name: string, text: string) {
@@ -81,6 +82,30 @@ export function Report() {
     () => (reportAt && sector && run.base ? buildReport({ sector, base: run.base, scenario: sector.edits.length > 0 ? run.scenario : null, params, calibrate, now: new Date(reportAt) }) : null),
     [reportAt, sector, run.base, run.scenario, params, calibrate],
   )
+  const dialog = useRef<HTMLDivElement>(null)
+  const open = Boolean(report && sector)
+
+  // While the report covers the page, the rest of it is out of reach; closing gives the focus back.
+  useEffect(() => {
+    if (!open) return
+    const origin = document.activeElement
+    const covered = [...dialog.current!.parentElement!.children].filter((el): el is HTMLElement => el !== dialog.current)
+    for (const el of covered) el.inert = true
+    dialog.current!.focus()
+    // Caught before the map's own Escape, which would also close the card behind.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      set({ reportAt: null })
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      for (const el of covered) el.inert = false
+      focusFirst(origin, mapCanvas())
+    }
+  }, [open, set])
+
   if (!report || !sector) return null
   const { header, validation } = report
   const date = header.reportDate
@@ -88,7 +113,7 @@ export function Report() {
   const nameOf = (key: string) => sectors.find((s) => tileKey(s.tile) === key)?.name
 
   return (
-    <div className="report-overlay" role="dialog" aria-modal="true" aria-labelledby="report-heading">
+    <div ref={dialog} tabIndex={-1} className="report-overlay" role="dialog" aria-modal="true" aria-labelledby="report-heading">
       <div className="report-toolbar">
         <ReportActions report={report} onClose={() => set({ reportAt: null })} />
       </div>

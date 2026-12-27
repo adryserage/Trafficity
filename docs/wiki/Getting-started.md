@@ -56,6 +56,15 @@ The "Simulation de la journée, heure par heure" bar (simulation of the day, hou
 
 Click a street to see its volumes at the selected hour, in each direction, and the share of its capacity they use.
 
+### With the keyboard
+
+Everything on this page can be done without a mouse.
+
+- Tab moves the focus to the map, and a target marks its centre. The arrow keys move the map, in small steps with Shift; + and − zoom. Enter or Space picks what is under the target: a square, a street, an intersection or a building.
+- The "Rues et intersections" (streets and intersections) section of the "Secteur" tab lists the same streets and intersections. Type a name in "Filtrer par nom de rue" (filter by street name), with or without accents, then open the card with Enter. Past 50 names, "Précédents" (previous) and "Suivants" (next) go through the list.
+- While drawing a line, Space adds a point and Enter finishes. Esc cancels the tool, closes the card or closes the report.
+- The arrow keys switch tabs and, on the chart at the bottom, change the hour.
+
 ## 4. Make a first scenario
 
 1. Click a street on the map, preferably a busy one (orange or red): closing a small street changes almost nothing. A card opens to the right of the map (over the map in a narrow window), with the street's name, its type (residential street, main arterial…), its length and its volumes. Click away from intersections: a click near an intersection opens the intersection card, also titled with the names of the streets that meet there, with "Virages permis" (allowed turns), "Déplacer l'intersection" (move the intersection) and "Supprimer l'intersection" (delete the intersection). Close it and click closer to the middle of the street.
@@ -78,7 +87,7 @@ To go back, click "Revenir au réseau actuel" (back to the current network) in t
 
 ## 6. Produce the report
 
-Open the "Résultats" tab, then click "Rapport" (report). The button stays inactive until the computation is finished. The report gives the assumptions, the scenario's changes, the hour-by-hour indicators, the comparison with the current network and the validation against counts. Without imported counts, the validation shows "Aucune validation : pas de comptage." (no validation: no counts). Close the report with the "Fermer" (close) button at the top. In the desktop application, it prints or saves to PDF, and each table exports to CSV.
+Open the "Résultats" tab, then click "Rapport" (report). The button stays inactive until the computation is finished. The report gives the assumptions, the scenario's changes, the hour-by-hour indicators, the comparison with the current network and the validation against counts. Without imported counts, the validation shows "Aucune validation : pas de comptage." (no validation: no counts). Close the report with the "Fermer" (close) button at the top or the Esc key. In the desktop application, it prints or saves to PDF, and each table exports to CSV.
 
 ## Next steps
 

@@ -292,7 +292,7 @@ describe('fiche d’une intersection : approches', () => {
           const { html, fields, send } = card(network, edits, id)
 
           const streets = [...new Set(segs.map((sg) => sg.name))]
-          expect(html).toContain(`<h2>${streets.length ? streets.join(' / ') : 'Intersection'}</h2>`)
+          expect(html).toContain(`<h2 id="inspector-title">${streets.length ? streets.join(' / ') : 'Intersection'}</h2>`)
           expect(html.includes('Contrôle de l’intersection')).toBe(segs.length >= 3)
 
           const list = html.match(/<legend>(?:Approches avec [^<]*|Panneau de chaque approche)<\/legend>(.*?)<\/fieldset>/s)
@@ -452,7 +452,7 @@ describe('fiche d’une rue : les gestes fréquents en haut, le reste replié', 
 
   it('montre les chiffres, la fermeture, le sens et la limite de vitesse sans rien déplier', () => {
     const { top } = card(way('residential'))
-    for (const text of ['<h2>rue A</h2>', 'Fermer la rue', 'Sens de circulation', 'Limite de vitesse', 'Supprimer la rue']) expect(top).toContain(text)
+    for (const text of ['<h2 id="inspector-title">rue A</h2>', 'Fermer la rue', 'Sens de circulation', 'Limite de vitesse', 'Supprimer la rue']) expect(top).toContain(text)
     for (const text of ['Voies par sens', 'Voies de virage', 'Aménagement cyclable', 'Stationnement sur rue', 'Nom de la rue', 'Modifier le tracé']) expect(top).not.toContain(text)
     expect(card(way('residential'), [{ kind: 'close', segId: 0 }]).top).toContain('Rouvrir la rue')
   })

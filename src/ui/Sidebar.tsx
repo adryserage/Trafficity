@@ -7,6 +7,7 @@ import { About } from './About'
 import { OdImport } from './OdImport'
 import { IdmSettings } from './IdmSettings'
 import { Stats } from './Stats'
+import { StreetList } from './StreetList'
 import { Sectors } from './Sectors'
 import { ReportButton } from './ReportButton'
 import { Changes } from './Scenario'
@@ -48,6 +49,7 @@ export function Sidebar() {
       </div>
       <Panel id="secteur">
         <Sectors />
+        <StreetList />
       </Panel>
       <Panel id="scenario">
         {noSector}

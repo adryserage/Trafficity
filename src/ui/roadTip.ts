@@ -1,7 +1,7 @@
 import { applyEdits, type ScenarioNetwork } from '../engine/graph'
 import { capacityUse } from '../engine/service'
 import { activeRun, activeSector, useStore, type Sector } from '../state/store'
-import { escapeHtml, fmt } from './format'
+import { escapeHtml, fmt, streetName } from './format'
 
 let lastScenario: { sector: Sector; net: ScenarioNetwork } | null = null
 
@@ -20,7 +20,7 @@ export function roadTip(slot: number): string {
   const net = scenarioOf(sector)
   const sg = net.segments[slot >> 1]
   if (!sg) return ''
-  const name = escapeHtml(sg.name || (sg.roadClass === 'cycleway' ? 'Piste cyclable' : 'Rue sans nom'))
+  const name = escapeHtml(streetName(sg))
   if (!shown) return `<strong>${name}</strong>`
   const h = s.hour
   const car = Math.round(shown.car[h][slot] ?? 0)
