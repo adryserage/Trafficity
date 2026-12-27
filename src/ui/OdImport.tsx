@@ -71,7 +71,7 @@ export function OdImport() {
               {moreParts > 0 ? ` et ${moreParts} autre${moreParts > 1 ? 's' : ''}` : ''}.
             </p>
           ) : null}
-          <button disabled={busy} onClick={() => removeOd(sector.id)}>Retirer la matrice</button>
+          <button className="quiet" disabled={busy} onClick={() => removeOd(sector.id)}>Retirer la matrice</button>
         </>
       ) : (
         <p className="note">Sans matrice, toute la demande vient du modèle gravitaire, d’après les immeubles du secteur.</p>

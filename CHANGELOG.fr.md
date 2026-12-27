@@ -4,6 +4,14 @@
 
 Les changements visibles pour les utilisateurs de Trafficity, version par version. Les téléchargements sont sur la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
+## Non publié
+
+### Modifié
+
+- La charge des rues ressort sur la carte d'un secteur. Les immeubles sont neutres et prennent la couleur de leur type quand on zoome, les flèches de sens apparaissent sur la rue survolée ou sélectionnée, et les bandes et pistes cyclables pâlissent hors de l'onglet « Vélos ».
+- Dans le panneau de gauche, un bouton jaune montre l'étape suivante : importer la case, ajouter une rue, puis ouvrir le rapport. Les boutons moins importants, comme « Annuler » et « À propos », perdent leur bordure.
+- L'interface utilise cinq tailles de texte, et le jaune ne marque que la sélection et l'action principale. L'application et la page de présentation ont les mêmes couleurs et le même signe devant le nom. `DESIGN.fr.md` décrit l'ensemble.
+
 ## 0.2.0 (2026-12-26)
 
 ### Ajouté

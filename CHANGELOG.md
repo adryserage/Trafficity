@@ -4,6 +4,14 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+## Unreleased
+
+### Changed
+
+- The load of the streets stands out on the map of a sector. Buildings are neutral and take the colour of their kind when you zoom in, direction arrows show on the street you hover or select, and cycle lanes and tracks fade outside the "Vélos" tab.
+- In the left panel, a yellow button shows the next step: import the square, add a street, then open the report. Buttons of lesser weight, such as "Annuler" and "À propos", lose their border.
+- The interface uses five text sizes, and yellow only marks the selection and the main action. The application and the landing page share the same colours and the same sign before the name. `DESIGN.md` describes the whole.
+
 ## 0.2.0 (2026-12-26)
 
 ### Added

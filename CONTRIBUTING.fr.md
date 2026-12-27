@@ -34,6 +34,10 @@ Quand OpenStreetMap n'a pas l'information, la valeur par défaut suit le Code de
 
 L'interface de l'application est en français : un nouveau texte d'interface s'écrit en français.
 
+## Système visuel
+
+Les tailles de texte, les couleurs et les niveaux de boutons sont dans [`DESIGN.fr.md`](DESIGN.fr.md). Un nouvel écran n'utilise que ces valeurs ; `npx vitest run docs` le vérifie.
+
 ## Parcours d'une PR
 
 1. Une idée commence dans les [Discussions, catégorie Ideas](https://github.com/adryserage/Trafficity/discussions/categories/ideas). Quand les mainteneurs l'acceptent, elle devient une issue, puis une PR. Un petit correctif peut venir directement en PR.

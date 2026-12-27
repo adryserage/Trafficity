@@ -35,7 +35,7 @@ export function CountConfidenceParams() {
             <span className="note">
               Par défaut : {decimalComma(byDefault)}{' '}
               {value !== byDefault && (
-                <button type="button" onClick={() => update(path, byDefault)}>
+                <button type="button" className="quiet" onClick={() => update(path, byDefault)}>
                   Rétablir
                 </button>
               )}

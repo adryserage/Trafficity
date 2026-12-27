@@ -6,6 +6,7 @@ import { CROSSING_COLORS, CROSSWALK_SWATCH, pointLegend, SIGNAL_COLORS, type Poi
 vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 
 const { LegendBody } = await import('./MapControls')
+const { bikeOpacity, PATH_COLOR } = await import('./roadLayer')
 
 /** Every map tab; the Record type fails to compile when a tab is added and not listed here. */
 const VIEWS = Object.keys({ car: 1, bike: 1, bus: 1, los: 1, delta: 1 } satisfies Record<MapView, 1>) as MapView[]
@@ -24,6 +25,13 @@ describe('légende de la carte', () => {
     const html = render(view, false)
     expect(html).toContain(SIGNAL)
     expect(html).toContain(`background:${SIGNAL_COLORS.fill};border-color:${SIGNAL_COLORS.stroke}`)
+  })
+
+  it.each(VIEWS)('montre les aménagements cyclables comme la carte dans l’onglet %s', (view) => {
+    const html = render(view, false)
+    for (const kind of ['bike-lane', 'bike-track']) expect(html).toContain(`class="${kind}" style="opacity:${bikeOpacity(view)}"`)
+    expect(html.includes('Piste hors rue')).toBe(view !== 'bike')
+    expect(html.includes(`background:${PATH_COLOR}`)).toBe(view !== 'bike')
   })
 
   it('montre les deux passages piétons, avec le zoom, quand la case est cochée', () => {

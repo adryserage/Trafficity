@@ -55,6 +55,7 @@ import {
 import { isDemo } from '../state/demo'
 import { OdImport } from './OdImport'
 import { fmt, PARKING_KIND } from './format'
+import { nextAction } from './nextAction'
 import { IdmSettings } from './IdmSettings'
 import { Stats } from './Stats'
 import { ValueOfTimeParams } from './ValueOfTimeParams'
@@ -62,11 +63,16 @@ import { CountConfidenceParams } from './CountConfidenceParams'
 import { CountList } from './CountList'
 import { HcmParams } from './HcmParams'
 
+const nextStep = (s: ReturnType<typeof useStore.getState>) => nextAction(s.pickedTile, activeSector(s))
+
 export function Sidebar() {
   return (
     <div className="sidebar">
       <header className="brand">
-        <h1>Trafficity{isDemo() && <span className="demo-badge"> · démo</span>}</h1>
+        <h1>
+          <img src="/favicon.svg" alt="" width="22" height="22" />
+          Trafficity{isDemo() && <span className="demo-badge"> · démo</span>}
+        </h1>
         <p>Étude de circulation, Québec</p>
       </header>
       <ProjectFiles />
@@ -103,12 +109,12 @@ export function ProjectFiles() {
             Enregistrer sous…
           </button>
         )}
-        {desktop && <button onClick={() => void checkForUpdate(true)}>Rechercher une mise à jour</button>}
-        <button aria-expanded={aboutOpen} onClick={() => setAboutOpen((open) => !open)}>
+        {desktop && <button className="quiet" onClick={() => void checkForUpdate(true)}>Rechercher une mise à jour</button>}
+        <button className="quiet" aria-expanded={aboutOpen} onClick={() => setAboutOpen((open) => !open)}>
           À propos
         </button>
         {/* Disabled while an import runs: it would add its sector back once its download ends. */}
-        <button disabled={busy} onClick={() => void resetProject()}>
+        <button className="quiet" disabled={busy} onClick={() => void resetProject()}>
           Tout réinitialiser
         </button>
         {/* Here rather than under the list of sectors, which runs off the screen once there are a few. */}
@@ -171,6 +177,7 @@ export function JobStatus() {
 }
 
 export function Sectors() {
+  const next = useStore(nextStep)
   const sectors = useStore((s) => s.sectors)
   const activeId = useStore((s) => s.activeId)
   const picked = useStore((s) => s.pickedTile)
@@ -185,10 +192,10 @@ export function Sectors() {
         <div className="picked">
           <p>{inQuebec(picked) ? 'Case de 1 km² choisie sur la carte.' : 'Cette case est hors du Québec. La version 1 couvre la province.'}</p>
           <div className="actions">
-            <button className="primary" disabled={busy || !inQuebec(picked)} onClick={() => void importTile(picked)}>
+            <button className={next === 'import' ? 'primary' : undefined} disabled={busy || !inQuebec(picked)} onClick={() => void importTile(picked)}>
               Importer ce secteur
             </button>
-            <button onClick={() => set({ pickedTile: null })}>Annuler</button>
+            <button className="quiet" onClick={() => set({ pickedTile: null })}>Annuler</button>
           </div>
         </div>
       )}
@@ -239,7 +246,7 @@ function Groups() {
                 {g.edits.length ? `, ${g.edits.length} changement${g.edits.length > 1 ? 's' : ''}` : ''}
               </span>
             </button>
-            <button onClick={() => removeGroup(g.id)} aria-label={`Défaire le groupe ${g.name}`} title="Les secteurs du groupe restent">
+            <button className="quiet" onClick={() => removeGroup(g.id)} aria-label={`Défaire le groupe ${g.name}`} title="Les secteurs du groupe restent">
               Défaire
             </button>
           </li>
@@ -265,6 +272,7 @@ function summary(n: Network): string {
 }
 
 function ReportButton() {
+  const next = useStore(nextStep)
   const sector = useStore(activeSector)
   const run = useStore(activeRun)
   const params = useStore((s) => s.params)
@@ -276,7 +284,7 @@ function ReportButton() {
   return (
     <section className="panel-section" aria-labelledby="report-title">
       <h2 id="report-title">Rapport</h2>
-      <button disabled={stale} onClick={() => set({ reportAt: new Date().toISOString() })}>
+      <button className={next === 'report' ? 'primary' : undefined} disabled={stale} onClick={() => set({ reportAt: new Date().toISOString() })}>
         Rapport
       </button>
       {stale && <p className="note">Le rapport est disponible quand les résultats sont calculés et à jour.</p>}
@@ -285,6 +293,7 @@ function ReportButton() {
 }
 
 function Changes() {
+  const next = useStore(nextStep)
   const sector = useStore(activeSector)
   const removeEdit = useStore((s) => s.removeEdit)
   const updateSector = useStore((s) => s.updateSector)
@@ -296,6 +305,7 @@ function Changes() {
       <h2 id="changes-title">Scénario</h2>
       <div className="actions">
         <button
+          className={next === 'change' && tool !== 'addRoad' ? 'primary' : undefined}
           aria-pressed={tool === 'addRoad'}
           onClick={() =>
             set({
@@ -364,7 +374,7 @@ function Changes() {
               </li>
             ))}
           </ol>
-          <button onClick={() => updateSector(sector.id, { edits: [] })}>Revenir au réseau actuel</button>
+          <button className="quiet" onClick={() => updateSector(sector.id, { edits: [] })}>Revenir au réseau actuel</button>
         </>
       )}
     </section>
@@ -546,7 +556,7 @@ export function Timetables() {
           ) : (
             <p className="note">{gtfs.source}</p>
           )}
-          <button disabled={busy} onClick={() => removeGtfs(sector.id)}>
+          <button className="quiet" disabled={busy} onClick={() => removeGtfs(sector.id)}>
             Retirer les horaires préchargés
           </button>
         </>
@@ -652,7 +662,7 @@ export function Assumptions() {
     <span className="note">
       Par défaut : {defaultText(key, sub)}{' '}
       {differsFromDefault(params, key, sub) && (
-        <button type="button" onClick={() => set({ params: resetField(params, key, sub) })}>
+        <button type="button" className="quiet" onClick={() => set({ params: resetField(params, key, sub) })}>
           Rétablir
         </button>
       )}
@@ -1071,7 +1081,7 @@ export function Assumptions() {
       {series('Poids de chaque heure de la journée (profil des déplacements)', 'hourlyProfile', 'Seule la forme compte : le total quotidien reste celui des poids de lieu.')}
       {series('Part des déplacements qui partent de la maison, par heure (0 à 1)', 'outboundShare', 'Le reste est le retour vers la maison.')}
       {series('Autobus par heure sur une ligne sans horaire GTFS', 'busesPerHour', 'Fréquence par défaut des lignes qui n’ont pas d’horaire importé.')}
-      <button type="button" onClick={() => reset(ASSUMPTION_KEYS)}>
+      <button type="button" className="quiet" onClick={() => reset(ASSUMPTION_KEYS)}>
         Rétablir toutes les hypothèses
       </button>
       <p className="note">

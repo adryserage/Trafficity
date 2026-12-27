@@ -1,5 +1,8 @@
-/** Colours of the point layers (signals, crossings), shared by the map and its legend. */
+/** Colours of DESIGN.md that the map and its legend share, then those of the point layers (signals, crossings). */
 export const INK = '#1e2a30'
+/** Road marking yellow: the selection. Its brown shows where yellow would be too light. */
+export const MARKING = '#f2b705'
+export const MARKING_INK = '#6b4f00'
 const WHITE = '#ffffff'
 
 export const SIGNAL_COLORS = { fill: INK, stroke: WHITE } as const

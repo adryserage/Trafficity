@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { activeRun, useStore, type MapView } from '../state/store'
 import { readLegendOpen, writeLegendOpen } from './legendPref'
 import { CROSSINGS_MIN_ZOOM, pointLegend } from './pointLayers'
-import { BUILDING_COLORS, BUILDING_LABELS, legend } from './roadLayer'
+import { bikeOpacity, BUILDING_COLORS, BUILDING_LABELS, legend, PATH_COLOR } from './roadLayer'
 
 const VIEWS: { id: MapView; label: string; title: string }[] = [
   { id: 'car', label: 'Voitures', title: 'Charge des voitures par rapport à la capacité' },
@@ -87,19 +87,22 @@ export function LegendBody({ view, showCrossings }: { view: MapView; showCrossin
       <p>Aménagements cyclables</p>
       <ul>
         <li>
-          <i className="bike-lane" aria-hidden="true" />
+          <i className="bike-lane" style={{ opacity: bikeOpacity(view) }} aria-hidden="true" />
           Bande cyclable
         </li>
         <li>
-          <i className="bike-track" aria-hidden="true" />
+          <i className="bike-track" style={{ opacity: bikeOpacity(view) }} aria-hidden="true" />
           Piste séparée
         </li>
-        <li>
-          <i style={{ background: '#3aa597' }} aria-hidden="true" />
-          Piste hors rue
-        </li>
+        {/* In the bike view, these paths take the colour of their volume, like the streets. */}
+        {view !== 'bike' && (
+          <li>
+            <i style={{ background: PATH_COLOR }} aria-hidden="true" />
+            Piste hors rue
+          </li>
+        )}
       </ul>
-      <p>Immeubles</p>
+      <p>Immeubles (couleurs visibles en zoomant)</p>
       <ul>
         {(Object.keys(BUILDING_COLORS) as (keyof typeof BUILDING_COLORS)[]).map((k) => (
           <li key={k}>

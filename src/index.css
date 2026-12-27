@@ -10,10 +10,25 @@
   --better: #1b64be;
   --worse: #b3261e;
   --error-bg: #fbeae8;
+  --error-ink: #7c1c15;
+  --marking-soft: rgb(242 183 5 / 0.25);
+  --overlay: rgb(255 255 255 / 0.95);
+  --outline: rgb(30 42 48 / 0.25);
+  --shadow: rgb(30 42 48 / 0.14);
+  --bar-base: #b9c3c6;
+  --closed: #5b6669;
+  --closed-mark: #c42e2f;
+  --bike: #0b7a6a;
   --radius: 6px;
   --radius-small: 4px;
+  --text-xs: 0.8rem;
+  --text-s: 0.9rem;
+  --text-m: 1rem;
+  --text-l: 1.2rem;
+  --text-xl: 1.6rem;
 
   color-scheme: light;
+  accent-color: var(--ink);
   font-family: 'Public Sans Variable', 'Public Sans', sans-serif;
   font-size: 15px;
   line-height: 1.45;
@@ -39,14 +54,20 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid var(--marking);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 
 h1,
 h2,
+h3,
 p {
   margin: 0;
+}
+
+h3 {
+  font-size: var(--text-s);
+  font-weight: 650;
 }
 
 button,
@@ -82,16 +103,16 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #fff;
+  background: var(--marking);
+  border-color: var(--marking);
+  color: var(--ink);
   font-weight: 600;
 }
 
 button.danger {
   background: var(--worse);
   border-color: var(--worse);
-  color: #fff;
+  color: var(--raised);
 }
 
 button[aria-pressed='true'] {
@@ -107,12 +128,16 @@ button.link {
   text-decoration: underline;
 }
 
+button.quiet,
+.icon-button {
+  border-color: transparent;
+  background: transparent;
+}
+
 .icon-button {
   justify-content: center;
   width: 34px;
   padding: 0;
-  border-color: transparent;
-  background: transparent;
 }
 
 .icon-button:hover:not(:disabled) {
@@ -143,7 +168,6 @@ textarea {
 
 input[type='range'] {
   width: 100%;
-  accent-color: var(--ink);
 }
 
 .app {
@@ -160,23 +184,27 @@ input[type='range'] {
 }
 
 .brand {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  display: grid;
+  gap: 2px;
   padding: 18px 20px 14px;
   border-bottom: 1px solid var(--line);
 }
 
 .brand h1 {
-  font-size: 1.2rem;
+  font-size: var(--text-l);
   font-weight: 750;
   letter-spacing: -0.01em;
+}
+
+.brand img {
+  margin-right: 8px;
+  vertical-align: -5px;
 }
 
 .brand p,
 .muted {
   color: var(--ink-2);
-  font-size: 0.87rem;
+  font-size: var(--text-s);
 }
 
 .panel-section {
@@ -188,7 +216,7 @@ input[type='range'] {
 
 .panel-section h2,
 .panel-section summary {
-  font-size: 1rem;
+  font-size: var(--text-m);
   font-weight: 650;
 }
 
@@ -208,7 +236,7 @@ details.panel-section[open] summary {
 .empty,
 .note {
   color: var(--ink-2);
-  font-size: 0.87rem;
+  font-size: var(--text-s);
 }
 
 .note.caution {
@@ -229,7 +257,7 @@ details.panel-section[open] summary {
   padding: 12px 20px;
   border-bottom: 1px solid var(--line);
   background: var(--raised);
-  font-size: 0.9rem;
+  font-size: var(--text-s);
 }
 
 .status:not(.error) {
@@ -272,7 +300,7 @@ details.panel-section[open] summary {
 
 .status.error {
   background: var(--error-bg);
-  color: #7c1c15;
+  color: var(--error-ink);
 }
 
 .spinner {
@@ -301,7 +329,7 @@ details.panel-section[open] summary {
   padding: 12px;
   border: 1px dashed var(--marking-ink);
   border-radius: var(--radius);
-  background: #fff8e1;
+  background: var(--marking-soft);
 }
 
 .sector-list,
@@ -341,7 +369,7 @@ details.panel-section[open] summary {
   justify-content: space-between;
   padding: 4px 0 4px 10px;
   border-left: 1px solid var(--line-strong);
-  font-size: 0.9rem;
+  font-size: var(--text-s);
 }
 
 .count-list {
@@ -360,7 +388,7 @@ details.panel-section[open] summary {
 .stats {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.92rem;
+  font-size: var(--text-s);
 }
 
 .stats th,
@@ -378,7 +406,7 @@ details.panel-section[open] summary {
 .stats thead th {
   color: var(--ink-2);
   font-weight: 500;
-  font-size: 0.82rem;
+  font-size: var(--text-xs);
 }
 
 .stats tbody th {
@@ -386,13 +414,13 @@ details.panel-section[open] summary {
 }
 
 .stats.compact {
-  font-size: 0.85rem;
+  font-size: var(--text-s);
 }
 
 .delta {
   display: block;
   color: var(--ink-2);
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 
 .delta.better {
@@ -412,7 +440,7 @@ details.panel-section[open] summary {
 
 .figures dt {
   color: var(--ink-2);
-  font-size: 0.82rem;
+  font-size: var(--text-xs);
 }
 
 .figures dd {
@@ -434,19 +462,15 @@ details.panel-section[open] summary {
   padding: 0 7px;
   border-radius: 10px;
   background: var(--ink);
-  color: #fff;
-  font-size: 0.78rem;
-}
-
-.fit strong {
-  font-size: 1.05rem;
+  color: var(--raised);
+  font-size: var(--text-xs);
 }
 
 .field,
 .field-row label {
   display: grid;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: var(--text-s);
 }
 
 .field-row {
@@ -459,7 +483,7 @@ details.panel-section[open] summary {
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 0.9rem;
+  font-size: var(--text-s);
 }
 
 .stepper {
@@ -486,7 +510,7 @@ details.panel-section[open] summary {
   margin: 0;
   padding: 0;
   border: 0;
-  font-size: 0.9rem;
+  font-size: var(--text-s);
 }
 
 .segmented legend {
@@ -525,12 +549,12 @@ details.panel-section[open] summary {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--raised);
-  box-shadow: 0 6px 24px rgb(30 42 48 / 0.14);
+  box-shadow: 0 6px 24px var(--shadow);
 }
 
 .inspector h2 {
   padding-right: 36px;
-  font-size: 1.05rem;
+  font-size: var(--text-m);
 }
 
 .inspector .close {
@@ -596,8 +620,7 @@ details.panel-section[open] summary {
 }
 
 .segmented-buttons button[aria-checked='true'] {
-  background: var(--ink);
-  color: #fff;
+  background: var(--marking);
 }
 
 .legend {
@@ -607,12 +630,17 @@ details.panel-section[open] summary {
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: rgb(255 255 255 / 0.94);
-  font-size: 0.8rem;
+  background: var(--overlay);
+  font-size: var(--text-xs);
 }
 
 .legend p {
   font-weight: 600;
+}
+
+.legend .muted {
+  font-size: var(--text-xs);
+  font-weight: 400;
 }
 
 .legend ul {
@@ -639,7 +667,7 @@ details.panel-section[open] summary {
 .legend i.square {
   width: 12px;
   height: 12px;
-  border: 1px solid rgb(30 42 48 / 0.25);
+  border: 1px solid var(--outline);
 }
 
 .legend i.dot {
@@ -651,7 +679,7 @@ details.panel-section[open] summary {
 
 .legend i.closed {
   height: 8px;
-  background: linear-gradient(#5b6669, #5b6669) center / 100% 3px no-repeat;
+  background: linear-gradient(var(--closed), var(--closed)) center / 100% 3px no-repeat;
   position: relative;
 }
 
@@ -659,8 +687,8 @@ details.panel-section[open] summary {
   content: '× ×';
   position: absolute;
   inset: -5px 0 0;
-  color: #c42e2f;
-  font-size: 11px;
+  color: var(--closed-mark);
+  font-size: var(--text-xs);
   font-weight: 700;
   font-style: normal;
   line-height: 1;
@@ -668,11 +696,11 @@ details.panel-section[open] summary {
 }
 
 .legend i.bike-lane {
-  background: repeating-linear-gradient(90deg, #0b7a6a 0 6px, transparent 6px 10px);
+  background: repeating-linear-gradient(90deg, var(--bike) 0 6px, transparent 6px 10px);
 }
 
 .legend i.bike-track {
-  background: #0b7a6a;
+  background: var(--bike);
 }
 
 .timeline {
@@ -683,7 +711,7 @@ details.panel-section[open] summary {
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: rgb(255 255 255 / 0.96);
+  background: var(--overlay);
 }
 
 .timeline-body {
@@ -698,7 +726,7 @@ details.panel-section[open] summary {
   flex-wrap: wrap;
   gap: 6px 16px;
   align-items: center;
-  font-size: 0.82rem;
+  font-size: var(--text-xs);
 }
 
 .timeline-head > span:first-child {
@@ -725,7 +753,7 @@ details.panel-section[open] summary {
 }
 
 .swatch.base {
-  background: #b9c3c6;
+  background: var(--bar-base);
 }
 
 .swatch.scenario {
@@ -763,7 +791,7 @@ details.panel-section[open] summary {
 }
 
 .bar.base {
-  background: #b9c3c6;
+  background: var(--bar-base);
 }
 
 .bar.scenario {
@@ -771,21 +799,34 @@ details.panel-section[open] summary {
 }
 
 .hour.current .bars {
-  background: rgb(242 183 5 / 0.25);
+  background: var(--marking-soft);
   border-bottom: 2px solid var(--marking-ink);
 }
 
 .hour-label {
   height: 14px;
   color: var(--ink-2);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   text-align: center;
+}
+
+/* MapLibre's own style sheet: these selectors are stronger than its rules, whichever sheet loads last. */
+.map.maplibregl-map {
+  font-family: inherit;
+  font-size: var(--text-xs);
+}
+
+.map .maplibregl-ctrl-scale {
+  border-color: var(--ink);
+  color: var(--ink);
+  font-size: var(--text-xs);
 }
 
 .map-tip .maplibregl-popup-content {
   padding: 8px 10px;
   border-radius: var(--radius-small);
-  font: 13px/1.4 'Public Sans Variable', sans-serif;
+  font-size: var(--text-s);
+  line-height: 1.4;
   color: var(--ink);
 }
 
@@ -826,7 +867,7 @@ details.panel-section[open] summary {
 .turns summary,
 .osm-note summary {
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: var(--text-s);
   font-weight: 600;
 }
 
@@ -848,7 +889,7 @@ details.panel-section[open] summary {
 .speed {
   display: grid;
   gap: 2px;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--ink-2);
 }
 
@@ -865,8 +906,8 @@ details.panel-section[open] summary {
   padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-small);
-  background: rgb(255 255 255 / 0.94);
-  font-size: 0.85rem;
+  background: var(--overlay);
+  font-size: var(--text-s);
   font-weight: 600;
 }
 
@@ -904,7 +945,7 @@ details.panel-section[open] summary {
   display: grid;
   justify-items: start;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: var(--text-s);
 }
 
 .about-update .muted {
@@ -915,8 +956,8 @@ details.panel-section[open] summary {
   display: inline-block;
   min-width: 1.6em;
   padding: 0 0.3em;
-  border-radius: 4px;
-  color: #fff;
+  border-radius: var(--radius-small);
+  color: var(--raised);
   text-align: center;
 }
 
@@ -953,12 +994,12 @@ details.panel-section[open] summary {
 }
 
 .report h1 {
-  font-size: 1.5rem;
+  font-size: var(--text-xl);
 }
 
 .report h2 {
   margin: 24px 0 8px;
-  font-size: 1.1rem;
+  font-size: var(--text-l);
 }
 
 .report-meta {
@@ -979,7 +1020,7 @@ details.panel-section[open] summary {
 .report-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 
 .report-table caption {
