@@ -1,5 +1,5 @@
 import fc from 'fast-check'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { repairGtfs } from '../state/projectFile'
 import { assignDaySteps } from './assign'
 import { DEFAULT_DEMAND } from './demand'
@@ -2143,10 +2143,20 @@ describe('Dates of the GTFS calendar', () => {
     })
   }
 
-  it('ends in less than 5 s when a service runs until 9999-12-31', async () => {
-    const started = performance.now()
-    expect((await readFeed(feedWith([weekdays('20260105', '99991231')]))).serviceDate).toBe('2026-01-06')
-    expect(performance.now() - started).toBeLessThan(5000)
+  it('examines few days when a service runs until 9999-12-31', async () => {
+    let examined = 0
+    const getUTCDay = Date.prototype.getUTCDay
+    const spy = vi.spyOn(Date.prototype, 'getUTCDay').mockImplementation(function (this: Date) {
+      // Thrown at once: reading every day until 9999 would take seconds, or never end.
+      if (++examined > 100) throw new Error('Too many days examined')
+      return getUTCDay.call(this)
+    })
+    try {
+      expect((await readFeed(feedWith([weekdays('20260105', '99991231')]))).serviceDate).toBe('2026-01-06')
+      expect(examined).toBeGreaterThan(0)
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   const HALF_READABLE: [string, string][] = [
