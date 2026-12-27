@@ -46,7 +46,7 @@ export function IdmSettings() {
           />
         </label>
       ))}
-      <button disabled={!idm.enabled} onClick={() => set({ idm: { ...DEFAULT_IDM, enabled: true } })}>
+      <button className="quiet" disabled={!idm.enabled} onClick={() => set({ idm: { ...DEFAULT_IDM, enabled: true } })}>
         Valeurs de la source
       </button>
       <p className="note">Valeurs par défaut : {IDM_SOURCE}</p>

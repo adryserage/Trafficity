@@ -264,10 +264,10 @@ describe('onglets du panneau de gauche', () => {
     local.values = about()
     const { top } = split(full())
     const [head] = top.split('<div class="segmented-buttons sidebar-tabs"')
-    expect(head).toContain('<button aria-expanded="true">À propos</button>')
+    expect(head).toContain('<button class="quiet" aria-expanded="true">À propos</button>')
     expect(count(head, '<section class="panel-section about" aria-labelledby="about-title">')).toBe(1)
     expect(head).toContain('<strong>Trafficity</strong>, version 0.2.0')
-    expect(split(full()).top).toContain('<button aria-expanded="false">À propos</button>')
+    expect(split(full()).top).toContain('<button class="quiet" aria-expanded="false">À propos</button>')
     expect(split(full()).top).not.toContain('about-title')
   })
 

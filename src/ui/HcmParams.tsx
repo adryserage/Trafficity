@@ -116,7 +116,7 @@ export function HcmParams() {
         {fmt(vehicleCapacity(hcm.baseSaturation, 0.1, params.truckPce))} véhicules par heure. Les volumes comptent déjà les camions en équivalents voiture :
         aucun facteur de véhicules lourds ne s’applique à la capacité.
       </span>
-      <button onClick={() => update(structuredClone(DEFAULT_DEMAND.hcm))}>Valeurs de la source</button>
+      <button className="quiet" onClick={() => update(structuredClone(DEFAULT_DEMAND.hcm))}>Valeurs de la source</button>
       <span className="note">
         Valeurs par défaut : {HCM_SOURCE.manual}, {HCM_SOURCE.edition}. Saturation : {HCM_SOURCE.saturation}. Créneaux : {HCM_SOURCE.stopGaps}. Stationnement : {HCM_SOURCE.parking}.
       </span>

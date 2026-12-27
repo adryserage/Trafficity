@@ -1,8 +1,10 @@
 import { Undo2 } from './icons'
 import { describeEdit } from '../engine/report'
 import { activeSector, useStore } from '../state/store'
+import { useNextAction } from './useNextAction'
 
 export function Changes() {
+  const next = useNextAction()
   const sector = useStore(activeSector)
   const removeEdit = useStore((s) => s.removeEdit)
   const updateSector = useStore((s) => s.updateSector)
@@ -14,6 +16,7 @@ export function Changes() {
       <h2 id="changes-title">Scénario</h2>
       <div className="actions">
         <button
+          className={next === 'change' && tool !== 'addRoad' ? 'primary' : undefined}
           aria-pressed={tool === 'addRoad'}
           onClick={() =>
             set({
@@ -82,7 +85,7 @@ export function Changes() {
               </li>
             ))}
           </ol>
-          <button onClick={() => updateSector(sector.id, { edits: [] })}>Revenir au réseau actuel</button>
+          <button className="quiet" onClick={() => updateSector(sector.id, { edits: [] })}>Revenir au réseau actuel</button>
         </>
       )}
     </section>

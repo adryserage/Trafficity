@@ -1,7 +1,9 @@
 import { baseInputs, scenarioInputs } from '../state/actions'
 import { activeRun, activeSector, useStore } from '../state/store'
+import { useNextAction } from './useNextAction'
 
 export function ReportButton() {
+  const next = useNextAction()
   const sector = useStore(activeSector)
   const run = useStore(activeRun)
   const params = useStore((s) => s.params)
@@ -13,7 +15,7 @@ export function ReportButton() {
   return (
     <section className="panel-section" aria-labelledby="report-title">
       <h2 id="report-title">Rapport</h2>
-      <button disabled={stale} onClick={() => set({ reportAt: new Date().toISOString() })}>
+      <button className={next === 'report' ? 'primary' : undefined} disabled={stale} onClick={() => set({ reportAt: new Date().toISOString() })}>
         Rapport
       </button>
       {stale && <p className="note">Le rapport est disponible quand les résultats sont calculés et à jour.</p>}

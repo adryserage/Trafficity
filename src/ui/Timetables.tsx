@@ -57,7 +57,7 @@ export function Timetables() {
           ) : (
             <p className="note">{gtfs.source}</p>
           )}
-          <button disabled={busy} onClick={() => removeGtfs(sector.id)}>
+          <button className="quiet" disabled={busy} onClick={() => removeGtfs(sector.id)}>
             Retirer les horaires préchargés
           </button>
         </>

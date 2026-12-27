@@ -9,19 +9,20 @@ import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type LngLat } from '../engine/type
 import { simulationClient } from '../sim/client'
 import { toggleGroupTile } from '../state/actions'
 import { groupsEnabled, groupTiles } from '../state/group'
-import { activeRun, activeSector, useStore, type Anchor } from '../state/store'
+import { activeRun, activeSector, useStore, type Anchor, type Selection } from '../state/store'
 import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
-import { applyTraffic, BUILDING_COLORS, colorExpression, curbOffsetM, metersExpression, offsetExpression, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
+import { applyTraffic, arrowFilter, bikeOpacity, buildingColorExpression, CLOSE_ZOOM, colorExpression, curbOffsetM, metersExpression, offsetExpression, PATH_COLOR, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
 import { approachPoint, controlHandles, nodeUnder, shownSignals, stopOnApproach } from './controlHandles'
 import { framePadding, leavesFreeZone, mapPanels, MIN_ZONE_SHARE, underPanel } from './framePadding'
 import { crossingFeatures } from './crossingLayer'
-import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, SIGNAL_COLORS } from './pointLayers'
+import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, MARKING, MARKING_INK, SIGNAL_COLORS } from './pointLayers'
 import { roadTip } from './roadTip'
 import { siteQuality, siteTipHtml } from './siteQuality'
 import { addVehicleIcons } from './vehicleIcons'
 import { ALL_SOURCES, maskCells, SECTOR_SOURCES, sectorOutlines } from './mapSources'
 import { tileClick } from './tileClick'
+import { trackPointer, type Pointed } from './trackPointer'
 import { VehicleFleet } from './vehicles'
 
 // MapLibre finds its worker next to its own entry file, which `vite build` does not copy: point it at the emitted asset.
@@ -41,13 +42,13 @@ const FINE_STEP_PX = 10
 const FINE_STEPS: Record<string, [number, number]> = { ArrowLeft: [-FINE_STEP_PX, 0], ArrowRight: [FINE_STEP_PX, 0], ArrowUp: [0, -FINE_STEP_PX], ArrowDown: [0, FINE_STEP_PX] }
 
 const MONTREAL: [number, number] = [-73.5794, 45.5236]
-/** From this zoom on, streets are drawn at their real width with lanes. */
-const CLOSE_ZOOM = 16.5
 /** Upper bound on animated vehicles; below it, the count follows the simulated traffic of the hour. */
 const VEHICLES_MAX = 1500
 
 const empty = (): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: [] })
 const source = (map: maplibregl.Map, id: string) => map.getSource(id) as GeoJSONSource | undefined
+
+const selectedSegment = (selection: Selection) => (selection?.kind === 'segment' ? selection.id : null)
 
 export function MapView() {
   const container = useRef<HTMLDivElement>(null)
@@ -56,6 +57,8 @@ export function MapView() {
   const fleet = useRef<VehicleFleet | null>(null)
   const clockRef = useRef<HTMLOutputElement>(null)
   const controlFeatures = useRef<GeoJSON.Feature<GeoJSON.Point>[]>([])
+  /** Street under the pointer, by its number in the scenario network. */
+  const hovered = useRef<number | null>(null)
 
   const sector = useStore(activeSector)
   const sectors = useStore((s) => s.sectors)
@@ -85,21 +88,27 @@ export function MapView() {
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'top-right')
     const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'map-tip', offset: 12, maxWidth: '320px' })
 
+    const hover = (seg: number | null) => {
+      if (seg === hovered.current) return
+      hovered.current = seg
+      map.setFilter('arrows', arrowFilter(seg, selectedSegment(useStore.getState().selection)))
+    }
+
     let loaded = false
     map.on('load', () => {
       for (const id of ALL_SOURCES) map.addSource(id, { type: 'geojson', data: empty() })
       // Inside the active sector or group the base map is hidden: only what the model holds is drawn, so a deleted street or building is gone.
-      map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: { 'fill-color': 'rgb(242,243,240)' } })
+      map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: { 'fill-color': '#f2f3f0' } })
       map.addLayer({ id: 'grid', type: 'line', source: 'grid', minzoom: 11, paint: { 'line-color': INK, 'line-opacity': 0.18, 'line-width': 1 } })
       map.addLayer({ id: 'sectors-fill', type: 'fill', source: 'sectors', paint: { 'fill-color': INK, 'fill-opacity': ['case', ['get', 'active'], 0, 0.06] } })
       map.addLayer({ id: 'sectors', type: 'line', source: 'sectors', paint: { 'line-color': INK, 'line-width': ['case', ['get', 'active'], 2.5, 1.5] } })
-      map.addLayer({ id: 'picked', type: 'line', source: 'picked', paint: { 'line-color': '#d49a00', 'line-width': 3, 'line-dasharray': [2, 1] } })
+      map.addLayer({ id: 'picked', type: 'line', source: 'picked', paint: { 'line-color': MARKING_INK, 'line-width': 3, 'line-dasharray': [2, 1] } })
       map.addLayer({
         id: 'buildings',
         type: 'fill',
         source: 'buildings',
         paint: {
-          'fill-color': ['match', ['get', 'kind'], 'residential', BUILDING_COLORS.residential, 'commercial', BUILDING_COLORS.commercial, 'industrial', BUILDING_COLORS.industrial, BUILDING_COLORS.other],
+          'fill-color': buildingColorExpression(),
           'fill-outline-color': ['case', ['get', 'selected'], INK, 'rgba(30,42,48,0.25)'],
         },
       })
@@ -109,7 +118,7 @@ export function MapView() {
         type: 'line',
         source: 'roads',
         filter: ['==', ['get', 'seg'], -1],
-        paint: { 'line-color': '#f2b705', 'line-width': widthExpression(7), 'line-offset': offsetExpression() },
+        paint: { 'line-color': MARKING, 'line-width': widthExpression(7), 'line-offset': offsetExpression() },
       })
       // City zoom: one coloured line per direction, width by traffic.
       map.addLayer({
@@ -127,7 +136,7 @@ export function MapView() {
         source: 'surface',
         minzoom: CLOSE_ZOOM,
         layout: { 'line-join': 'round', 'line-cap': 'butt', 'line-sort-key': ['get', 'rank'] },
-        paint: { 'line-color': ['case', ['get', 'path'], '#9fd3c7', '#6f7a80'], 'line-width': metersExpression('widthM', lat) },
+        paint: { 'line-color': ['case', ['get', 'path'], PATH_COLOR, '#6f7a80'], 'line-width': metersExpression('widthM', lat) },
       })
       map.addLayer({
         id: 'roads-real',
@@ -187,14 +196,14 @@ export function MapView() {
         minzoom: 17,
         layout: { 'symbol-placement': 'line', 'symbol-spacing': 160, 'icon-image': 'tc-bike-mark', 'icon-size': 0.6, 'icon-allow-overlap': true },
       })
-      // Direction of travel: one dark arrow per direction at city zoom, a white arrow painted in each lane at close zoom.
+      // Direction of travel: at city zoom, dark arrows on the street hovered or selected only; at close zoom, a white arrow painted in each lane.
       map.addLayer({
         id: 'arrows',
         type: 'symbol',
         source: 'arrows',
         minzoom: 14,
         maxzoom: CLOSE_ZOOM,
-        filter: ['==', ['get', 'lane'], 0],
+        filter: arrowFilter(null, null),
         layout: {
           'symbol-placement': 'line',
           'symbol-spacing': 80,
@@ -230,7 +239,7 @@ export function MapView() {
           'symbol-placement': 'line',
           'text-field': ['get', 'name'],
           'text-font': ['Noto Sans Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 15, 10, 18, 13],
+          'text-size': 12,
           'symbol-spacing': 300,
         },
         paint: { 'text-color': '#3b4a51', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.5 },
@@ -278,7 +287,7 @@ export function MapView() {
         source: 'signals',
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 3, 17, 7],
-          'circle-color': ['case', ['get', 'selected'], '#f2b705', SIGNAL_COLORS.fill],
+          'circle-color': ['case', ['get', 'selected'], MARKING, SIGNAL_COLORS.fill],
           'circle-stroke-color': SIGNAL_COLORS.stroke,
           'circle-stroke-width': 2,
         },
@@ -339,7 +348,7 @@ export function MapView() {
         type: 'circle',
         source: 'pending',
         filter: ['==', ['geometry-type'], 'Point'],
-        paint: { 'circle-radius': 8, 'circle-color': '#f2b705', 'circle-stroke-color': INK, 'circle-stroke-width': 2 },
+        paint: { 'circle-radius': 8, 'circle-color': MARKING, 'circle-stroke-color': INK, 'circle-stroke-width': 2 },
       })
       loaded = true
       useStore.setState({ mapReady: true })
@@ -352,19 +361,19 @@ export function MapView() {
     }
     map.on('moveend', updateGrid)
 
-    const showTip = (e: MapMouseEvent, html: string) => tip.setLngLat(e.lngLat).setHTML(html).addTo(map)
-    map.on('mousemove', (e) => {
+    const showTip = (e: Pointed, html: string) => tip.setLngLat(e.lngLat).setHTML(html).addTo(map)
+    trackPointer(map, (e) => {
       if (!loaded) return
-      const hit = map.queryRenderedFeatures(e.point, { layers: ['control-handles', 'sites', 'signals', 'controls', 'crossings', 'crossing-points', 'roads', 'roads-real'] })[0]
+      const hit = e && map.queryRenderedFeatures(e.point, { layers: ['control-handles', 'sites', 'signals', 'controls', 'crossings', 'crossing-points', 'roads', 'roads-real'] })[0]
       map.getCanvas().style.cursor = hit ? 'pointer' : ''
-      if (!hit) {
+      hover(hit?.layer.id === 'roads' || hit?.layer.id === 'roads-real' ? (hit.properties.seg as number) : null)
+      if (!e || !hit) {
         tip.remove()
         return
       }
       if (hit.layer.id === 'control-handles' || hit.layer.id === 'sites' || hit.layer.id === 'signals' || hit.layer.id === 'controls' || hit.layer.id === 'crossings' || hit.layer.id === 'crossing-points') showTip(e, hit.properties.tip as string)
       else showTip(e, roadTip(hit.properties.slot as number))
     })
-    map.on('mouseout', () => tip.remove())
 
     /** A click of the mouse, or Enter or Space on the centre of the map: `px` is where, on screen. */
     const clickAt = (px: { x: number; y: number }, lngLat: maplibregl.LngLat, modifier: boolean) => {
@@ -552,6 +561,8 @@ export function MapView() {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
+    // Segment numbers change with the network. The selection effect below then refreshes the arrows.
+    hovered.current = null
     if (!net) {
       // Without these, the animation loop would keep drawing the removed sector's vehicles and signal lights.
       roads.current = null
@@ -583,11 +594,21 @@ export function MapView() {
     map.setPaintProperty('roads-real', 'line-color', colorExpression(view))
   }, [net, run.base, run.scenario, hour, view, mapReady])
 
+  // Cycle lanes and tracks step back outside the bike view.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    map.setPaintProperty('bike-infra', 'line-opacity', bikeOpacity(view))
+    map.setPaintProperty('bike-bands', 'line-opacity', bikeOpacity(view))
+    map.setPaintProperty('bike-marks', 'icon-opacity', bikeOpacity(view))
+  }, [view, mapReady])
+
   // Selection highlights.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
-    map.setFilter('roads-selected', ['==', ['get', 'seg'], selection?.kind === 'segment' ? selection.id : -1])
+    map.setFilter('roads-selected', ['==', ['get', 'seg'], selectedSegment(selection) ?? -1])
+    map.setFilter('arrows', arrowFilter(hovered.current, selectedSegment(selection)))
     map.setPaintProperty('buildings', 'fill-outline-color', [
       'case',
       ['==', ['get', 'id'], selection?.kind === 'building' ? selection.id : -1],

@@ -34,7 +34,10 @@ export function Sidebar() {
     <div className="sidebar">
       <div className="sidebar-top">
         <header className="brand">
-          <h1>Trafficity{isDemo() && <span className="demo-badge"> · démo</span>}</h1>
+          <h1>
+            <img src="/favicon.svg" alt="" width="22" height="22" />
+            Trafficity{isDemo() && <span className="demo-badge"> · démo</span>}
+          </h1>
           <p>Étude de circulation, Québec</p>
         </header>
         <ProjectFiles />
@@ -102,12 +105,12 @@ export function ProjectFiles() {
             Enregistrer sous…
           </button>
         )}
-        {desktop && <button onClick={() => void checkForUpdate(true)}>Rechercher une mise à jour</button>}
-        <button aria-expanded={aboutOpen} onClick={() => setAboutOpen((open) => !open)}>
+        {desktop && <button className="quiet" onClick={() => void checkForUpdate(true)}>Rechercher une mise à jour</button>}
+        <button className="quiet" aria-expanded={aboutOpen} onClick={() => setAboutOpen((open) => !open)}>
           À propos
         </button>
         {/* Disabled while an import runs: it would add its sector back once its download ends. */}
-        <button disabled={busy} onClick={() => void resetProject()}>
+        <button className="quiet" disabled={busy} onClick={() => void resetProject()}>
           Tout réinitialiser
         </button>
         {/* Here rather than under the list of sectors, which runs off the screen once there are a few. */}

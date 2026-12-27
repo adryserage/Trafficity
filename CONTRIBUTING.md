@@ -36,6 +36,10 @@ When OpenStreetMap lacks the information, the default value follows the Quebec H
 
 The application's interface is in French: new interface text is written in French.
 
+## Visual system
+
+Text sizes, colours and button levels are listed in [`DESIGN.md`](DESIGN.md). A new screen uses these values only; `npx vitest run docs` checks it.
+
 ## Life of a PR
 
 1. An idea starts in the [Discussions, Ideas category](https://github.com/adryserage/Trafficity/discussions/categories/ideas). Once the maintainers accept it, it becomes an issue, then a PR. A small fix can come straight as a PR.

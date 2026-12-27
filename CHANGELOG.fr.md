@@ -8,6 +8,9 @@ Les changements visibles pour les utilisateurs de Trafficity, version par versio
 
 ### Modifié
 
+- La charge des rues ressort sur la carte d'un secteur. Les immeubles sont neutres et prennent la couleur de leur type quand on zoome, les flèches de sens apparaissent sur la rue survolée ou sélectionnée, et les bandes et pistes cyclables pâlissent hors de l'onglet « Vélos ».
+- Dans le panneau de gauche, un bouton jaune montre l'étape suivante : importer la case, ajouter une rue, puis ouvrir le rapport. Les boutons moins importants, comme « Annuler » et « À propos », perdent leur bordure.
+- L'interface utilise cinq tailles de texte, et le jaune ne marque que la sélection et l'action principale. L'application et la page de présentation ont les mêmes couleurs et le même signe devant le nom. `DESIGN.fr.md` décrit l'ensemble.
 - Le panneau de gauche est découpé en quatre onglets : « Secteur », « Scénario », « Résultats » et « Données ». Choisir une case sur la carte ouvre « Secteur », et prendre un outil ouvre « Scénario ». Les hypothèses du modèle et la conduite des véhicules sont au bas de « Données ».
 - Les formats de fichiers et la liste des lignes d'autobus sont repliés et s'ouvrent à la demande.
 

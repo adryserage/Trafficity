@@ -9,7 +9,7 @@ vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 // Importing the panel loads the store, which starts the simulation worker: a stub is enough, nothing is simulated here.
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
 
-const { JobStatus, ProjectFiles } = await import('./Sidebar')
+const { JobStatus, ProjectFiles, Sidebar } = await import('./Sidebar')
 const { Assumptions } = await import('./AssumptionsPanel')
 const { Sectors } = await import('./Sectors')
 const { Timetables } = await import('./Timetables')
@@ -253,5 +253,31 @@ describe('boutons d’import', () => {
 
   it('garde la pastille de compte à droite', () => {
     expect(rules.find((r) => r.selectors.includes('.count'))?.body).toContain('margin-left: auto')
+  })
+})
+
+describe('action principale du panneau', () => {
+  const before = { ...state }
+  afterEach(() => {
+    Object.assign(state, before)
+  })
+  const network = { bbox: [-73.6, 45.5, -73.58, 45.51], segments: [], nodes: [], nodeRefs: [], buildings: [], signals: [], stops: [], transitLines: [], crossings: [], parkingLots: [] }
+  const sector = { id: '1:2', name: 'S', tile: { x: 1, y: 2 }, network, sites: [] }
+  const close = { kind: 'close', segId: 0 }
+  const quebec = { x: -5739, y: 5067 }
+  const elsewhere = { x: 0, y: 0 }
+  const primaries = () => [...renderToStaticMarkup(<Sidebar />).matchAll(/<button class="primary"[^>]*>([^<]*)</g)].map((m) => m[1])
+
+  it.each([
+    ['rien', [], null, 'select', []],
+    ['case choisie', [], quebec, 'select', ['Importer ce secteur']],
+    ['case hors du Québec', [], elsewhere, 'select', []],
+    ['secteur importé', [{ ...sector, edits: [] }], null, 'select', ['Ajouter une rue']],
+    ['case choisie à côté d’un secteur', [{ ...sector, edits: [close] }], quebec, 'select', ['Importer ce secteur']],
+    ['secteur modifié', [{ ...sector, edits: [close] }], null, 'select', ['Rapport']],
+    ['rue en cours de tracé', [{ ...sector, edits: [] }], null, 'addRoad', []],
+  ] as const)('%s', (_, sectors, pickedTile, tool, expected) => {
+    Object.assign(state, { sectors, activeId: sectors.length ? sector.id : null, pickedTile, tool })
+    expect(primaries()).toEqual(expected)
   })
 })

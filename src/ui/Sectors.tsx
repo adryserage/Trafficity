@@ -9,8 +9,10 @@ import { useStore } from '../state/store'
 import { inQuebec, tileKey } from '../state/tiles'
 import { focusFirst, focusLost, mapCanvas } from './focus'
 import { fmt } from './format'
+import { useNextAction } from './useNextAction'
 
 export function Sectors() {
+  const next = useNextAction()
   const sectors = useStore((s) => s.sectors)
   const activeId = useStore((s) => s.activeId)
   const picked = useStore((s) => s.pickedTile)
@@ -41,10 +43,10 @@ export function Sectors() {
         <div ref={block} tabIndex={-1} role="group" aria-label="Case choisie" className="picked">
           <p>{inQuebec(picked) ? 'Case de 1 km² choisie sur la carte.' : 'Cette case est hors du Québec. La version 1 couvre la province.'}</p>
           <div className="actions">
-            <button className="primary" disabled={busy || !inQuebec(picked)} onClick={() => void importTile(picked)}>
+            <button className={next === 'import' ? 'primary' : undefined} disabled={busy || !inQuebec(picked)} onClick={() => void importTile(picked)}>
               Importer ce secteur
             </button>
-            <button onClick={() => set({ pickedTile: null })}>Annuler</button>
+            <button className="quiet" onClick={() => set({ pickedTile: null })}>Annuler</button>
           </div>
         </div>
       )}
@@ -95,7 +97,7 @@ function Groups() {
                 {g.edits.length ? `, ${g.edits.length} changement${g.edits.length > 1 ? 's' : ''}` : ''}
               </span>
             </button>
-            <button onClick={() => removeGroup(g.id)} aria-label={`Défaire le groupe ${g.name}`} title="Les secteurs du groupe restent">
+            <button className="quiet" onClick={() => removeGroup(g.id)} aria-label={`Défaire le groupe ${g.name}`} title="Les secteurs du groupe restent">
               Défaire
             </button>
           </li>

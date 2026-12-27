@@ -1,10 +1,13 @@
-import type { ExpressionSpecification } from 'maplibre-gl'
+import type { ExpressionSpecification, FilterSpecification } from 'maplibre-gl'
 import { bikeStress, ROAD_CLASSES } from '../engine/roadClasses'
 import type { ScenarioNetwork } from '../engine/graph'
 import { LANE_M, offsetPolyline } from '../engine/geo'
 import { approachService, DELAY_THRESHOLDS, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
 import type { LngLat, RunResult } from '../engine/types'
 import type { MapView } from '../state/store'
+
+/** From this zoom on, streets are drawn at their real width with lanes. Below it, the map shows the sector as a whole. */
+export const CLOSE_ZOOM = 16.5
 
 type Seg = ScenarioNetwork['segments'][number]
 
@@ -216,6 +219,12 @@ export function legend(view: MapView): LegendStep[] {
   }
 }
 
+/** Off-street cycle path, outside the bike view. */
+export const PATH_COLOR = '#9fd3c7'
+
+/** Cycle lanes and tracks step back in every view but their own. */
+export const bikeOpacity = (view: MapView) => (view === 'bike' ? 1 : 0.35)
+
 const interpolate = (stops: [number, string][]): ExpressionSpecification =>
   ['interpolate', ['linear'], ['get', 'c'], ...stops.flat()] as ExpressionSpecification
 
@@ -230,8 +239,8 @@ export function colorExpression(view: MapView): ExpressionSpecification {
           : view === 'bus'
             ? interpolate(BUS_STOPS)
             : interpolate(DELTA_STOPS)
-  // Off-street cycle paths carry no cars: in the car views they show as paths, not as empty streets.
-  const path: ExpressionSpecification = view === 'car' || view === 'delta' || view === 'los' ? ['case', ['get', 'path'], '#3aa597', byView] : byView
+  // Off-street cycle paths carry no cars nor buses: outside the bike view they show as pale paths, not as empty streets.
+  const path: ExpressionSpecification = view === 'bike' ? byView : ['case', ['get', 'path'], PATH_COLOR, byView]
   return ['case', ['!', ['get', 'open']], '#5b6669', path]
 }
 
@@ -267,6 +276,19 @@ export const BUILDING_COLORS = {
   industrial: '#bcc8a9',
   other: '#e1dfdb',
 } as const
+
+/** One neutral tint at sector scale, where the load of the streets is what counts; a colour per kind at close zoom. */
+export function buildingColorExpression(): ExpressionSpecification {
+  const { residential, commercial, industrial, other } = BUILDING_COLORS
+  return ['step', ['zoom'], other, CLOSE_ZOOM, ['match', ['get', 'kind'], 'residential', residential, 'commercial', commercial, 'industrial', industrial, other]]
+}
+
+/** Direction arrows at sector scale: first lane of the street under the pointer and of the one selected. */
+export const arrowFilter = (hovered: number | null, selected: number | null): FilterSpecification => [
+  'all',
+  ['==', ['get', 'lane'], 0],
+  ['in', ['get', 'seg'], ['literal', [hovered, selected].filter((seg) => seg !== null)]],
+]
 
 export const BUILDING_LABELS = {
   residential: 'Résidentiel',

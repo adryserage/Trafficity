@@ -83,7 +83,7 @@ export function Assumptions() {
     <span className="note">
       Par défaut : {defaultText(key, sub)}{' '}
       {differsFromDefault(params, key, sub) && (
-        <button type="button" onClick={() => set({ params: resetField(params, key, sub) })}>
+        <button type="button" className="quiet" onClick={() => set({ params: resetField(params, key, sub) })}>
           Rétablir
         </button>
       )}
@@ -502,7 +502,7 @@ export function Assumptions() {
       {series('Poids de chaque heure de la journée (profil des déplacements)', 'hourlyProfile', 'Seule la forme compte : le total quotidien reste celui des poids de lieu.')}
       {series('Part des déplacements qui partent de la maison, par heure (0 à 1)', 'outboundShare', 'Le reste est le retour vers la maison.')}
       {series('Autobus par heure sur une ligne sans horaire GTFS', 'busesPerHour', 'Fréquence par défaut des lignes qui n’ont pas d’horaire importé.')}
-      <button type="button" onClick={() => reset(ASSUMPTION_KEYS)}>
+      <button type="button" className="quiet" onClick={() => reset(ASSUMPTION_KEYS)}>
         Rétablir toutes les hypothèses
       </button>
       <p className="note">

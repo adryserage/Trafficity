@@ -51,7 +51,7 @@ export function ReportActions({ report, onClose }: { report: ReturnType<typeof b
   if (isDemo()) {
     return (
       <>
-        <button onClick={onClose}>Fermer</button>
+        <button className="quiet" onClick={onClose}>Fermer</button>
         <p className="note">Démo : l’impression et l’export CSV sont réservés à la version complète.</p>
       </>
     )
@@ -64,7 +64,7 @@ export function ReportActions({ report, onClose }: { report: ReturnType<typeof b
           CSV : {t.id}
         </button>
       ))}
-      <button onClick={onClose}>Fermer</button>
+      <button className="quiet" onClick={onClose}>Fermer</button>
       <p className="note">CSV : séparateur point-virgule, virgule décimale, UTF-8 avec BOM, pour Excel en français. Les valeurs y gardent toute leur précision.</p>
     </>
   )
