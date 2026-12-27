@@ -14,6 +14,7 @@ const state = useStore.getInitialState()
 const initialState = { ...state }
 afterEach(() => {
   Object.assign(state, initialState)
+  vi.unstubAllEnvs()
 })
 
 type TabId = typeof state.tab
@@ -35,24 +36,19 @@ const mode = { trips: 10, avgMinutes: 5, vehKm: 20 }
 const hour = { modes: { car: mode, bike: mode, transit: mode, truck: mode }, carDelayHours: 1, congestedSlots: 0, unservedTrips: 0, residentTrips: { car: 1, bike: 1, transit: 1 } } as unknown as HourStats
 const day = { hours: new Array(24).fill(hour), fits: [{ geh: [1, 9], gehTruck: [2] }] }
 
-/** A computed sector with one change, a picked square, counts and car parks: every block has something to show. */
-const full = (tab: TabId = 'secteur') => {
-  Object.assign(state, {
-    tab,
-    sectors: [
-      {
-        id: 's',
-        name: 'Rosemont',
-        tile: { x: 0, y: 0 },
-        network,
-        edits: [{ kind: 'removeBuilding', ref: 1 }],
-        sites: [{ id: 'c', source: 'csv', name: 'Rachel', lon: 0, lat: 0, target: 'node', hourly: {}, daily: null, year: 2025 }],
-      },
-    ],
-    activeId: 's',
-    pickedTile: { x: 302, y: 366 },
-    runs: { s: { ...EMPTY_RUN, base: day, scenario: day } },
-  })
+const sector = {
+  id: 's',
+  name: 'Rosemont',
+  tile: { x: 0, y: 0 },
+  network,
+  edits: [{ kind: 'removeBuilding', ref: 1 }],
+  sites: [{ id: 'c', source: 'csv', name: 'Rachel', lon: 0, lat: 0, target: 'node', hourly: {}, daily: null, year: 2025 }],
+}
+const run = { ...EMPTY_RUN, base: day, scenario: day }
+
+/** A computed sector with one change, a picked square, counts and car parks: every block has something to show. `over` replaces parts of that state. */
+const full = (tab: TabId = 'secteur', over: object = {}) => {
+  Object.assign(state, initialState, { tab, sectors: [sector], activeId: 's', pickedTile: { x: 302, y: 366 }, runs: { s: run }, ...over })
   return renderToStaticMarkup(<Sidebar />)
 }
 /** The markup of each panel, and that of the top. */
@@ -64,44 +60,137 @@ const count = (html: string, text: string) => html.split(text).length - 1
 /** The markup inside a block closed at the start, from its title. */
 const folded = (html: string, title: string) => html.match(new RegExp(`<details><summary>${title}</summary>(.*?)</details>`, 's'))?.[1]
 
-/** Everything the single column held: buttons, file fields and sections, by the tab that holds them now. */
+const occurrences = (html: string, re: RegExp) => [...html.matchAll(re)]
+/** Every title (`#`), button and link of the markup in order, then its file fields, its boxes, and the number of its number, text and list fields. */
+const controls = (html: string) => {
+  const text = (inner: string) => inner.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
+  const named = occurrences(html, /<(button|h2|h3|summary|a)\b([^>]*)>(.*?)<\/\1>/gs).map(([, tag, attributes, inner]) => {
+    const label = attributes.match(/aria-label="([^"]*)"/)?.[1] ?? inner.match(/class="sector-name">([^<]*)/)?.[1] ?? text(inner)
+    return tag === 'button' ? label : tag === 'a' ? `lien ${label}` : `# ${label}`
+  })
+  const files = occurrences(html, /<input type="file" accept="([^",]*)/g).map((m) => `fichier ${m[1]}`)
+  const boxes = occurrences(html, /<input type="checkbox"[^>]*>([^<]*)/g).map((m) => `case ${text(m[1])}`)
+  return [...named, ...files, ...boxes, `champs ${count(html, '<input type="number"')} ${count(html, '<input type="text"')} ${count(html, '<select')}`]
+}
+const NO_FIELD = 'champs 0 0 0'
+
+/** The buttons of the two blocks of settings, shown with or without a sector. */
+const SETTINGS = [
+  'Valeurs de la source',
+  ...new Array<string>(4).fill('Retirer'),
+  'Ajouter une ligne',
+  'Rétablir toutes les hypothèses',
+  '# Conduite des véhicules animés',
+  'Valeurs de la source',
+]
+const BOXES = [
+  'case Recaler la demande sur les comptages importés',
+  'case Charger les 8 cases voisines et lire leurs comptages',
+  'case Appliquer la largeur des voies, le stationnement sur rue et un créneau par mouvement aux arrêts',
+  'case Accélérer et freiner selon le modèle IDM',
+]
+/** Everything the single column held for the sector of `full`, by the place that holds it now. The titles of the folded formats are new. */
 const INVENTORY: Record<'top' | TabId, string[]> = {
-  top: ['Ouvrir un projet</button>', 'Enregistrer sous…</button>', 'À propos</button>', 'Tout réinitialiser</button>'],
-  secteur: ['id="sectors-title"', 'Importer ce secteur</button>', '>Annuler</button>', '<span class="sector-name">Rosemont</span>', 'aria-label="Retirer le secteur Rosemont"'],
-  scenario: [
-    'id="changes-title"',
-    'Ajouter une rue</button>',
-    'Ajouter un feu</button>',
-    'Ajouter un arrêt</button>',
-    'aria-label="Annuler ce changement"',
-    'Revenir au réseau actuel</button>',
-  ],
-  resultats: ['id="report-title"', 'Rapport</button>', 'id="stats-title"', 'scénario comparé au réseau actuel', '<dt>Camions et camions-km</dt>'],
+  top: ['Ouvrir un projet', 'Enregistrer sous…', 'À propos', 'Tout réinitialiser', NO_FIELD],
+  secteur: ['# Secteurs', 'Importer ce secteur', 'Annuler', 'Rosemont', 'Retirer le secteur Rosemont', NO_FIELD],
+  scenario: ['# Scénario', 'Ajouter une rue', 'Ajouter un feu', 'Ajouter un arrêt', 'Annuler ce changement', 'Revenir au réseau actuel', NO_FIELD],
+  resultats: ['# Rapport', 'Rapport', '# À 8 h scénario comparé au réseau actuel', NO_FIELD],
   donnees: [
-    'id="data-title"',
+    '# Comptages réels',
     'Ville de Montréal, intersections',
     'Ministère des Transports, DJMA',
     'Communauté, comptages vérifiés',
-    ' Fichier CSV ',
-    'Importer des plans de feux (CSV)</button>',
-    '<summary>Date, source et confiance des comptages</summary>',
-    'des comptages horaires ont un GEH sous 5 (1 sur 2)',
-    'Camions (codes 15 et 16 comptés à part)',
-    'Données ouvertes CC-BY 4.0.',
-    'id="gtfs-title"',
+    'Fichier CSV 1',
+    '# Format du fichier CSV de comptages',
+    '# Date, source et confiance des comptages',
+    'Importer des plans de feux (CSV)',
+    '# Format des plans de feux',
+    '# Horaires d’autobus (GTFS)',
     'Fichier GTFS (.zip)',
-    'https://www.stm.info/a-propos/documents-donnees/donnees-ouvertes',
-    'id="od-title"',
-    'Importer une matrice (JSON)</button>',
-    '<summary>Stationnement hors rue</summary>',
-    '<summary>Hypothèses du modèle</summary>',
-    'Caler les préférences vélo et autobus sur l’enquête</button>',
-    'Distance des déplacements de travail',
-    'Rétablir toutes les hypothèses</button>',
-    '<summary>Conduite des véhicules animés</summary>',
-    'Accélérer et freiner selon le modèle IDM',
+    'lien STM',
+    'lien RTC',
+    'lien exo et RTL',
+    'lien STL',
+    '# 2 lignes d’autobus dans ce secteur',
+    '# Matrice Origine-Destination',
+    'Importer une matrice (JSON)',
+    '# Format de la matrice',
+    '# Comment la matrice entre dans le calcul',
+    '# Stationnement hors rue',
+    '# Hypothèses du modèle',
+    'Caler les préférences vélo et autobus sur l’enquête',
+    ...SETTINGS,
+    'fichier .csv',
+    'fichier .csv',
+    'fichier .zip',
+    'fichier .json',
+    ...BOXES,
+    'champs 258 4 4',
   ],
 }
+/** The inventory with some lines replaced, each by the lines given. */
+const swap = (list: string[], changes: Record<string, string[]>) => {
+  for (const line of Object.keys(changes)) expect(list).toContain(line)
+  return list.flatMap((line) => changes[line] ?? [line])
+}
+
+const second = { ...sector, id: 's2', name: 'Ahuntsic' }
+const od = { source: 'EOD', year: 2023, importedAt: '2026-12-07T15:00:00.000Z', zones: [], rows: [] }
+const gtfs = { source: 'Préchargé', importedAt: '2026-12-07T15:00:00.000Z', serviceDate: '2026-08-25', matched: 1, created: 0, unmatched: ['12'], origin: 'preload' }
+const { params } = initialState
+/** States that show other controls: what they put in the store, then the lines of the inventory they change. */
+const STATES: [string, object, Partial<Record<'top' | TabId, Record<string, string[]>>>][] = [
+  ['secteur complet', {}, {}],
+  ['rue en cours', { tool: 'addRoad' }, { scenario: { 'Ajouter une rue': ['Annuler la rue'] } }],
+  ['feu en cours', { tool: 'addSignal' }, { scenario: { 'Ajouter un feu': ['Annuler le feu'] } }],
+  ['arrêt en cours', { tool: 'addStop' }, { scenario: { 'Ajouter un arrêt': ['Annuler l’arrêt'] } }],
+  ['tracé en cours', { tool: 'reshape' }, { scenario: { 'Ajouter un arrêt': ['Ajouter un arrêt', 'Annuler'] } }],
+  ['intersection déplacée', { tool: 'moveNode' }, {}],
+  ['sans changement', { sectors: [{ ...sector, edits: [] }] }, { scenario: { 'Annuler ce changement': [], 'Revenir au réseau actuel': [] } }],
+  [
+    'matrice chargée',
+    { sectors: [{ ...sector, od }] },
+    { donnees: { 'Importer une matrice (JSON)': ['Remplacer la matrice (JSON)'], '# Comment la matrice entre dans le calcul': ['# Comment la matrice entre dans le calcul', 'Retirer la matrice'] } },
+  ],
+  [
+    'horaires préchargés',
+    { sectors: [{ ...sector, network: { ...network, gtfs } }] },
+    { donnees: { 'Fichier GTFS (.zip)': ['Fichier GTFS (.zip) 1'], 'lien STL': ['lien STL', 'Retirer les horaires préchargés', '# 1 ligne du GTFS sans rue dans ce secteur'] } },
+  ],
+  [
+    'hypothèse modifiée',
+    { params: { ...params, truckPce: params.truckPce + 1 } },
+    { donnees: { 'Caler les préférences vélo et autobus sur l’enquête': ['Caler les préférences vélo et autobus sur l’enquête', 'Rétablir'] } },
+  ],
+  [
+    'deux secteurs et leur groupe',
+    { sectors: [sector, second], groups: [{ ...sector, id: 'g', name: 'Groupe', members: ['s', 's2'], notices: [] }] },
+    {
+      top: { 'Tout réinitialiser': ['Tout réinitialiser', 'Recalculer tous les secteurs'] },
+      secteur: { 'Retirer le secteur Rosemont': ['Retirer le secteur Rosemont', 'Ahuntsic', 'Retirer le secteur Ahuntsic', '# Groupes', 'Groupe', 'Défaire le groupe Groupe'] },
+    },
+  ],
+  [
+    'travail et immeubles en échec',
+    { job: { kind: 'failed', message: 'Échec' }, sectors: [{ ...sector, contextFailed: true }] },
+    { top: { 'Tout réinitialiser': ['Tout réinitialiser', 'Fermer', 'Réessayer'] } },
+  ],
+  [
+    'aucun secteur',
+    { sectors: [], activeId: null, pickedTile: null, runs: {} },
+    {
+      secteur: { 'Importer ce secteur': [], Annuler: [], Rosemont: [], 'Retirer le secteur Rosemont': [] },
+      scenario: Object.fromEntries(INVENTORY.scenario.slice(0, -1).map((line) => [line, []])),
+      resultats: Object.fromEntries(INVENTORY.resultats.slice(0, -1).map((line) => [line, []])),
+      donnees: {
+        ...Object.fromEntries(INVENTORY.donnees.slice(0, INVENTORY.donnees.indexOf('# Hypothèses du modèle')).map((line) => [line, []])),
+        'Caler les préférences vélo et autobus sur l’enquête': [],
+        ...Object.fromEntries(['.csv', '.zip', '.json'].map((type) => [`fichier ${type}`, []])),
+        'champs 258 4 4': ['champs 257 4 4'],
+      },
+    },
+  ],
+]
 
 describe('onglets du panneau de gauche', () => {
   it('montre quatre onglets, dans l’ordre du travail, reliés à leur panneau', () => {
@@ -129,22 +218,19 @@ describe('onglets du panneau de gauche', () => {
     for (const [, selector, body] of rules) expect(body, selector).not.toMatch(/(^|[\s;])display\s*:/)
   })
 
-  it('garde chaque fonction de l’ancienne colonne, une seule fois, dans son onglet', () => {
-    const html = full()
-    const { top, panels } = split(html)
-    for (const [place, texts] of Object.entries(INVENTORY)) {
-      for (const text of texts) {
-        expect(count(html, text), text).toBe(1)
-        expect(place === 'top' ? top : panels[place as TabId], text).toContain(text)
-      }
-    }
-    // The four imports from a file: counts, signal plans, timetables, matrix.
-    expect(count(html, '<input type="file"')).toBe(4)
-    expect(count(panels.donnees, '<input type="file"')).toBe(4)
-    // Nothing else than the blocks listed here.
-    const blocks = (id: TabId) => count(panels[id], '<section class="panel-section"') + count(panels[id], '<details class="panel-section"')
-    expect(IDS.map(blocks)).toEqual([1, 1, 2, 6])
-    expect(html).not.toContain('Importez d’abord un secteur')
+  it.each(STATES)('garde chaque commande de l’ancienne colonne, une seule fois, dans son onglet : %s', (_, over, changes) => {
+    vi.stubEnv('VITE_SECTOR_GROUPS', '1')
+    const { top, panels } = split(full('secteur', over))
+    const [head] = top.split('<div class="segmented-buttons sidebar-tabs"')
+    expect(controls(head)).toEqual(swap(INVENTORY.top, changes.top ?? {}))
+    for (const id of IDS) expect(controls(panels[id]), id).toEqual(swap(INVENTORY[id], changes[id] ?? {}))
+  })
+
+  it('garde les chiffres et les textes qui n’ont pas de commande', () => {
+    const { panels } = split(full())
+    expect(panels.resultats).toContain('<dt>Camions et camions-km</dt>')
+    for (const text of ['des comptages horaires ont un GEH sous 5 (1 sur 2)', 'Camions (codes 15 et 16 comptés à part)', 'Données ouvertes CC-BY 4.0.', 'Distance des déplacements de travail'])
+      expect(count(panels.donnees, text), text).toBe(1)
   })
 
   it('met le rapport avant les chiffres, que la comparaison allonge', () => {
