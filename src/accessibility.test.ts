@@ -98,8 +98,18 @@ async function importCell(page: Page) {
   await page.waitForFunction(() => !window.__trafficityMap.isMoving())
 }
 
+/** Opens a tab of the left panel with the arrows. */
+async function openTab(page: Page, name: 'Secteur' | 'Scénario' | 'Résultats' | 'Données') {
+  const target = page.getByRole('tab', { name, exact: true })
+  if ((await target.getAttribute('aria-selected')) === 'true') return
+  await tabTo(page, page.locator('.sidebar-tabs [aria-selected="true"]'), 'Shift+Tab')
+  for (let i = 0; i < 4 && !(await isFocused(target)); i++) await page.keyboard.press('ArrowRight')
+  await focused(target)
+}
+
 /** Opens the list, filters it and opens the card of the first entry of one of its two parts, among those that say `detail`. Returns that entry. */
 async function openFromList(page: Page, part: 'Rues' | 'Intersections', query: string, detail = '') {
+  await openTab(page, 'Secteur')
   const filter = page.getByLabel('Filtrer par nom de rue')
   if (!(await filter.isVisible())) {
     await tabTo(page, page.locator('summary', { hasText: 'Rues et intersections' }))
@@ -200,6 +210,7 @@ describe('accessibilité dans le navigateur', () => {
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
     expect(await view('Écart').isChecked()).toBe(true)
     expect(await page.evaluate(() => window.__trafficity.useStore.getState().view)).toBe('delta')
+    await openTab(page, 'Résultats')
     const stats = page.getByRole('region', { name: 'scénario comparé au réseau actuel' })
     expect(await stats.locator('.delta').count()).toBeGreaterThan(5)
     expect(await stats.locator('.delta', { hasText: /[+−]\d/ }).count()).toBeGreaterThan(0)
@@ -254,6 +265,8 @@ describe('accessibilité dans le navigateur', () => {
     expect((await state()).selection?.kind).toBe('segment')
 
     // A tool sends the focus to the map; there Space adds a point and Enter ends the line.
+    await tabTo(page, page.locator('summary', { hasText: 'Nom et tracé' }))
+    await page.keyboard.press('Enter')
     await tabTo(page, page.getByRole('button', { name: 'Modifier le tracé' }))
     await page.keyboard.press('Enter')
     await focused(canvas(page))
@@ -375,6 +388,7 @@ describe('accessibilité dans le navigateur', () => {
     const page = await openApp()
     await importCell(page)
     await openFromList(page, 'Rues', 'rangee 3')
+    await openTab(page, 'Résultats')
     const button = page.getByRole('button', { name: 'Rapport', exact: true })
     await tabTo(page, button, 'Shift+Tab')
     await page.keyboard.press('Enter')
@@ -383,7 +397,7 @@ describe('accessibilité dans le navigateur', () => {
     // Tab never reaches what the report covers.
     for (let i = 0; i < 12; i++) {
       await page.keyboard.press('Tab')
-      expect(await page.evaluate(() => document.activeElement!.closest('.sidebar, .stage'))).toBeNull()
+      expect(await page.evaluate(() => document.activeElement!.closest('.sidebar, .stage, .inspector'))).toBeNull()
     }
     await page.keyboard.press('Escape')
     await focused(button)
@@ -417,11 +431,16 @@ describe('accessibilité dans le navigateur', () => {
 
     await importCell(page)
     await openFromList(page, 'Rues', 'rangee 3')
-    await check('fiche de rue')
+    // The left panel shows one tab at a time, and axe skips what is hidden.
+    for (const tab of ['Scénario', 'Résultats', 'Données', 'Secteur'] as const) {
+      await openTab(page, tab)
+      await check(`fiche de rue, onglet ${tab}`)
+    }
     await page.keyboard.press('Escape')
     await openFromList(page, 'Intersections', 'rangee 3 / colonne 3')
     await check('fiche d’intersection')
-    await tabTo(page, page.getByRole('button', { name: 'Rapport', exact: true }), 'Shift+Tab')
+    await openTab(page, 'Résultats')
+    await tabTo(page, page.getByRole('button', { name: 'Rapport', exact: true }))
     await page.keyboard.press('Enter')
     await focused(page.getByRole('dialog'))
     await check('rapport')

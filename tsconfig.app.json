@@ -22,5 +22,7 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  /* It drives a browser with Node, whose types must not reach the code of the app. */
+  "exclude": ["src/ui/SidebarScreen.test.tsx"]
 }

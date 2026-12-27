@@ -2,7 +2,7 @@ import { PARAM_LIMITS, type Limits } from '../engine/paramLimits'
 import { BUILDING_KIND_LABELS, DEFAULT_DEMAND } from '../engine/demand'
 import type { BuildingKind, CountConfidenceParams, DemandParams } from '../engine/types'
 
-/** Every `DemandParams` key the « Hypothèses du modèle » panel shows. Keep in step with `Assumptions()` in Sidebar.tsx. */
+/** Every `DemandParams` key the « Hypothèses du modèle » panel shows. Keep in step with `Assumptions()` in AssumptionsPanel.tsx. */
 export const ASSUMPTION_KEYS: (keyof DemandParams)[] = [
   'tripsPer100m2Home',
   'attraction',

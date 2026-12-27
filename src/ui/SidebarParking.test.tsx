@@ -24,7 +24,7 @@ vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 // Importing the panel loads the store, which starts the simulation worker: a stub is enough, nothing is simulated here.
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
 
-const { Parking } = await import('./Sidebar')
+const { Parking } = await import('./Parking')
 const { useStore } = await import('../state/store')
 const { fmt } = await import('./format')
 
