@@ -2,7 +2,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HourStats } from '../engine/types'
 import stylesheet from '../index.css?raw'
-vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
+const browserWindow: Record<string, unknown> = { matchMedia: () => ({ matches: true }) }
+vi.stubGlobal('window', browserWindow)
+// A server render has no click. The local states a click would set are given here, in the order of the calls to `useState`.
+const local = vi.hoisted(() => ({ values: [] as unknown[] }))
+vi.mock('react', async (original) => {
+  const react = await original<typeof import('react')>()
+  return { ...react, useState: (initial: unknown) => (local.values.length ? [local.values.shift(), () => {}] : react.useState(initial)) }
+})
 // Importing the panel loads the store, which starts the simulation worker: a stub is enough, nothing is simulated here.
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
 
@@ -15,6 +22,8 @@ const initialState = { ...state }
 afterEach(() => {
   Object.assign(state, initialState)
   vi.unstubAllEnvs()
+  delete browserWindow.__TAURI_INTERNALS__
+  local.values = []
 })
 
 type TabId = typeof state.tab
@@ -138,8 +147,15 @@ const second = { ...sector, id: 's2', name: 'Ahuntsic' }
 const od = { source: 'EOD', year: 2023, importedAt: '2026-12-07T15:00:00.000Z', zones: [], rows: [] }
 const gtfs = { source: 'Préchargé', importedAt: '2026-12-07T15:00:00.000Z', serviceDate: '2026-08-25', matched: 1, created: 0, unmatched: ['12'], origin: 'preload' }
 const { params } = initialState
-/** States that show other controls: what they put in the store, then the lines of the inventory they change. */
-const STATES: [string, object, Partial<Record<'top' | TabId, Record<string, string[]>>>][] = [
+const newer = { kind: 'newer', version: '0.3.0', url: 'https://github.com/adryserage/Trafficity/releases/tag/v0.3.0' }
+/** The local states of the project bar and of the About section, in order: section open, version, update, browser that did not open. */
+const about = (update: unknown = null, openFailed = false) => [true, '0.2.0', update, openFailed]
+const ABOUT_OPEN = { 'Tout réinitialiser': ['Tout réinitialiser', '# À propos', 'Fermer'] }
+/**
+ * States that show other controls: what they put in the store, then the lines of the inventory they change.
+ * Last, for the two things the store does not hold: `desktop` marks the window as the desktop app, `local` gives the local states.
+ */
+const STATES: [string, object, Partial<Record<'top' | TabId, Record<string, string[]>>>, { desktop?: boolean; local?: unknown[] }?][] = [
   ['secteur complet', {}, {}],
   ['rue en cours', { tool: 'addRoad' }, { scenario: { 'Ajouter une rue': ['Annuler la rue'] } }],
   ['feu en cours', { tool: 'addSignal' }, { scenario: { 'Ajouter un feu': ['Annuler le feu'] } }],
@@ -174,6 +190,14 @@ const STATES: [string, object, Partial<Record<'top' | TabId, Record<string, stri
     'travail et immeubles en échec',
     { job: { kind: 'failed', message: 'Échec' }, sectors: [{ ...sector, contextFailed: true }] },
     { top: { 'Tout réinitialiser': ['Tout réinitialiser', 'Fermer', 'Réessayer'] } },
+  ],
+  ['version de bureau', {}, { top: { 'Enregistrer sous…': ['Enregistrer sous…', 'Rechercher une mise à jour'] } }, { desktop: true }],
+  ['À propos ouvert', {}, { top: ABOUT_OPEN }, { local: about() }],
+  [
+    'À propos ouvert, version plus récente publiée',
+    {},
+    { top: { 'Enregistrer sous…': ['Enregistrer sous…', 'Rechercher une mise à jour'], 'Tout réinitialiser': [...ABOUT_OPEN['Tout réinitialiser'], 'Télécharger la version 0.3.0'] } },
+    { desktop: true, local: about(newer) },
   ],
   [
     'aucun secteur',
@@ -218,9 +242,12 @@ describe('onglets du panneau de gauche', () => {
     for (const [, selector, body] of rules) expect(body, selector).not.toMatch(/(^|[\s;])display\s*:/)
   })
 
-  it.each(STATES)('garde chaque commande de l’ancienne colonne, une seule fois, dans son onglet : %s', (_, over, changes) => {
+  it.each(STATES)('garde chaque commande de l’ancienne colonne, une seule fois, dans son onglet : %s', (_, over, changes, outside = {}) => {
     vi.stubEnv('VITE_SECTOR_GROUPS', '1')
+    if (outside.desktop) browserWindow.__TAURI_INTERNALS__ = {}
+    local.values = [...(outside.local ?? [])]
     const { top, panels } = split(full('secteur', over))
+    expect(local.values).toEqual([])
     const [head] = top.split('<div class="segmented-buttons sidebar-tabs"')
     expect(controls(head)).toEqual(swap(INVENTORY.top, changes.top ?? {}))
     for (const id of IDS) expect(controls(panels[id]), id).toEqual(swap(INVENTORY[id], changes[id] ?? {}))
@@ -231,6 +258,33 @@ describe('onglets du panneau de gauche', () => {
     expect(panels.resultats).toContain('<dt>Camions et camions-km</dt>')
     for (const text of ['des comptages horaires ont un GEH sous 5 (1 sur 2)', 'Camions (codes 15 et 16 comptés à part)', 'Données ouvertes CC-BY 4.0.', 'Distance des déplacements de travail'])
       expect(count(panels.donnees, text), text).toBe(1)
+  })
+
+  it('ouvre la section À propos dans la barre du projet, avec sa version', () => {
+    local.values = about()
+    const { top } = split(full())
+    const [head] = top.split('<div class="segmented-buttons sidebar-tabs"')
+    expect(head).toContain('<button aria-expanded="true">À propos</button>')
+    expect(count(head, '<section class="panel-section about" aria-labelledby="about-title">')).toBe(1)
+    expect(head).toContain('<strong>Trafficity</strong>, version 0.2.0')
+    expect(split(full()).top).toContain('<button aria-expanded="false">À propos</button>')
+    expect(split(full()).top).not.toContain('about-title')
+  })
+
+  it.each([
+    ['checking', 'Vérification des mises à jour…'],
+    [{ kind: 'latest' }, 'À jour'],
+    [{ kind: 'unknown' }, 'Impossible de vérifier les mises à jour'],
+    [newer, 'La version 0.3.0 est disponible.'],
+  ])('dit dans la section À propos où en est la recherche de mise à jour : %j', (update, text) => {
+    local.values = about(update)
+    const status = full().match(/<div role="status" class="about-update">(.*?)<\/div>/s)![1]
+    expect(status.replace(/<button.*?<\/button>/s, '').replace(/<[^>]*>/g, '')).toBe(text)
+  })
+
+  it('donne l’adresse de la version quand le navigateur ne s’est pas ouvert', () => {
+    local.values = about(newer, true)
+    expect(count(full(), `Le navigateur ne s’est pas ouvert. Adresse : ${newer.url}`)).toBe(1)
   })
 
   it('met le rapport avant les chiffres, que la comparaison allonge', () => {
