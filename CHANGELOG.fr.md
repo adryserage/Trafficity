@@ -11,6 +11,10 @@ Les changements visibles pour les utilisateurs de Trafficity, version par versio
 - Le panneau de gauche est découpé en quatre onglets : « Secteur », « Scénario », « Résultats » et « Données ». Choisir une case sur la carte ouvre « Secteur », et prendre un outil ouvre « Scénario ». Les hypothèses du modèle et la conduite des véhicules sont au bas de « Données ».
 - Les formats de fichiers et la liste des lignes d'autobus sont repliés et s'ouvrent à la demande.
 
+### Corrigé
+
+- La fiche d’une rue compte maintenant les camions dans la part de capacité utilisée, et montre le même pourcentage que l’infobulle sur la carte.
+
 ## 0.2.0 (2026-12-26)
 
 ### Ajouté
