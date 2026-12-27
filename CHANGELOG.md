@@ -4,6 +4,20 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+## 0.2.0 (2026-12-26)
+
+### Added
+
+- Every count now shows its source, its date and a confidence level: in its popup on the map, in the "Comptages réels" section and in the report. The confidence comes from the source, the method and the age of the count, and every value of the rule can be changed in "Hypothèses du modèle". It changes neither the traffic calculation nor the demand calibration. A CSV file of counts can now give a date (`AAAA` or `AAAA-MM-JJ`).
+- "Signaler une erreur de réseau", on the card of a street or an intersection, copies your description and opens an OpenStreetMap note at that spot. Nothing is sent until you send the note there.
+
+### Fixed
+
+- The header of the report no longer says "Aucun comptage" when the sector has counts without a date: it says "date inconnue", next to the known years if there are any.
+- In the desktop application, the four links to the bus timetable download pages (STM, RTC, Données Québec and STL) now open in the browser.
+- The label of the import buttons stays next to its icon.
+- In the animation, the number of buses shown for a line no longer depends on the order of its streets in the data.
+
 ## 0.1.8 (2026-12-25)
 
 ### Changed
