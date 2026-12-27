@@ -62,17 +62,29 @@ describe('carte déplacée sous un pointeur immobile', () => {
     }
   })
 
+  it.each([
+    ['sans sélection', null],
+    ['avec le tronçon 7 choisi', 7],
+    ['avec le tronçon survolé choisi', 0],
+  ])('efface le survol dès que le doigt se pose, sans déplacement de la carte (%s)', (_, selected) => {
+    const m = setup(selected)
+    m.mouse(5)
+    expect(m.filter()).toEqual(arrowFilter(0, selected))
+    m.touch()
+    expect(m.filter()).toEqual(arrowFilter(null, selected))
+  })
+
   it('montre toujours la rue sous le pointeur, quelle que soit la suite de gestes', () => {
-    const step = fc.oneof(fc.record({ mouse: fc.nat(500) }), fc.record({ pan: fc.integer({ min: -200, max: 200 }) }), fc.constant('leave' as const))
+    const step = fc.oneof(fc.record({ mouse: fc.nat(500) }), fc.record({ pan: fc.integer({ min: -200, max: 200 }) }), fc.constantFrom('leave' as const, 'touch' as const))
     fc.assert(
       fc.property(fc.array(step), fc.option(fc.nat(9)), (steps, selected) => {
         const m = setup(selected)
         let x: number | null = null
         let shift = 0
         for (const s of steps) {
-          if (s === 'leave') {
+          if (s === 'leave' || s === 'touch') {
             x = null
-            m.leave()
+            m[s]()
           } else if ('mouse' in s) {
             x = s.mouse
             m.mouse(x)

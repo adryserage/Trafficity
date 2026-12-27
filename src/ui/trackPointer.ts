@@ -15,14 +15,12 @@ export function trackPointer(map: Pick<MapLibreMap, 'on' | 'unproject' | 'isMovi
     pointer = e.point
     if (!map.isMoving()) update(e)
   })
-  map.on('mouseout', () => {
-    pointer = null
-    update(null)
-  })
-  // A finger leaves no pointer behind once it is lifted.
-  map.on('touchstart', () => {
-    pointer = null
-  })
+  // The mouse left, or a finger took over: a finger leaves no pointer behind once it is lifted.
+  for (const gone of ['mouseout', 'touchstart'] as const)
+    map.on(gone, () => {
+      pointer = null
+      update(null)
+    })
   map.on('movestart', () => update(null))
   map.on('moveend', () => {
     if (pointer) update({ point: pointer, lngLat: map.unproject(pointer) })
