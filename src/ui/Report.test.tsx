@@ -109,4 +109,34 @@ describe('en-tête du rapport', () => {
       }),
     )
   })
+
+  const counts = (...years: (number | null)[]) => years.map((year, i): CountSite => ({ id: `site:${i}`, name: `S${i}`, source: 'csv', lon: 0, lat: 0, target: 'segment', hourly: {}, daily: null, year }))
+  const yearsShown = (sites: CountSite[]) => metadata(render(sectors[0].id, sites)).match(/<dt>Année des comptages<\/dt><dd>(.*?)<\/dd>/)![1]
+
+  it('dit « Aucun comptage » pour un secteur sans comptage', () => {
+    expect(yearsShown([])).toBe('Aucun comptage')
+  })
+
+  it('dit « date inconnue », une seule fois, quand aucun comptage n’a d’année', () => {
+    expect(yearsShown(counts(null))).toBe('date inconnue')
+    expect(yearsShown(counts(null, null, null))).toBe('date inconnue')
+  })
+
+  it('donne les années seules quand tous les comptages sont datés', () => {
+    expect(yearsShown(counts(2025, 2019, 2025))).toBe('2019, 2025')
+  })
+
+  it('donne les années puis « date inconnue » pour un mélange', () => {
+    expect(yearsShown(counts(2025, null, 2019, null))).toBe('2019, 2025, date inconnue')
+  })
+
+  it('propriété : « Aucun comptage » seulement sans comptage, « date inconnue » seulement si un comptage n’a pas d’année', () => {
+    fc.assert(
+      fc.property(fc.array(fc.option(fc.integer({ min: 1900, max: 2100 }), { nil: null }), { maxLength: 6 }), (years) => {
+        const shown = yearsShown(counts(...years))
+        expect(shown === 'Aucun comptage').toBe(years.length === 0)
+        expect(shown.includes('date inconnue')).toBe(years.includes(null))
+      }),
+    )
+  })
 })
