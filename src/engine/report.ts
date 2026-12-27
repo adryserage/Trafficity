@@ -75,6 +75,8 @@ export interface Report {
     importedAt: string // local date of the OSM import, YYYY-MM-DD
     reportDate: string
     countYears: number[]
+    /** At least one count has no year. */
+    undatedCounts: boolean
     /** One line per community count: name and provenance, keyed by the site id. */
     communityCounts: { id: string; text: string }[]
   }
@@ -531,6 +533,7 @@ export function buildReport(input: ReportInput): Report {
       importedAt: localDateOf(sector.network.importedAt),
       reportDate: localDate(now),
       countYears: years,
+      undatedCounts: sector.sites.some((s) => countDate(s).year === null),
       communityCounts: sector.sites.flatMap((s) => (s.provenance ? [{ id: s.id, text: `${s.name}, ${provenanceLabel(s.provenance)}` }] : [])),
     },
     assumptions,

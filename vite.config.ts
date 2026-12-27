@@ -15,5 +15,6 @@ export default defineConfig({
   worker: { format: 'es' },
   // Vitest's default is 5 s, which the property tests of the engine exceed on a loaded machine. Longer limits stay on the tests themselves.
   // On two cores, Vitest would keep one free and run the test files one after the other.
-  test: { testTimeout: 30_000, maxWorkers: availableParallelism() <= 2 ? 2 : undefined },
+  // Vitest empties imported style sheets; the sidebar test reads this one.
+  test: { css: { include: /index\.css\?raw$/ }, testTimeout: 30_000, maxWorkers: availableParallelism() <= 2 ? 2 : undefined },
 })

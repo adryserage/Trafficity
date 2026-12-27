@@ -1,8 +1,10 @@
 import fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import capabilityFile from '../../src-tauri/capabilities/default.json?raw'
 import { decayDefaultNote } from '../engine/commute'
 import { POLES } from '../engine/types'
+import stylesheet from '../index.css?raw'
 vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 // Importing the panel loads the store, which starts the simulation worker: a stub is enough, nothing is simulated here.
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
@@ -221,5 +223,32 @@ describe('section des horaires d’autobus', () => {
     expect(html).not.toContain('chargés automatiquement')
     expect(render(undefined, { gtfsRemoved: true })).toContain('Horaires préchargés retirés : ils ne reviennent pas seuls.')
     expect(render(undefined)).not.toContain('Horaires préchargés retirés')
+  })
+
+  it('la portée opener de l’application de bureau permet chaque lien du panneau, et rien de plus large', () => {
+    const links = [...render(undefined).matchAll(/<a\b[^>]*>/g)]
+      .filter(([tag]) => tag.includes('target="_blank"'))
+      .map(([tag]) => tag.match(/href="([^"]*)"/)![1].replaceAll('&amp;', '&'))
+    expect(links).toHaveLength(4)
+    const capability = JSON.parse(capabilityFile) as { permissions: (string | { identifier: string; allow: { url: string }[] })[] }
+    const scope = capability.permissions.flatMap((p) => (typeof p !== 'string' && p.identifier === 'opener:allow-open-url' ? p.allow.map((a) => a.url) : []))
+    // The scope is a list of globs: a special character of an address goes in brackets, to match only itself.
+    const exact = links.map((url) => url.replace(/[?*[]/g, '[$&]'))
+    expect(scope.toSorted()).toEqual([...exact, 'https://github.com/adryserage/Trafficity/releases/*', 'https://www.openstreetmap.org/note/new?*'].toSorted())
+  })
+})
+
+describe('boutons d’import', () => {
+  const css = stylesheet.replace(/\/\*.*?\*\//gs, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1].split(',').map((s) => s.trim()), body: m[2] }))
+
+  // Without a badge, `space-between` would push the label away from its icon.
+  it('ne pose aucun justify-content sur les boutons de .source-list', () => {
+    const spread = rules.filter((r) => r.selectors.some((s) => /\.source-list\b.*\bbutton\b/.test(s)) && r.body.includes('justify-content'))
+    expect(spread).toEqual([])
+  })
+
+  it('garde la pastille de compte à droite', () => {
+    expect(rules.find((r) => r.selectors.includes('.count'))?.body).toContain('margin-left: auto')
   })
 })
