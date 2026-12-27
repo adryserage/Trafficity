@@ -4,6 +4,20 @@
 
 Les changements visibles pour les utilisateurs de Trafficity, version par version. Les téléchargements sont sur la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
+## 0.2.0 (2026-12-26)
+
+### Ajouté
+
+- Chaque comptage montre maintenant sa source, sa date et un niveau de confiance : dans sa fenêtre sur la carte, dans la section « Comptages réels » et dans le rapport. La confiance vient de la source, de la méthode et de l'âge du comptage, et chaque valeur de la règle se modifie dans « Hypothèses du modèle ». Elle ne change ni le calcul du trafic ni le recalage de la demande. Un fichier CSV de comptages peut maintenant donner une date (`AAAA` ou `AAAA-MM-JJ`).
+- « Signaler une erreur de réseau », dans la fiche d'une rue ou d'une intersection, copie votre description et ouvre une note OpenStreetMap à cet endroit. Rien ne part tant que vous n'y envoyez pas la note.
+
+### Corrigé
+
+- L'en-tête du rapport ne dit plus « Aucun comptage » quand le secteur a des comptages sans date : il dit « date inconnue », à côté des années connues s'il y en a.
+- Dans l'application de bureau, les quatre liens vers les pages de téléchargement des horaires d'autobus (STM, RTC, Données Québec et STL) s'ouvrent maintenant dans le navigateur.
+- Le texte des boutons d'import reste à côté de son icône.
+- Dans l'animation, le nombre d'autobus montrés pour une ligne ne dépend plus de l'ordre de ses rues dans les données.
+
 ## 0.1.8 (2026-12-25)
 
 ### Modifié
