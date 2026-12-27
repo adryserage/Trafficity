@@ -14,7 +14,7 @@ import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
 import { applyTraffic, BUILDING_COLORS, colorExpression, curbOffsetM, metersExpression, offsetExpression, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
 import { approachPoint, controlHandles, nodeUnder, shownSignals, stopOnApproach } from './controlHandles'
-import { framePadding, leavesFreeZone, mapPanels, MIN_ZONE_SHARE } from './framePadding'
+import { framePadding, leavesFreeZone, mapPanels, MIN_ZONE_SHARE, underPanel } from './framePadding'
 import { crossingFeatures } from './crossingLayer'
 import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, SIGNAL_COLORS } from './pointLayers'
 import { siteQuality, siteTipHtml } from './siteQuality'
@@ -599,7 +599,7 @@ export function MapView() {
     const xs = points.map((p) => p.x)
     const ys = points.map((p) => p.y)
     const onScreen = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
-    if (!leavesFreeZone(onScreen, box.clientWidth, box.clientHeight, padding)) return
+    if (!leavesFreeZone(onScreen, box.clientWidth, box.clientHeight, padding) && !underPanel(onScreen, panels)) return
     const lons = coords.map((c) => c[0])
     const lats = coords.map((c) => c[1])
     // Zooms out if needed, never in; a map turned by the user stays turned.

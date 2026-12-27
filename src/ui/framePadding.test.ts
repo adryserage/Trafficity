@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { BASE_PADDING, framePadding, leavesFreeZone, MIN_ZONE_SHARE, type MapPanel, type Side } from './framePadding'
+import { BASE_PADDING, framePadding, leavesFreeZone, MIN_ZONE_SHARE, type MapPanel, type Side, underPanel } from './framePadding'
 
 const SIDES: Side[] = ['top', 'right', 'bottom', 'left']
 
@@ -80,6 +80,60 @@ describe('framePadding', () => {
 
   it('uses the base margin without panels', () => {
     expect(framePadding(1060, 900, [])).toEqual({ top: 40, right: 40, bottom: 40, left: 40 })
+  })
+})
+
+describe('framePadding with the legend open beside the street card', () => {
+  /** The panels measured at 1280 × 800, moved down with the bottom of a taller map. */
+  const measured = (width: number, height: number): MapPanel[] => {
+    const down = height - 800
+    const right = width - 580
+    return [
+      { side: 'left', altSide: 'top', left: 12, top: 97 + down, right: 452, bottom: 133 + down },
+      { side: 'left', altSide: 'top', left: 12, top: 141 + down, right: 160, bottom: 163 + down },
+      { side: 'left', left: 12, top: 171 + down, right: 312, bottom: 654 + down },
+      { side: 'bottom', left: 12, top: 662 + down, right: width - 12, bottom: 788 + down },
+      { side: 'right', left: 541 + right, top: 10, right: 570 + right, bottom: 78 },
+      { side: 'right', left: 501 + right, top: 88, right: 570 + right, bottom: 110 },
+      { side: 'top', left: 406 + right, top: 12, right: 524 + right, bottom: 40 },
+    ]
+  }
+
+  it('aims at a zone under no panel, from the 580 px map up', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 580, max: 3000 }), fc.integer({ min: 800, max: 2000 }), (width, height) => {
+        const panels = measured(width, height)
+        const m = framePadding(width, height, panels)
+        expect(underPanel({ left: m.left, top: m.top, right: width - m.right, bottom: height - m.bottom }, panels)).toBe(false)
+      }),
+      { numRuns: 500, examples: [[580, 800]] },
+    )
+  })
+
+  it('reports the street left under the view buttons', () => {
+    const panels = measured(580, 800)
+    const street = { left: 371, top: 114, right: 483, bottom: 116 }
+    expect(underPanel(street, panels)).toBe(true)
+    expect(leavesFreeZone(street, 580, 800, framePadding(580, 800, panels))).toBe(true)
+  })
+
+  it('keeps the zone beside all the controls when that one is larger', () => {
+    expect(framePadding(1800, 1300, measured(1800, 1300)).left).toBe(464)
+  })
+})
+
+describe('underPanel', () => {
+  it('reports a box exactly when it shares a point inside a panel', () => {
+    const at = fc.integer({ min: 0, max: 30 })
+    const box = fc.tuple(at, at, at, at).map(([a, b, c, d]) => ({ left: Math.min(a, b), right: Math.max(a, b) + 1, top: Math.min(c, d), bottom: Math.max(c, d) + 1 }))
+    fc.assert(
+      fc.property(box, box, (a, b) => {
+        let shared = false
+        for (let x = a.left; x < a.right; x++) for (let y = a.top; y < a.bottom; y++) shared ||= x >= b.left && x < b.right && y >= b.top && y < b.bottom
+        expect(underPanel(a, [{ side: 'left', ...b }])).toBe(shared)
+      }),
+      { numRuns: 500 },
+    )
   })
 })
 
