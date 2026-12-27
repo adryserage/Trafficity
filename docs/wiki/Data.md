@@ -2,7 +2,7 @@
 
 # Data
 
-Trafficity starts from open data that the application downloads itself, then accepts your files to complete them. Nothing is sent elsewhere: your files stay in the project.
+Trafficity starts from open data that the application downloads itself, then accepts your files to complete them, in the "Données" (data) tab of the left panel. The expected format opens under each import button for counts, signal plans or a matrix. Nothing is sent elsewhere: your files stay in the project.
 
 | Data | Source | Licence | Format of your files |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Overpass responses are kept on your computer: a sector already imported reopens 
 
 ## Real counts
 
-The "Comptages réels" (real counts) section of the left panel imports:
+The "Comptages réels" (real counts) section of the "Données" tab imports:
 
 - "Ville de Montréal, intersections": vehicle, cyclist and pedestrian counts at signalised intersections, in 15-minute periods. Trafficity keeps the latest campaign of each intersection. A row is ignored when its vehicle class (`Code_Banque`) is unknown, empty or missing, or when its latitude is outside −90 to 90 or its longitude outside −180 to 180. A date not written `YYYY-MM-DD` counts as empty: the count is kept without a year and comes after the dated counts of the same intersection. When a count gives an intersection several names or positions, the intersection takes the first name in character order (blank names aside) and the westernmost position, then the southernmost. An hour where a quarter hour of the same class appears twice gets no value. Spaces around `Id_Intersection`, `Id_Reference` and `Date` are ignored.
 - "Ministère des Transports, DJMA": the annual average daily traffic (AADT, DJMA in French) of each link of the Ministry's network.
@@ -40,7 +40,7 @@ Each count is attached to the nearest node or link, within 60 m. The report then
 
 ## Bus schedules (GTFS)
 
-Without a schedule, each OpenStreetMap bus line follows the model's default frequency, and the list in the "Horaires d'autobus (GTFS)" section (bus schedules) says so line by line. OpenStreetMap often describes a line with one relation per direction: relations with the same network (`network`, otherwise `operator`) and the same number count once in each direction of a street. A direction written after a space or a hyphen (`107-N`, `100 S`) is not part of the number; a letter glued to it (`12E`) is a direction only when the same network also has the opposite one (`12O`). A relation without a network and an operator, or without a number, counts on its own. A sector imported before this rule needs to be imported again. A GTFS file (the `.zip` published by the transit agency: STM, RTC, exo, RTL, STL) gives the real number of buses per hour. The RTL and the STL allow their file to be downloaded directly from a browser; the STM, the RTC and exo do not. Trafficity does not download it from the agency itself: download the zip from the agency's official page, then import it. Details in [GTFS format](Format-GTFS).
+Without a schedule, each OpenStreetMap bus line follows the model's default frequency, and the list of lines, to open in the "Horaires d'autobus (GTFS)" section (bus schedules), says so line by line. OpenStreetMap often describes a line with one relation per direction: relations with the same network (`network`, otherwise `operator`) and the same number count once in each direction of a street. A direction written after a space or a hyphen (`107-N`, `100 S`) is not part of the number; a letter glued to it (`12E`) is a direction only when the same network also has the opposite one (`12O`). A relation without a network and an operator, or without a number, counts on its own. A sector imported before this rule needs to be imported again. A GTFS file (the `.zip` published by the transit agency: STM, RTC, exo, RTL, STL) gives the real number of buses per hour. The RTL and the STL allow their file to be downloaded directly from a browser; the STM, the RTC and exo do not. Trafficity does not download it from the agency itself: download the zip from the agency's official page, then import it. Details in [GTFS format](Format-GTFS).
 
 ### Preloaded schedules
 
