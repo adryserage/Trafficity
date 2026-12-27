@@ -14,12 +14,11 @@ Cliquez sur ce que vous voulez modifier dans la carte : une rue, une intersectio
 
 - Fermer la rue : plus aucune voiture n'y passe. « Rouvrir la rue » annule.
 - Sens de circulation : double sens, sens unique dans le sens du tracé ou dans le sens inverse.
-- Voies par sens : boutons − et +, jusqu'au maximum de la classe de rue.
 - Limite de vitesse : de 20 à 100 km/h.
-- Voies de virage à gauche, tout droit et à droite, pour chaque sens.
-- Aménagement cyclable : aucun, bande cyclable ou piste séparée. Le vélo reste interdit sur les autoroutes et leurs bretelles.
-- Stationnement sur rue, de chaque côté : aucun, parallèle, en angle ou perpendiculaire.
-- Modifier le tracé ou supprimer la rue.
+- Sous « Voies et virages » : voies par sens (boutons − et +, jusqu'au maximum de la classe de rue) et voies de virage à gauche, tout droit et à droite, pour chaque sens.
+- Sous « Vélo et stationnement » : aménagement cyclable (aucun, bande cyclable ou piste séparée ; le vélo reste interdit sur les autoroutes et leurs bretelles) et stationnement sur rue, de chaque côté (aucun, parallèle, en angle ou perpendiculaire).
+- Sous « Nom et tracé » : renommer la rue ou modifier son tracé.
+- Supprimer la rue : au bas de la fiche.
 
 Chaque valeur indique son origine : lue sur OpenStreetMap, ou défaut du Code de la sécurité routière quand OpenStreetMap ne la donne pas.
 
@@ -47,7 +46,7 @@ Les valeurs de la section « Hypothèses du modèle », au bas de l'onglet « Do
 
 1. Fermer une rue : cliquez sur la rue, puis « Fermer la rue ». L'onglet « Écart » montre les rues voisines qui reprennent son trafic.
 2. Changer un feu : cliquez sur le feu (point noir), puis allongez le cycle ou donnez plus de vert à l'axe principal. Le niveau de service des approches change dans la fiche.
-3. Ajouter une piste cyclable : cliquez sur la rue, puis choisissez « Piste séparée » sous « Aménagement cyclable ». La ligne « Vélo » de l'onglet « Résultats » montre les déplacements gagnés ; l'onglet « Vélos » de la carte montre où ils passent.
+3. Ajouter une piste cyclable : cliquez sur la rue, dépliez « Vélo et stationnement », puis choisissez « Piste séparée » sous « Aménagement cyclable ». La ligne « Vélo » de l'onglet « Résultats » montre les déplacements gagnés ; l'onglet « Vélos » de la carte montre où ils passent.
 
 ## Lire l'écart
 

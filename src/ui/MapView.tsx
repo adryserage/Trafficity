@@ -14,7 +14,7 @@ import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
 import { applyTraffic, BUILDING_COLORS, colorExpression, curbOffsetM, metersExpression, offsetExpression, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
 import { approachPoint, controlHandles, nodeUnder, shownSignals, stopOnApproach } from './controlHandles'
-import { framePadding, mapPanels } from './framePadding'
+import { framePadding, leavesFreeZone, mapPanels, MIN_ZONE_SHARE, underPanel } from './framePadding'
 import { crossingFeatures } from './crossingLayer'
 import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, SIGNAL_COLORS } from './pointLayers'
 import { siteQuality, siteTipHtml } from './siteQuality'
@@ -576,6 +576,35 @@ export function MapView() {
       }),
     })
   }, [selection, net, mapReady, showCrossings])
+
+  // Keeps the selected element in the part of the map left free. Not on `net`: a change must not move the map.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !selection) return
+    // The card's column just narrowed the map: MapLibre would only notice a moment later.
+    map.resize()
+    const coords: LngLat[] =
+      (selection.kind === 'segment'
+        ? net?.segments[selection.id]?.coords
+        : selection.kind === 'node'
+          ? net?.nodes[selection.id] && [[net.nodes[selection.id].lon, net.nodes[selection.id].lat]]
+          : net?.buildings.find((b) => b.id === selection.id)?.ring) ?? []
+    if (coords.length === 0) return
+    const box = map.getContainer()
+    const panels = mapPanels(box)
+    // On a phone the card takes nearly the whole width: moving the map could only hide the element under it.
+    if (panels.some((p) => p.card && p.right > box.clientWidth * (1 - MIN_ZONE_SHARE))) return
+    const padding = framePadding(box.clientWidth, box.clientHeight, panels)
+    const points = coords.map((c) => map.project(c))
+    const xs = points.map((p) => p.x)
+    const ys = points.map((p) => p.y)
+    const onScreen = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
+    if (!leavesFreeZone(onScreen, box.clientWidth, box.clientHeight, padding) && !underPanel(onScreen, panels)) return
+    const lons = coords.map((c) => c[0])
+    const lats = coords.map((c) => c[1])
+    // Zooms out if needed, never in; a map turned by the user stays turned.
+    map.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding, maxZoom: map.getZoom(), bearing: map.getBearing(), duration: 500 })
+  }, [selection, mapReady]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handles of the stop or signal tool, only while it is on.
   useEffect(() => {

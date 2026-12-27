@@ -10,6 +10,7 @@ import { controlHandles, stopOnApproach } from './controlHandles'
 import { fmt, PARKING_SIDE } from './format'
 import { noteText, noteUrl } from './osmNote'
 import { withParking } from './parkingEdit'
+import stylesheet from '../index.css?raw'
 import { approachSign, firstSignedApproach, stopControlKind, stopsEdit, type ApproachSign } from './stopControl'
 
 /** Every `input`, `select`, `textarea` and link rendered, in source order: a server render fires no event, so the tests call the handlers. */
@@ -431,5 +432,59 @@ describe('fiche : signaler une erreur de réseau', () => {
     const failed = form('x', false).html
     expect(failed).toContain('La copie a échoué')
     expect(failed).toMatch(/<textarea[^>]*readOnly=""[^>]*>x\n\nRue : rue A\nhttps:\/\/www\.openstreetmap\.org\/way\/1<\/textarea>/)
+  })
+})
+
+describe('fiche d’une rue : les gestes fréquents en haut, le reste replié', () => {
+  const way = (highway: string) =>
+    buildNetwork({ elements: [{ type: 'way', id: 1, nodes: [1, 2], geometry: [0, 4].map((n) => ({ lon: at(n)[0], lat: at(n)[1] })), tags: { highway, name: 'rue A', 'parking:lane:both': 'parallel' } }] }, bbox)
+  const add: Edit = { kind: 'add', segId: nextRef([]), from: 0, to: 1, via: [], roadClass: 'residential', lanes: 1, speedKmh: 30 }
+
+  function card(network: Network, edits: Edit[] = [], id = 0) {
+    const state = useStore.getInitialState()
+    Object.assign(state, { activeId: 's', selection: { kind: 'segment', id }, runs: {} })
+    state.sectors = [{ id: 's', name: 'Secteur', tile: { x: 0, y: 0 }, network, edits, sites: [] }]
+    const html = renderToStaticMarkup(<Inspector />)
+    const sections = [...html.matchAll(/<details class="card-section"([^>]*)><summary>(.*?)<\/summary>(.*?)<\/details>/gs)].map((m) => ({ attributes: m[1], title: m[2], body: m[3] }))
+    // What shows without unfolding anything.
+    return { html, sections, top: html.replace(/<details.*?<\/details>/gs, '') }
+  }
+
+  it('montre les chiffres, la fermeture, le sens et la limite de vitesse sans rien déplier', () => {
+    const { top } = card(way('residential'))
+    for (const text of ['<h2>rue A</h2>', 'Fermer la rue', 'Sens de circulation', 'Limite de vitesse', 'Supprimer la rue']) expect(top).toContain(text)
+    for (const text of ['Voies par sens', 'Voies de virage', 'Aménagement cyclable', 'Stationnement sur rue', 'Nom de la rue', 'Modifier le tracé']) expect(top).not.toContain(text)
+    expect(card(way('residential'), [{ kind: 'close', segId: 0 }]).top).toContain('Rouvrir la rue')
+  })
+
+  it('range chaque autre champ dans une section repliée', () => {
+    const { sections } = card(way('residential'))
+    expect(sections.map((s) => s.title)).toEqual(['Voies et virages', 'Vélo et stationnement', 'Nom et tracé'])
+    for (const { attributes } of sections) expect(attributes).not.toContain('open')
+    const [lanes, bike, name] = sections.map((s) => s.body)
+    for (const text of ['Voies par sens', 'Retirer une voie', 'Ajouter une voie', 'Voies de virage, sens du tracé', 'Voies de virage, sens inverse']) expect(lanes).toContain(text)
+    for (const text of ['Aménagement cyclable', 'Stationnement sur rue']) expect(bike).toContain(text)
+    for (const text of ['Nom de la rue', 'Modifier le tracé']) expect(name).toContain(text)
+  })
+
+  it('met « Supprimer la rue » seule dans la zone de danger, après les sections', () => {
+    const { html } = card(way('residential'))
+    const danger = html.indexOf('<div class="actions danger-zone"><button class="">Supprimer la rue</button></div>')
+    expect(danger).toBeGreaterThan(html.lastIndexOf('<details class="card-section"'))
+    expect(html.match(/Supprimer la rue/g)).toHaveLength(1)
+  })
+
+  it('n’affiche aucune section vide pour une piste cyclable ou une rue ajoutée', () => {
+    expect(card(way('cycleway')).sections.map((s) => s.title)).toEqual(['Nom et tracé'])
+    const network = way('residential')
+    const added = card(network, [add], network.segments.length)
+    expect(added.sections.map((s) => s.title)).toEqual(['Voies et virages', 'Vélo et stationnement', 'Nom et tracé'])
+    expect(added.sections[1].body).toContain('Aménagement cyclable')
+    expect(added.html).not.toContain('Stationnement sur rue')
+  })
+
+  it('est absente du rapport imprimé', () => {
+    const print = stylesheet.slice(stylesheet.indexOf('@media print'))
+    expect(print).toMatch(/\.app > \.inspector,[^{}]*\{\s*display: none;/)
   })
 })
