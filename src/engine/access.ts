@@ -1,5 +1,6 @@
 import { LocalProjection } from './geo'
-import { MinHeap, type Graph, type ScenarioNetwork } from './graph'
+import type { Graph, ScenarioNetwork } from './graph'
+import { MinHeap } from './minHeap'
 import { ROAD_CLASSES } from './roadClasses'
 import type { LngLat } from './types'
 
