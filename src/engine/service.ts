@@ -40,6 +40,13 @@ export interface IntersectionService {
   level: ServiceLevel | null
 }
 
+/** Volume over capacity of one car link, buses and trucks included in passenger-car equivalents; null without capacity. */
+export function capacityUse(run: RunResult, hour: number, slot: number, truckPce: number): number | null {
+  const cap = run.carCapacity[slot]
+  if (!(cap > 0)) return null
+  return ((run.car[hour][slot] ?? 0) + BUS_PCE * (run.bus[hour][slot] ?? 0) + truckPce * (run.truck[hour][slot] ?? 0)) / cap
+}
+
 /** Service of one controlled approach (the car link ending in a signal or a stop sign), or null where there is none. */
 export function approachService(run: RunResult, hour: number, slot: number): ApproachService | null {
   const code = run.carControl[slot]

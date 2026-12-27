@@ -8,7 +8,7 @@ import { RIGHT_ON_RED_RED_SHARE, LEFT_CRITICAL_GAP_S, LEFT_FOLLOW_UP_S } from '.
 import { MONTREAL_GRID_ROTATION_DEG } from '../engine/counts'
 import { onIslandOfMontreal, rightOnRedDefault } from '../engine/rules'
 import { activeRun, activeSector, useStore } from '../state/store'
-import { DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
+import { capacityUse, DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
 import { focusFirst, focusLost, mapCanvas } from './focus'
 import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE, streetName } from './format'
 import { approachesOf, carSegmentsByNode, signOnApproach } from './controlHandles'
@@ -64,6 +64,7 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
   const addEdit = useStore((s) => s.addEdit)
   const set = useStore((s) => s.set)
   const sector = useStore(activeSector)
+  const truckPce = useStore((s) => s.params.truckPce)
   const sg = net.segments[id]
   if (!sg) return null
   const parking = sg.parking
@@ -77,13 +78,13 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
   const row = (slot: number, label: string) => {
     if (!run) return null
     const car = run.car[hour][slot] ?? 0
-    const cap = run.carCapacity[slot]
+    const use = capacityUse(run, hour, slot, truckPce)
     const before = base && run !== base && slot < base.nSlots ? base.car[hour][slot] : null
     return (
       <tr key={slot}>
         <th scope="row">{label}</th>
         <td>{fmt(car)}{before !== null && <span className="delta">{car - before >= 0 ? '+' : '−'}{fmt(Math.abs(car - before))}</span>}</td>
-        <td>{cap > 0 ? `${fmt(((car + 2 * (run.bus[hour][slot] ?? 0)) / cap) * 100)} %` : 'n/d'}</td>
+        <td>{use !== null ? `${fmt(use * 100)} %` : 'n/d'}</td>
         <td>{fmt(run.bike[hour][slot] ?? 0)}</td>
         <td>{fmt(run.bus[hour][slot] ?? 0)}</td>
       </tr>
