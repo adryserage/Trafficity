@@ -291,7 +291,7 @@ describe('fiche d’une intersection : approches', () => {
           const { html, fields, send } = card(network, edits, id)
 
           const streets = [...new Set(segs.map((sg) => sg.name))]
-          expect(html).toContain(`<h2>${streets.length ? streets.join(' / ') : 'Intersection'}</h2>`)
+          expect(html).toContain(`<h2 id="inspector-title">${streets.length ? streets.join(' / ') : 'Intersection'}</h2>`)
           expect(html.includes('Contrôle de l’intersection')).toBe(segs.length >= 3)
 
           const list = html.match(/<legend>(?:Approches avec [^<]*|Panneau de chaque approche)<\/legend>(.*?)<\/fieldset>/s)

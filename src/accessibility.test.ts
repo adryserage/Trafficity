@@ -1,0 +1,379 @@
+import { AxeBuilder } from '@axe-core/playwright'
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createServer, type ViteDevServer } from 'vite'
+import type * as Client from './sim/client'
+import type * as Store from './state/store'
+import { gridResponse, LAT0, LON0, STEP } from './engine/engine.fixtures'
+import { tileAt, tileBbox } from './state/tiles'
+
+// The app in Google Chrome, driven by the keyboard alone: no test here may call `click`, `hover`, `check` or `mouse`.
+// Nothing leaves the machine: the map style is empty, OpenStreetMap answers with the test grid, the rest is cut off.
+
+declare global {
+  interface Window {
+    __trafficity: { useStore: typeof Store.useStore; simulationClient: typeof Client.simulationClient }
+    __trafficityMap: { project(at: [number, number]): { x: number; y: number }; getZoom(): number; isMoving(): boolean }
+  }
+}
+
+/** The cell under the centre of the map when the app opens (`MONTREAL` in MapView.tsx), and the test grid moved to its middle. */
+const [west, south, east, north] = tileBbox(tileAt(-73.5794, 45.5236))
+const dLat = (south + north) / 2 - (LAT0 + 3 * STEP)
+const dLon = (west + east) / 2 - (LON0 + 3 * STEP)
+const move = <T extends { lat?: number; lon?: number }>(p: T) => ({ ...p, ...(p.lat === undefined ? {} : { lat: p.lat + dLat, lon: p.lon! + dLon }) })
+const grid = JSON.stringify({ elements: gridResponse().elements.map((el) => ({ ...move(el as { lat?: number; lon?: number }), ...('geometry' in el && el.geometry ? { geometry: el.geometry.map((p) => p && move(p)) } : {}) })) })
+const CELL = `[bbox:${south},${west},${north},${east}]`
+
+/** Limit of each test: they take 5 to 20 s alone, three times that beside the rest of the suite. */
+const SLOW_MS = 300_000
+let server: ViteDevServer
+let browser: Browser
+
+beforeAll(async () => {
+  server = await createServer({ root: `${import.meta.dirname}/..`, mode: 'development', envDir: false, cacheDir: 'node_modules/.vite-accessibility', logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false, watch: null } })
+  await server.listen()
+  // Google Chrome is required, not optional: without it these tests fail and say so.
+  browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+}, SLOW_MS)
+
+afterAll(async () => {
+  await browser?.close()
+  await server?.close()
+})
+
+/** The app just opened, on an empty project. */
+async function openApp(): Promise<Page> {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce', locale: 'fr-CA' })
+  const page = await context.newPage()
+  page.setDefaultTimeout(60_000)
+  const origin = server.resolvedUrls!.local[0]
+  await page.route('**/*', (route) => {
+    const url = route.request().url()
+    if (url.startsWith(origin) || url.startsWith('data:') || url.startsWith('blob:')) return route.continue()
+    if (url.includes('/styles/')) return route.fulfill({ json: { version: 8, glyphs: 'https://glyphs.invalid/{fontstack}/{range}.pbf', sources: {}, layers: [] } })
+    if (url.includes('/interpreter')) {
+      const inCell = new URLSearchParams(route.request().postData() ?? '').get('data')?.includes(CELL)
+      return route.fulfill({ contentType: 'application/json', body: inCell ? grid : '{"elements":[]}' })
+    }
+    return route.abort()
+  })
+  await page.goto(origin)
+  await page.waitForFunction(() => window.__trafficity?.useStore.getState().mapReady)
+  return page
+}
+
+const canvas = (page: Page) => page.locator('.map canvas')
+const isFocused = (target: Locator) => target.evaluate((el) => el === document.activeElement)
+const focused = (target: Locator) => expect.poll(() => isFocused(target), { timeout: 30_000 }).toBe(true)
+
+/** Presses Tab, or Shift + Tab, until the target has the focus. */
+async function tabTo(page: Page, target: Locator, key: 'Tab' | 'Shift+Tab' = 'Tab') {
+  for (let i = 0; i < 300; i++) {
+    if (await isFocused(target)) return
+    await page.keyboard.press(key)
+  }
+  throw new Error(`${key} n’atteint pas ${target}`)
+}
+
+/** Waits for the import, its context and both simulations. */
+const settled = (page: Page, scenario = false) =>
+  page.waitForFunction((withScenario) => {
+    const s = window.__trafficity.useStore.getState()
+    const run = s.runs[s.activeId ?? '']
+    return s.job.kind === 'idle' && run && !run.running && run.context === null && run.neighbors === null && run.base && (!withScenario || run.scenario) && [...document.querySelectorAll('.panel-section button')].some((b) => b.textContent === 'Rapport' && !(b as HTMLButtonElement).disabled)
+  }, scenario)
+
+/** Picks the cell under the centre of the map and imports it. */
+async function importCell(page: Page) {
+  await tabTo(page, canvas(page))
+  await page.keyboard.press('Enter')
+  await focused(page.locator('.picked'))
+  await tabTo(page, page.getByRole('button', { name: 'Importer ce secteur' }))
+  await page.keyboard.press('Enter')
+  await focused(page.locator('.sector-list [aria-current="true"]'))
+  await settled(page)
+  await page.waitForFunction(() => !window.__trafficityMap.isMoving())
+}
+
+/** Opens the list, filters it and opens the card of the first entry of one of its two parts, among those that say `detail`. Returns that entry. */
+async function openFromList(page: Page, part: 'Rues' | 'Intersections', query: string, detail = '') {
+  const filter = page.getByLabel('Filtrer par nom de rue')
+  if (!(await filter.isVisible())) {
+    await tabTo(page, page.locator('summary', { hasText: 'Rues et intersections' }))
+    await page.keyboard.press('Enter')
+  }
+  await tabTo(page, filter, (await isFocused(page.locator('summary', { hasText: 'Rues et intersections' }))) ? 'Tab' : 'Shift+Tab')
+  await page.keyboard.press('Control+A')
+  await page.keyboard.type(query)
+  const entry = page.getByRole('list', { name: part }).getByRole('button').filter({ hasText: detail }).first()
+  await tabTo(page, entry)
+  await page.keyboard.press('Enter')
+  await focused(page.locator('.inspector'))
+  return entry
+}
+
+/** Brings a place under the centre of the map with the arrows, in big then small steps. */
+async function aim(page: Page, at: [number, number]) {
+  await tabTo(page, canvas(page), 'Shift+Tab')
+  const offset = () =>
+    page.evaluate((to) => {
+      const { clientWidth, clientHeight } = document.querySelector<HTMLElement>('.map canvas')!
+      const p = window.__trafficityMap.project(to)
+      return [p.x - clientWidth / 2, p.y - clientHeight / 2]
+    }, at)
+  for (const [prefix, step] of [['', 100], ['Shift+', 10]] as const) {
+    const [dx, dy] = await offset()
+    for (const [d, more, less] of [[dx, 'ArrowRight', 'ArrowLeft'], [dy, 'ArrowDown', 'ArrowUp']] as const) {
+      for (let i = 0; i < Math.round(Math.abs(d) / step); i++) {
+        await page.keyboard.press(prefix + (d > 0 ? more : less))
+        await page.waitForFunction(() => !window.__trafficityMap.isMoving())
+      }
+    }
+  }
+  const [dx, dy] = await offset()
+  expect(Math.hypot(dx, dy)).toBeLessThan(8)
+}
+
+async function expectNoSeriousViolation(page: Page, state: string) {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+  expect(serious.map((v) => `${state}, ${v.id} : ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+}
+
+/** Controls on screen smaller than 24 px. A radio inside a tab covers it, so its own box is the target. */
+async function expectLargeTargets(page: Page, state: string) {
+  const small = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('input:not([type=file]), button, summary, select, .hours, a.button')].flatMap((el) => {
+      const { width, height } = el.getBoundingClientRect()
+      return (width === 0 && height === 0) || (width >= 24 && height >= 24) ? [] : [`${el.tagName} ${el.getAttribute('type') ?? el.className} « ${el.textContent} » : ${width} × ${height}`]
+    }),
+  )
+  expect(small, state).toEqual([])
+}
+
+const openAllSections = (page: Page) => page.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)))
+
+describe('accessibilité dans le navigateur', () => {
+  it('importe un secteur, ferme une rue et lit l’écart au clavier', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+
+    // The disabled view stays out of reach of the arrows: they go from the last enabled one to the first.
+    const view = (name: string) => page.getByRole('radio', { name, exact: true })
+    expect(await view('Écart').isDisabled()).toBe(true)
+    await tabTo(page, view('Voitures'))
+    for (const name of ['Vélos', 'Autobus', 'Niveau de service', 'Voitures', 'Vélos']) {
+      await page.keyboard.press('ArrowRight')
+      expect(await isFocused(view(name)), name).toBe(true)
+      expect(await view(name).isChecked(), name).toBe(true)
+    }
+
+    // The list finds the street without its accent or capital; its card takes the focus.
+    const entry = await openFromList(page, 'Rues', 'RANGEE 1', 'entre Colonne 3 et Colonne 4')
+    const card = page.getByRole('complementary', { name: 'Rangée 1' })
+    await focused(card)
+
+    // Closing the street leaves the focus on its button.
+    await tabTo(page, page.getByRole('button', { name: 'Fermer la rue' }))
+    await page.keyboard.press('Enter')
+    await focused(page.getByRole('button', { name: 'Rouvrir la rue' }))
+    await settled(page, true)
+    await focused(page.getByRole('button', { name: 'Rouvrir la rue' }))
+    expect(await card.textContent()).toContain('Fermée dans ce scénario')
+
+    // Escape and the cross both give the focus back to the entry of the list.
+    await page.keyboard.press('Escape')
+    await focused(entry)
+    expect(await card.count()).toBe(0)
+    await page.keyboard.press('Enter')
+    await focused(card)
+    await page.keyboard.press('Tab')
+    await focused(page.getByRole('button', { name: 'Fermer la fiche' }))
+    await page.keyboard.press('Enter')
+    await focused(entry)
+
+    // The difference: on the map by the arrows, in the panel and on the timeline.
+    await tabTo(page, view('Vélos'))
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
+    expect(await view('Écart').isChecked()).toBe(true)
+    expect(await page.evaluate(() => window.__trafficity.useStore.getState().view)).toBe('delta')
+    const stats = page.getByRole('region', { name: 'scénario comparé au réseau actuel' })
+    expect(await stats.locator('.delta').count()).toBeGreaterThan(5)
+    expect(await stats.locator('.delta', { hasText: /[+−]\d/ }).count()).toBeGreaterThan(0)
+
+    const timeline = page.getByRole('slider', { name: 'Heure affichée' })
+    await tabTo(page, timeline)
+    for (const [key, hour] of [['ArrowRight', 9], ['ArrowLeft', 8], ['ArrowUp', 9], ['ArrowDown', 8], ['End', 23], ['ArrowRight', 0], ['ArrowLeft', 23], ['Home', 0]] as const) {
+      await page.keyboard.press(key)
+      expect(await timeline.getAttribute('aria-valuenow'), key).toBe(String(hour))
+    }
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight')
+    expect(await timeline.getAttribute('aria-valuetext')).toMatch(/^8 h, retard des voitures : [\d\s]+,\d véh\.-h actuel, [\d\s]+,\d avec le scénario$/)
+    expect(await timeline.locator('button, a, input, [tabindex], [role]').count()).toBe(0)
+
+    // Without a filter, each list stops at 50 entries and the total says there are more.
+    await openFromList(page, 'Rues', ' ')
+    expect(await page.getByRole('list', { name: 'Rues' }).getByRole('button').count()).toBe(50)
+    const total = await page.evaluate(() => window.__trafficity.useStore.getState().sectors[0].network.segments.length)
+    expect(total).toBeGreaterThan(50)
+    expect(await page.locator('details', { hasText: 'Filtrer par nom de rue' }).getByRole('status').textContent()).toContain(`${total} tronçons`)
+
+    // Escape works from a view, a radio button, as from the map.
+    await openFromList(page, 'Rues', 'rangee 1')
+    await tabTo(page, view('Écart'))
+    await page.keyboard.press('Escape')
+    await expect.poll(() => page.locator('.inspector').count()).toBe(0)
+    await focused(view('Écart'))
+    await page.context().close()
+  })
+
+  it('choisit une rue et une intersection au centre de la carte, trace une rue et déplace une intersection au clavier', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    const at = (r: number, c: number): [number, number] => [LON0 + dLon + c * STEP, LAT0 + dLat + r * STEP]
+    const state = () => page.evaluate(() => {
+      const { selection, tool, draft, sectors } = window.__trafficity.useStore.getState()
+      return { selection, tool, via: draft?.via.length ?? null, edits: sectors[0].edits.map((e) => e.kind) }
+    })
+
+    await aim(page, at(3, 3))
+    expect(await page.locator('.map-target').isVisible()).toBe(true)
+    await page.keyboard.press('Enter')
+    await focused(page.getByRole('complementary', { name: 'Rangée 3 / Colonne 3' }))
+    expect((await state()).selection?.kind).toBe('node')
+    expect(await page.locator('.map-target').isVisible()).toBe(false)
+    await page.keyboard.press('Escape')
+    await focused(canvas(page))
+
+    await aim(page, at(2.5, 3))
+    await page.keyboard.press('Space')
+    await focused(page.getByRole('complementary', { name: 'Colonne 3' }))
+    expect((await state()).selection?.kind).toBe('segment')
+
+    // A tool sends the focus to the map; there Space adds a point and Enter ends the line.
+    await tabTo(page, page.getByRole('button', { name: 'Modifier le tracé' }))
+    await page.keyboard.press('Enter')
+    await focused(canvas(page))
+    expect(await state()).toMatchObject({ tool: 'reshape', via: 0 })
+    await page.keyboard.press('Shift+ArrowRight')
+    await page.keyboard.press('Space')
+    expect((await state()).via).toBe(1)
+    await page.keyboard.press('Enter')
+    expect(await state()).toMatchObject({ tool: 'select', via: null, edits: ['reshape'] })
+
+    // With a line in progress, Enter on a button is that button's, not the end of the line.
+    await tabTo(page, page.getByRole('button', { name: 'Ajouter une rue' }), 'Shift+Tab')
+    await page.keyboard.press('Enter')
+    await focused(canvas(page))
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('ArrowUp')
+    await page.waitForFunction(() => !window.__trafficityMap.isMoving())
+    await page.keyboard.press('Shift+ArrowRight')
+    await tabTo(page, page.getByRole('button', { name: 'Annuler la rue' }), 'Shift+Tab')
+    await page.keyboard.press('Enter')
+    expect(await state()).toMatchObject({ tool: 'select', via: null, edits: ['reshape'] })
+
+    await openFromList(page, 'Intersections', 'colonne 2')
+    await tabTo(page, page.getByRole('button', { name: 'Déplacer l’intersection' }))
+    await page.keyboard.press('Enter')
+    await focused(canvas(page))
+    await aim(page, at(2.6, 2.4))
+    await page.keyboard.press('Enter')
+    await focused(page.locator('.inspector'))
+    expect(await state()).toMatchObject({ tool: 'select', edits: ['reshape', 'moveNode'] })
+
+    // The street deleted took its entry of the list with it: the map gets the focus.
+    await page.keyboard.press('Escape')
+    await openFromList(page, 'Rues', 'rangee 1')
+    await tabTo(page, page.getByRole('button', { name: 'Supprimer la rue' }))
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await focused(canvas(page))
+    expect((await state()).edits).toContain('delete')
+    await page.context().close()
+  })
+
+  it('rend le focus à la carte quand la case choisie est annulée', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await tabTo(page, canvas(page))
+    await page.keyboard.press('Space')
+    await focused(page.locator('.picked'))
+    await page.keyboard.press('Escape')
+    await focused(canvas(page))
+    await page.keyboard.press('Enter')
+    await tabTo(page, page.getByRole('button', { name: 'Annuler' }))
+    await page.keyboard.press('Enter')
+    await focused(canvas(page))
+    expect(await page.locator('.picked').count()).toBe(0)
+    await page.context().close()
+  })
+
+  it('ferme le rapport avec Échap, garde la fiche ouverte et rend le focus au bouton', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    await openFromList(page, 'Rues', 'rangee 3')
+    const button = page.getByRole('button', { name: 'Rapport', exact: true })
+    await tabTo(page, button, 'Shift+Tab')
+    await page.keyboard.press('Enter')
+    const report = page.getByRole('dialog', { name: 'Rapport d’étude de circulation' })
+    await focused(report)
+    // Tab never reaches what the report covers.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => document.activeElement!.closest('.sidebar, .stage'))).toBeNull()
+    }
+    await page.keyboard.press('Escape')
+    await focused(button)
+    expect(await report.count()).toBe(0)
+    expect(await page.locator('.inspector').count()).toBe(1)
+    expect(await page.locator('[inert]').count()).toBe(0)
+    await page.context().close()
+  })
+
+  it('passe le contrôle axe et a des cibles de 24 px sur la page vide, les fiches et le rapport', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    const check = async (state: string) => {
+      await openAllSections(page)
+      await expectNoSeriousViolation(page, state)
+      await expectLargeTargets(page, state)
+    }
+    // A visible outline on the map, a view and a button, inside what would clip it.
+    for (const target of [canvas(page), page.getByRole('radio', { name: 'Voitures' }), page.getByRole('button', { name: 'À propos' })]) {
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+      await tabTo(page, target)
+      expect(await target.evaluate((el) => getComputedStyle(el).outline)).toContain('3px solid')
+    }
+
+    await check('page vide')
+
+    // The labels MapLibre writes in English by default.
+    expect(await page.getByRole('button', { name: 'Zoom avant' }).count()).toBe(1)
+    expect(await page.getByRole('button', { name: 'Zoom arrière' }).count()).toBe(1)
+    expect(await page.content()).not.toMatch(/Zoom (in|out)|Toggle attribution|aria-label="Map"/)
+    expect(await page.locator('html').getAttribute('lang')).toBe('fr-CA')
+
+    await importCell(page)
+    await openFromList(page, 'Rues', 'rangee 3')
+    await check('fiche de rue')
+    await page.keyboard.press('Escape')
+    await openFromList(page, 'Intersections', 'rangee 3 / colonne 3')
+    await check('fiche d’intersection')
+    await tabTo(page, page.getByRole('button', { name: 'Rapport', exact: true }), 'Shift+Tab')
+    await page.keyboard.press('Enter')
+    await focused(page.getByRole('dialog'))
+    await check('rapport')
+
+    // Reduced motion: no loading indicator moves.
+    expect(
+      await page.evaluate(() => {
+        const bar = Object.assign(document.createElement('div'), { className: 'progress', innerHTML: '<span class="indeterminate"></span>' })
+        document.body.append(bar)
+        const { animationName } = getComputedStyle(bar.firstElementChild!)
+        bar.remove()
+        return animationName
+      }),
+    ).toBe('none')
+    await page.context().close()
+  })
+})

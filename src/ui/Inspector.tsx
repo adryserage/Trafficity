@@ -1,5 +1,5 @@
 import { X } from './icons'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { applyEdits, defaultSignal, MAX_LEFT_PHASE, SIGNAL_LOST_S, type ScenarioNetwork } from '../engine/graph'
 import { BIKE_INFRA, ROAD_CLASSES } from '../engine/roadClasses'
 import { turnLanesOf } from '../engine/turnLanes'
@@ -9,7 +9,8 @@ import { MONTREAL_GRID_ROTATION_DEG } from '../engine/counts'
 import { onIslandOfMontreal, rightOnRedDefault } from '../engine/rules'
 import { activeRun, activeSector, useStore } from '../state/store'
 import { DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
-import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE } from './format'
+import { focusFirst, focusLost, mapCanvas } from './focus'
+import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE, streetName } from './format'
 import { approachesOf, carSegmentsByNode, signOnApproach } from './controlHandles'
 import { noteTarget, noteText, noteUrl, type NoteTarget } from './osmNote'
 import { withParking } from './parkingEdit'
@@ -26,10 +27,26 @@ export function Inspector() {
   const hour = useStore((s) => s.hour)
   const set = useStore((s) => s.set)
   const net = useMemo(() => (sector ? applyEdits(sector.network, sector.edits) : null), [sector])
+  const card = useRef<HTMLElement>(null)
+  /** What had the focus when the card opened; null while the card is closed. */
+  const origin = useRef<Element | null>(null)
+  const open = Boolean(net && selection)
+
+  // Each choice makes a new selection object, so a change made in the card leaves the focus where it is.
+  useEffect(() => {
+    if (open) {
+      if (!card.current!.contains(document.activeElement)) origin.current = document.activeElement
+      card.current!.focus()
+    } else if (origin.current) {
+      if (focusLost()) focusFirst(origin.current, mapCanvas())
+      origin.current = null
+    }
+  }, [open, selection])
+
   if (!net || !selection) return null
 
   return (
-    <aside className="inspector" aria-label="Élément sélectionné">
+    <aside ref={card} tabIndex={-1} className="inspector" aria-labelledby="inspector-title">
       <button className="icon-button close" onClick={() => set({ selection: null })} aria-label="Fermer la fiche" title="Fermer la fiche">
         <X size={18} strokeWidth={1.75} />
       </button>
@@ -56,7 +73,6 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
   const cars = ROAD_CLASSES[sg.roadClass].cars
   const direction: Direction = sg.lanesForward > 0 && sg.lanesBackward > 0 ? 'both' : sg.lanesForward > 0 ? 'forward' : 'backward'
   const lanes = Math.max(sg.lanesForward, sg.lanesBackward)
-  const name = sg.name || (sg.roadClass === 'cycleway' ? 'Piste cyclable' : 'Rue sans nom')
   const row = (slot: number, label: string) => {
     if (!run) return null
     const car = run.car[hour][slot] ?? 0
@@ -75,7 +91,7 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
 
   return (
     <>
-      <h2>{name}</h2>
+      <h2 id="inspector-title">{streetName(sg)}</h2>
       <label className="field">
         Nom de la rue
         <input
@@ -330,7 +346,7 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
 
   return (
     <>
-      <h2>{streets.length ? streets.join(' / ') : 'Intersection'}</h2>
+      <h2 id="inspector-title">{streets.length ? streets.join(' / ') : 'Intersection'}</h2>
       {node.gateway && <p className="muted">Entrée du secteur : le trafic de l’extérieur passe ici.</p>}
       {(signal || stopped.size > 0) && (
         <div className="actions">
@@ -495,10 +511,10 @@ function BuildingCard({ net, id }: { net: ScenarioNetwork; id: number }) {
   const set = useStore((s) => s.set)
   const maxFloorM2 = useStore((s) => s.params.maxBuildingFloorM2)
   const b = net.buildings.find((x) => x.id === id)
-  if (!b) return <p className="muted">Cet immeuble est retiré dans ce scénario.</p>
+  if (!b) return <p id="inspector-title" className="muted">Cet immeuble est retiré dans ce scénario.</p>
   return (
     <>
-      <h2>{BUILDING_LABELS[b.kind]}</h2>
+      <h2 id="inspector-title">{BUILDING_LABELS[b.kind]}</h2>
       <p className="muted">Surface de plancher estimée : {fmt(b.floorM2)} m² (emprise au sol multipliée par le nombre d’étages d’OpenStreetMap).</p>
       {b.floorM2 > maxFloorM2 && <p className="note">La demande n’en compte que {fmt(maxFloorM2)} m², le maximum par immeuble des hypothèses du modèle.</p>}
       <p className="note">Retirer l’immeuble supprime les déplacements qui en partent ou qui y vont. Utile pour étudier une expropriation ou une démolition.</p>

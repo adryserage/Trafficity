@@ -24,6 +24,8 @@ npx vitest run src/engine
 npx tsc -b
 ```
 
+Un changement de l'interface (`src/ui/`) garde aussi `npx vitest run src/accessibility.test.ts` vert. Ce test parcourt l'application au clavier et la contrôle avec axe ; il demande Google Chrome.
+
 Un changement du moteur (`src/engine/`) garde `src/engine/engine*.test.ts` verts.
 
 ## Règle du modèle

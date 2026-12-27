@@ -100,7 +100,7 @@ button[aria-pressed='true'] {
 }
 
 button.link {
-  min-height: 0;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
@@ -141,8 +141,24 @@ textarea {
   resize: vertical;
 }
 
+input[type='checkbox'],
+input[type='radio'] {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--ink);
+}
+
+summary {
+  min-height: 24px;
+  align-content: center;
+}
+
 input[type='range'] {
   width: 100%;
+  min-height: 24px;
   accent-color: var(--ink);
 }
 
@@ -331,6 +347,12 @@ details.panel-section[open] summary {
 .sector-list li.active .sector {
   border-color: var(--ink);
   background: var(--raised);
+}
+
+.street-list {
+  max-height: 260px;
+  padding: 4px;
+  overflow-y: auto;
 }
 
 .sector-name {
@@ -539,6 +561,42 @@ details.panel-section[open] summary {
   right: 10px;
 }
 
+/* Panels and the map run to the edge of the window or clip what overflows: their outline goes inside. */
+.map canvas:focus-visible,
+.report-overlay:focus-visible,
+.segmented-buttons input:focus-visible {
+  outline-offset: -3px;
+}
+
+/* Where Enter and Space click, shown only while the keyboard is on the map. */
+.map-target {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: none;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #fff,
+    inset 0 0 0 2px #fff;
+  pointer-events: none;
+}
+
+.map-target::after {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.map:has(canvas:focus-visible) + .map-target {
+  display: block;
+}
+
 /* Controls stack above the timeline, so they never overlap whatever its height.
    The column stops below the clock; when it lacks room the legend shrinks and scrolls. */
 .map-bottom {
@@ -588,16 +646,38 @@ details.panel-section[open] summary {
   overflow: hidden;
 }
 
-.segmented-buttons button {
+.segmented-buttons label {
+  position: relative;
+  display: inline-flex;
   flex: 1 0 auto;
+  align-items: center;
   justify-content: center;
-  border: 0;
-  border-radius: 0;
+  min-height: 34px;
+  padding: 6px 12px;
+  background: var(--raised);
 }
 
-.segmented-buttons button[aria-checked='true'] {
+.segmented-buttons label:has(:checked) {
   background: var(--ink);
   color: #fff;
+}
+
+.segmented-buttons label:has(:disabled) {
+  color: rgb(30 42 48 / 0.45);
+}
+
+/* The radio covers its label: the whole tab is the target. */
+.segmented-buttons input {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  appearance: none;
+  cursor: pointer;
+}
+
+.segmented-buttons input:disabled {
+  cursor: not-allowed;
 }
 
 .legend {
@@ -741,11 +821,7 @@ details.panel-section[open] summary {
 .hour {
   display: grid;
   gap: 2px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  justify-items: stretch;
+  cursor: pointer;
 }
 
 .hour .bars {
