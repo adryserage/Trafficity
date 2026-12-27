@@ -539,6 +539,7 @@ describe('buildReport', () => {
     expect(v.hoursUnder5).toBe(1)
     expect(v.unmatchedSites).toEqual(['B'])
     expect(r.header.countYears).toEqual([2025])
+    expect(r.header.undatedCounts).toBe(true)
   })
 
   it('gives the source, date, method and confidence of each count, on screen and in the CSV, by the rule of the project', () => {
@@ -575,6 +576,11 @@ describe('buildReport', () => {
     ]
     const r = buildReport(input({ sector: { ...input().sector, sites } }))
     expect(r.header.countYears).toEqual([2016, 2023, 2024, 2025])
+    expect(r.header.undatedCounts).toBe(true)
+    // A day without a saved year dates the count, as in the validation table.
+    const dayOnly = buildReport(input({ sector: { ...input().sector, sites: [sites[0]] } })).header
+    expect(dayOnly.countYears).toEqual([2025])
+    expect(dayOnly.undatedCounts).toBe(false)
     expect(r.validation!.table.rows.map((row) => row[2])).toEqual(['2025-05-14', '2024-05-14', '2023-05-14', '2016', 'date inconnue'])
   })
 
