@@ -1404,7 +1404,7 @@ describe('levels of service', () => {
     const arriving = (run: typeof base.result) => [...Array(run.nSlots).keys()].filter((s) => run.carEndNode[s] === node && run.carControl[s] === 1)
     const slots = arriving(base.result)
     expect(slots.length).toBeGreaterThanOrEqual(3)
-    const here = intersectionService(base.result, hour, node)
+    const here = intersectionService(base.result, hour, node, DEFAULT_DEMAND.truckPce)
     expect(here.approaches).toHaveLength(slots.length)
     const volume = here.approaches.reduce((sum, a) => sum + a.volume, 0)
     const mean = here.approaches.reduce((sum, a) => sum + a.delayS * a.volume, 0) / volume
@@ -1413,8 +1413,8 @@ describe('levels of service', () => {
 
     const slow = simulate(input([{ kind: 'signal', node, cycleS: 150, mainGreenShare: 0.2 }]))
     expect(slow.result.nSlots).toBe(base.result.nSlots)
-    const before = approachService(base.result, hour, slots[0])!
-    const after = approachService(slow.result, hour, slots[0])!
+    const before = approachService(base.result, hour, slots[0], DEFAULT_DEMAND.truckPce)!
+    const after = approachService(slow.result, hour, slots[0], DEFAULT_DEMAND.truckPce)!
     expect(after.slot).toBe(before.slot)
     expect(after.delayS).not.toBeCloseTo(before.delayS, 1)
     expect(base.result.carControlDelay[hour][slots[0]]).toBeCloseTo(before.delayS, 5)

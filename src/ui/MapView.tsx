@@ -66,6 +66,7 @@ export function MapView() {
   const hour = useStore((s) => s.hour)
   const confidenceRule = useStore((s) => s.params.countConfidence)
   const view = useStore((s) => s.view)
+  const truckPce = useStore((s) => s.params.truckPce)
   const selection = useStore((s) => s.selection)
   const showCrossings = useStore((s) => s.showCrossings)
   const pendingNode = useStore((s) => s.pendingNode)
@@ -586,13 +587,13 @@ export function MapView() {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady || !roads.current) return
-    applyTraffic(roads.current.lines, run.base, run.scenario, hour, view)
-    applyTraffic(roads.current.surface, run.base, run.scenario, hour, view)
+    applyTraffic(roads.current.lines, run.base, run.scenario, hour, view, truckPce)
+    applyTraffic(roads.current.surface, run.base, run.scenario, hour, view, truckPce)
     source(map, 'roads')?.setData(roads.current.lines)
     source(map, 'surface')?.setData(roads.current.surface)
     map.setPaintProperty('roads', 'line-color', colorExpression(view))
     map.setPaintProperty('roads-real', 'line-color', colorExpression(view))
-  }, [net, run.base, run.scenario, hour, view, mapReady])
+  }, [net, run.base, run.scenario, hour, view, truckPce, mapReady])
 
   // Cycle lanes and tracks step back outside the bike view.
   useEffect(() => {

@@ -274,9 +274,10 @@ const LevelBadge = ({ level }: { level: ServiceLevel }) => (
 
 /** Level of service of each signalized or stopped approach and of the intersection, with the thresholds behind the letters. */
 function ServiceSection({ id, run, base, hour, label }: { id: number; run: RunResult; base: RunResult | null; hour: number; label: (segId: number) => string }) {
-  const now = intersectionService(run, hour, id)
+  const truckPce = useStore((s) => s.params.truckPce)
+  const now = intersectionService(run, hour, id, truckPce)
   if (now.approaches.length === 0) return null
-  const before = base && base !== run ? intersectionService(base, hour, id) : null
+  const before = base && base !== run ? intersectionService(base, hour, id, truckPce) : null
   const bounds = (type: 'signal' | 'stop') => SERVICE_LEVELS.slice(0, 5).map((l, k) => `${l} ≤ ${DELAY_THRESHOLDS[type][k]} s`).join(', ')
   return (
     <section className="service" aria-label="Niveau de service">
@@ -345,8 +346,20 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
   const rightOnRed = rightOnRedSet ?? rightOnRedDefault(node.lon, node.lat)
   const moves = (run?.turns ?? []).filter((t) => t.node === id && t.vph[hour] > 0.5)
 
+  // A change of control can remove the button, box or list that made it: the focus goes to the control now chosen, or to the card.
+  const title = useRef<HTMLHeadingElement>(null)
+  const changed = useRef(false)
+  useEffect(() => {
+    if (changed.current && focusLost()) {
+      const card = title.current!.closest('.inspector')
+      focusFirst(card?.querySelector('input[name="control"]:checked'), card)
+    }
+    changed.current = false
+  }, [control])
+
   const setControl = (next: Control) => {
     if (next === control) return
+    changed.current = true
     if (next !== 'signal' && signal) addEdit({ kind: 'removeSignal', node: ref })
     if (next === 'signal') addEdit({ kind: 'signal', ...defaultSignal(ref) })
     if (next === 'none') addEdit({ kind: 'stops', node: ref, segIds: [] })
@@ -356,13 +369,16 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
       addEdit({ kind: 'stops', node: ref, segIds: first ? [first.ref] : [], yield: next === 'yield' })
     }
   }
-  const setSign = (segId: number, sign: ApproachSign) => addEdit(signOnApproach(net, id, segId, sign))
+  const setSign = (segId: number, sign: ApproachSign) => {
+    changed.current = true
+    addEdit(signOnApproach(net, id, segId, sign))
+  }
   const toggleStop = (segId: number) => setSign(segId, stopped.has(segId) ? 'none' : control === 'yield' ? 'yield' : 'stop')
   const banned = (from: number, to: number) => net.turnBans.some((b) => b.node === id && b.fromSeg === from && b.toSeg === to)
 
   return (
     <>
-      <h2 id="inspector-title">{streets.length ? streets.join(' / ') : 'Intersection'}</h2>
+      <h2 id="inspector-title" ref={title}>{streets.length ? streets.join(' / ') : 'Intersection'}</h2>
       {node.gateway && <p className="muted">Entrée du secteur : le trafic de l’extérieur passe ici.</p>}
       {(signal || stopped.size > 0) && (
         <div className="actions">
