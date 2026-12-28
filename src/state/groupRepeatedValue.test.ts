@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { applyEdits, CREATED_REF } from '../engine/graph'
 import { buildNetwork } from '../engine/osm'
@@ -41,8 +41,8 @@ describe('report d’une valeur répétée par un autre secteur', () => {
     expect(NET.segments).toHaveLength(1)
   })
 
-  it('propriété : le premier secteur garde la valeur, une répétition passe sans avis et un désaccord le nomme', () => {
-    fc.assert(
+  it('propriété : le premier secteur garde la valeur, une répétition passe sans avis et un désaccord le nomme', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.array(setting, { maxLength: 6 }), { minLength: 2, maxLength: NAMES.length }), (steps) => {
         const edits = steps.map((own) => own.map((s) => SETTINGS[s.attribute](0, s.second)))
         const held = new Map<number, { sector: number; second: boolean }>()
@@ -67,8 +67,8 @@ describe('report d’une valeur répétée par un autre secteur', () => {
     )
   })
 
-  it('propriété : après une répétition, le second secteur ne coupe pas le tronçon et ne change pas la moitié éloignée', () => {
-    fc.assert(
+  it('propriété : après une répétition, le second secteur ne coupe pas le tronçon et ne change pas la moitié éloignée', async () => {
+    await fc.assert(
       fc.property(setting, fc.boolean(), ({ attribute, second }, far) => {
         const set = (segId: number, other = false) => SETTINGS[attribute](segId, second !== other)
         const moved = remap([[set(0)], [set(0), cut(0.5), set(far ? CREATED_REF + 1 : 0, true)]])
@@ -79,9 +79,9 @@ describe('report d’une valeur répétée par un autre secteur', () => {
     )
   })
 
-  it('propriété : chaque modification est reportée ou listée, coupes comprises', () => {
+  it('propriété : chaque modification est reportée ou listée, coupes comprises', async () => {
     const step = fc.record({ cut: fc.boolean(), far: fc.boolean(), setting })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.record({ steps: fc.array(step, { maxLength: 6 }), u: fc.constantFrom(0.35, 0.5, 0.65) }), { minLength: 1, maxLength: NAMES.length }), (plans) => {
         const edits = plans.map(({ steps, u }) => {
           let done = false

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { CALIBRATION_SIDE_KM, calibrateDecay, COMMUTE_TARGETS, DECAY_SOURCE, decayDefaultNote, decaySource, QUEBEC_AT_DEFAULT, workTripDistance } from './commute'
 import { decimalComma } from './report'
@@ -144,8 +144,8 @@ describe('DECAY_SOURCE', () => {
     expect(QUEBEC_AT_DEFAULT.decayPerKm).toBe(DEFAULT_DEMAND.distanceDecayPerKm)
   })
 
-  it('cites any decay and any square side it is built from, at their place, and that decay only once', () => {
-    fc.assert(
+  it('cites any decay and any square side it is built from, at their place, and that decay only once', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: Number.MIN_VALUE, max: 10, noNaN: true }), fc.integer({ min: 11, max: 200 }), (decay, side) => {
         const text = decaySource(decay, side)
         const cited = /carré de (\d+) km centré sur Montréal \(([^)]+)\)/.exec(text)

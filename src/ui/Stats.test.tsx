@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MODES, type HourStats, type Mode, type ModeHourStats } from '../engine/types'
@@ -26,24 +26,24 @@ const deltas = (html: string) => [...html.matchAll(/<span class="delta[^"]*">([^
 const render = (base: HourStats, scenario?: HourStats) => renderToStaticMarkup(<StatsPanel hour={8} base={base} scenario={scenario} />)
 
 describe('panneau des chiffres', () => {
-  it('affiche l’écart signé des voitures-km avec un scénario', () => {
-    const base = fc.sample(hourStats, { numRuns: 1, seed: 1 })[0]
+  it('affiche l’écart signé des voitures-km avec un scénario', async () => {
+    const base = (await fc.sample(hourStats, { numRuns: 1, seed: 1 }))[0]
     const scenario: HourStats = { ...base, modes: { ...base.modes, car: { ...base.modes.car, vehKm: 5748 } } }
     base.modes.car.vehKm = 5702
     const html = render(base, scenario)
     expect(html).toMatch(/<dt>Voitures-km<\/dt><dd>[^<]*<span class="delta[^"]*">\+46<\/span><\/dd>/)
   })
 
-  it('n’affiche aucun écart sans scénario', () => {
-    fc.assert(fc.property(hourStats, (base) => deltas(render(base)).length === 0))
+  it('n’affiche aucun écart sans scénario', async () => {
+    await fc.assert(fc.property(hourStats, (base) => deltas(render(base)).length === 0))
   })
 
-  it('donne exactement un écart par chiffre en mode comparaison', () => {
-    fc.assert(fc.property(hourStats, hourStats, (base, scenario) => deltas(render(base, scenario)).length === FIGURES))
+  it('donne exactement un écart par chiffre en mode comparaison', async () => {
+    await fc.assert(fc.property(hourStats, hourStats, (base, scenario) => deltas(render(base, scenario)).length === FIGURES))
   })
 
-  it('donne « sans changement » partout quand le scénario égale le réseau actuel', () => {
-    fc.assert(
+  it('donne « sans changement » partout quand le scénario égale le réseau actuel', async () => {
+    await fc.assert(
       fc.property(hourStats, (base) => {
         const found = deltas(render(base, structuredClone(base)))
         return found.length === FIGURES && found.every((d) => d === 'sans changement')
@@ -61,9 +61,9 @@ describe('chiffres d’un groupe', () => {
     vi.unstubAllEnvs()
   })
 
-  it('montre les résultats du groupe actif et dit « groupe »', () => {
+  it('montre les résultats du groupe actif et dit « groupe »', async () => {
     vi.stubEnv('VITE_SECTOR_GROUPS', '1')
-    const [one, both] = fc.sample(hourStats, { numRuns: 2, seed: 2 })
+    const [one, both] = await fc.sample(hourStats, { numRuns: 2, seed: 2 })
     one.congestedSlots = 11
     both.congestedSlots = 4321
     const runOf = (h: HourStats) => ({ ...EMPTY_RUN, base: { hours: Array(24).fill(h) } as never })

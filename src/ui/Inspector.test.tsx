@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_DEMAND } from '../engine/demand'
@@ -99,8 +99,8 @@ function offered(network: Network, edits: Edit[], pick: number) {
 }
 
 describe('propriété stationnement', () => {
-  it('un changement se relit sur le morceau choisi, après toute suite de coupes', () => {
-    fc.assert(
+  it('un changement se relit sur le morceau choisi, après toute suite de coupes', async () => {
+    await fc.assert(
       fc.property(scenario, change.pick, change.side, change.value, ({ network, edits }, pick, side, value) => {
         const piece = offered(network, edits, pick)
         const after = applyEdits(withParking(network, piece, side, value), edits).segments[piece.id]
@@ -111,8 +111,8 @@ describe('propriété stationnement', () => {
     )
   })
 
-  it('ne change que le côté choisi et la source, sur le seul tronçon importé du morceau', () => {
-    fc.assert(
+  it('ne change que le côté choisi et la source, sur le seul tronçon importé du morceau', async () => {
+    await fc.assert(
       fc.property(scenario, change.pick, change.side, change.value, ({ network, edits }, pick, side, value) => {
         const piece = offered(network, edits, pick)
         const next = withParking(network, piece, side, value)
@@ -128,8 +128,8 @@ describe('propriété stationnement', () => {
     )
   })
 
-  it('chaque morceau vient d’un seul tronçon importé, de même way, et en a le stationnement', () => {
-    fc.assert(
+  it('chaque morceau vient d’un seul tronçon importé, de même way, et en a le stationnement', async () => {
+    await fc.assert(
       fc.property(scenario, change.pick, change.side, change.value, ({ network, edits }, pick, side, value) => {
         network.segments.forEach((sg, i) => expect(sg.id).toBe(i))
         const piece = offered(network, edits, pick)
@@ -171,11 +171,11 @@ describe('fiche d’une rue coupée', () => {
 describe('fiche d’un immeuble : surface comptée par la demande', () => {
   const ring = [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]].map(([x, y]) => ({ lon: LON0 + x * STEP, lat: LAT0 + y * STEP }))
 
-  it('propriété : la fiche dit la surface comptée au-delà du maximum, et là seulement', () => {
+  it('propriété : la fiche dit la surface comptée au-delà du maximum, et là seulement', async () => {
     const network = buildNetwork({ elements: [{ type: 'way', id: 7, nodes: [1, 2, 3, 4, 1], geometry: ring, tags: { building: 'yes' } }] }, bbox)
     const { floorM2 } = network.buildings[0]
     const max = fc.oneof(fc.constantFrom(0, floorM2, 1e9), fc.double({ min: 0, max: 2 * floorM2, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(max, (maxBuildingFloorM2) => {
         const state = useStore.getInitialState()
         Object.assign(state, { activeId: 's', selection: { kind: 'building', id: 7 }, params: { ...DEFAULT_DEMAND, maxBuildingFloorM2 } })
@@ -190,8 +190,8 @@ describe('fiche d’un immeuble : surface comptée par la demande', () => {
 })
 
 describe('fiche d’une intersection : grille de rues de Montréal', () => {
-  it('propriété : la rotation des codes est dite dans l’agglomération, et là seulement', () => {
-    fc.assert(
+  it('propriété : la rotation des codes est dite dans l’agglomération, et là seulement', async () => {
+    await fc.assert(
       fc.property(fc.boolean(), (outside) => {
         const [lon, lat] = [LON0 + (outside ? 1 : 0), LAT0]
         const response: OverpassResponse = { elements: [{ type: 'way', id: 1, nodes: [1, 2], geometry: [{ lon, lat }, { lon: lon + STEP, lat }], tags: { highway: 'residential' } }] }
@@ -272,9 +272,9 @@ describe('fiche d’une intersection : approches', () => {
     return { html, fields: [...fields], send }
   }
 
-  it('propriété : les rues, les approches, les sorties et les édits suivent le filtre de référence, dans l’ordre du réseau', () => {
+  it('propriété : les rues, les approches, les sorties et les édits suivent le filtre de référence, dans l’ordre du réseau', async () => {
     const seen = new Set<string>()
-    fc.assert(
+    await fc.assert(
       fc.property(intersections, ({ network, edits }) => {
         const net = applyEdits(network, edits)
         const handles = controlHandles(net, 'addStop')

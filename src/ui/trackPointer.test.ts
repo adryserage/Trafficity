@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { arrowFilter } from './roadLayer'
 import { trackPointer } from './trackPointer'
@@ -74,9 +74,9 @@ describe('carte déplacée sous un pointeur immobile', () => {
     expect(m.filter()).toEqual(arrowFilter(null, selected))
   })
 
-  it('montre toujours la rue sous le pointeur, quelle que soit la suite de gestes', () => {
+  it('montre toujours la rue sous le pointeur, quelle que soit la suite de gestes', async () => {
     const step = fc.oneof(fc.record({ mouse: fc.nat(500) }), fc.record({ pan: fc.integer({ min: -200, max: 200 }) }), fc.constantFrom('leave' as const, 'touch' as const))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(step), fc.option(fc.nat(9)), (steps, selected) => {
         const m = setup(selected)
         let x: number | null = null

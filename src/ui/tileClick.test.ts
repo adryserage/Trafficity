@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Sector, SectorGroup, Tool } from '../state/store'
 import { tileKey, type Tile } from '../state/tiles'
@@ -76,31 +76,31 @@ const input = fc.record({
 describe('invariants de tileClick', () => {
   const check = (predicate: (i: Parameters<typeof tileClick>[0]) => void) => fc.assert(fc.property(input, predicate), { numRuns: 200 })
 
-  it('propriété : réglage coupé, jamais de toggle et la touche ne change rien', () => {
-    check((i) => {
+  it('propriété : réglage coupé, jamais de toggle et la touche ne change rien', async () => {
+    await check((i) => {
       const off = tileClick({ ...i, enabled: false })
       expect(off.kind).not.toBe('toggle')
       expect(tileClick({ ...i, enabled: false, modifier: !i.modifier })).toEqual(off)
     })
   })
 
-  it('propriété : sans touche, le réglage ne change rien', () => {
-    check((i) => {
+  it('propriété : sans touche, le réglage ne change rien', async () => {
+    await check((i) => {
       expect(tileClick({ ...i, modifier: false, enabled: true })).toEqual(tileClick({ ...i, modifier: false, enabled: false }))
     })
   })
 
   // « Une case active donne toujours inside » est faux : Ctrl + clic doit pouvoir retirer une case d'un groupe actif.
-  it('propriété : une case active donne inside, sauf Ctrl + clic dans un groupe, qui la retire', () => {
-    check((i) => {
+  it('propriété : une case active donne inside, sauf Ctrl + clic dans un groupe, qui la retire', async () => {
+    await check((i) => {
       if (!i.activeTiles.some((t) => tileKey(t) === tileKey(i.tile))) return
       const leaves = i.modifier && i.enabled && i.tool === 'select' && i.activeTiles.length > 1 && i.sectorAt(i.tile) !== null
       expect(tileClick(i).kind).toBe(leaves ? 'toggle' : 'inside')
     })
   })
 
-  it('propriété : toggle et activate ne portent que le secteur de la case cliquée', () => {
-    check((i) => {
+  it('propriété : toggle et activate ne portent que le secteur de la case cliquée', async () => {
+    await check((i) => {
       const result = tileClick(i)
       if (result.kind === 'toggle' || result.kind === 'activate') expect(result.sectorId).toBe(i.sectorAt(i.tile))
       if (result.kind === 'pick') expect([result.tile, i.sectorAt(i.tile)]).toEqual([i.tile, null])

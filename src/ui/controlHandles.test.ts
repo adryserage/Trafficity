@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { applyEdits, buildGraph, nextRef, type ScenarioNetwork } from '../engine/graph'
 import { buildNetwork, type OverpassResponse } from '../engine/osm'
@@ -70,9 +70,9 @@ describe('control tool handles', () => {
     expect(ids.map((id) => approachSign(st, id))).toEqual(['none', 'yield', 'stop', 'none'])
   })
 
-  it('propriété : clicks one after the other stop exactly the approaches clicked, and the engine agrees', () => {
+  it('propriété : clicks one after the other stop exactly the approaches clicked, and the engine agrees', async () => {
     const { base, ids, node } = setup()
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.constantFrom(...ids), { maxLength: 6 }), (clicks) => {
         const edits: Edit[] = []
         for (const id of clicks) edits.push(stopOnApproach(applyEdits(base, edits), node, id))
@@ -117,7 +117,7 @@ describe('choix du nœud sous un clic', () => {
     for (const i of orphaned) expect(clickOn(net, i)).toBe(-1)
   })
 
-  it('propriété : a click selects the nearest node of a street not deleted, and no other signal is drawn', () => {
+  it('propriété : a click selects the nearest node of a street not deleted, and no other signal is drawn', async () => {
     // Points a few picodegrees from the south-west corner, under 0.5 m apart, or far. The same position and copy is the
     // same OSM node, so streets share nodes and repeat points.
     const coord = fc.constantFrom(-1, -7.105427357601003e-12, -3.5527136788005013e-12, 0, 0.002, 0.004, 5, 5.002, 6)
@@ -126,7 +126,7 @@ describe('choix du nœud sous un clic', () => {
     const pick = fc.nat({ max: 20 })
     const deletions = fc.array(fc.record({ kind: fc.constantFrom('delete' as const, 'deleteNode' as const, 'close' as const), index: pick }), { maxLength: 4 })
     const offset = fc.record({ x: fc.double({ min: -15, max: 15, noNaN: true }), y: fc.double({ min: -15, max: 15, noNaN: true }) })
-    fc.assert(
+    await fc.assert(
       fc.property(ways, deletions, fc.array(pick, { maxLength: 3 }), offset, (drawn, removed, signalled, off) => {
         const ids = new Map<string, number>()
         const idOf = (key: string) => ids.get(key) ?? ids.set(key, ids.size + 1).get(key)!
@@ -222,8 +222,8 @@ describe('index des segments par nœud', () => {
     )
   })
 
-  it('propriété : same handles and same edit as the scan of every segment for each node', () => {
-    fc.assert(
+  it('propriété : same handles and same edit as the scan of every segment for each node', async () => {
+    await fc.assert(
       fc.property(network, (net) => {
         for (const tool of ['addStop', 'addSignal'] as const) expect(controlHandles(net, tool)).toEqual(scanHandles(net, tool))
         for (let n = 0; n < NODES; n++) for (const sg of net.segments) expect(stopOnApproach(net, n, sg.id)).toEqual(scanStopOnApproach(net, n, sg.id))
@@ -232,10 +232,10 @@ describe('index des segments par nœud', () => {
     )
   })
 
-  it('propriété : approachesOf returns only segments of the list it receives, in their order', () => {
+  it('propriété : approachesOf returns only segments of the list it receives, in their order', async () => {
     // Any list: unsorted, with repeats, with segments that do not touch the node.
     const picked = network.chain((net) => fc.tuple(fc.constant(net), net.segments.length ? fc.array(fc.constantFrom(...net.segments), { maxLength: 8 }) : fc.constant<Seg[]>([]), node))
-    fc.assert(
+    await fc.assert(
       fc.property(picked, ([, list, n]) => {
         const result = approachesOf(list, n)
         let from = 0
@@ -249,8 +249,8 @@ describe('index des segments par nœud', () => {
     )
   })
 
-  it('propriété : 3 open car segments make an intersection, a loop counts once, and only approaches without a stop get a handle', () => {
-    fc.assert(
+  it('propriété : 3 open car segments make an intersection, a loop counts once, and only approaches without a stop get a handle', async () => {
+    await fc.assert(
       fc.property(network, (net) => {
         const signals = controlHandles(net, 'addSignal')
         const stops = controlHandles(net, 'addStop')
@@ -274,10 +274,10 @@ describe('index des segments par nœud', () => {
 })
 
 describe('numéros des segments', () => {
-  it('propriété : after any edits, a segment sits at the index of its id, signed segments included', () => {
+  it('propriété : after any edits, a segment sits at the index of its id, signed segments included', async () => {
     const { base, net, ids, node } = setup(['stop', 'give_way'])
     const step = fc.record({ kind: fc.constantFrom('node' as const, 'add' as const, 'close' as const, 'delete' as const, 'stops' as const), pick: fc.nat(), other: fc.nat() })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(step, { maxLength: 8 }), (steps) => {
         const edits: Edit[] = [stopOnApproach(net, node, ids[2])]
         for (const { kind, pick, other } of steps) {

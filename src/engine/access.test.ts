@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { frontageFinder, type Frontage } from './access'
 import { buildZones, DEFAULT_DEMAND } from './demand'
@@ -84,9 +84,9 @@ function exhaustive(list: Street[], p: LngLat, wanted: number): Frontage | null 
 }
 
 describe('frontageFinder', () => {
-  it('keeps the first piece along a street when two of its pieces are exactly as near', () => {
+  it('keeps the first piece along a street when two of its pieces are exactly as near', async () => {
     // Around [0, 0] the projection is exactly symmetric: the west and east sides of the U are as near as each other.
-    fc.assert(
+    await fc.assert(
       fc.property(fc.double({ min: 0.0002, max: 0.004, noNaN: true }), (d) => {
         const u: LngLat[] = [[-d, -0.006], [-d, 0.006], [d, 0.006], [d, -0.006]]
         const filler: LngLat[] = Array.from({ length: 200 }, (_, k) => [0.02 + k * 1e-5, 0.02])
@@ -99,8 +99,8 @@ describe('frontageFinder', () => {
     )
   })
 
-  it('finds the same street and position as reading every piece, near or far, in the group asked for', () => {
-    fc.assert(
+  it('finds the same street and position as reading every piece, near or far, in the group asked for', async () => {
+    await fc.assert(
       fc.property(fc.oneof(streets, farStreets), fc.array(fc.oneof(place, wide, absurd), { minLength: 1, maxLength: 10 }), fc.constantFrom(1, 2, 3), (list, places, wanted) => {
         const find = finderFor(list)
         for (const p of places) {
@@ -116,8 +116,8 @@ describe('frontageFinder', () => {
     )
   })
 
-  it('files at most 64 cells per piece, however far the vertices are', () => {
-    fc.assert(
+  it('files at most 64 cells per piece, however far the vertices are', async () => {
+    await fc.assert(
       fc.property(farStreets, (list) => {
         const pieces = list.reduce((sum, s) => sum + s.coords.length - 1, 0)
         // The construction looks a cell up once for each piece it files there. Throwing past the bound ends a loop that
@@ -137,9 +137,9 @@ describe('frontageFinder', () => {
     )
   })
 
-  it('gives a position between 0 and 1 on a street with a vertex too far to measure', () => {
+  it('gives a position between 0 and 1 on a street with a vertex too far to measure', async () => {
     const huge = fc.constantFrom<LngLat>([1e308, LAT0], [LON0, 1e308], [Infinity, LAT0], [-Infinity, LAT0], [NaN, LAT0])
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(lattice, { minLength: 2, maxLength: 4 }), huge, fc.nat(4), near, (coords, far, index, p) => {
         const list = [{ id: 0, coords: coords.toSpliced(index % (coords.length + 1), 0, far), status: 'open', roadClass: 'residential', from: 0, to: 1, order: 0 } satisfies Street]
         const front = finderFor(list)(p)
@@ -151,8 +151,8 @@ describe('frontageFinder', () => {
     )
   })
 
-  it('finds a street for any place on Earth when the group has one, and none when it has no piece', () => {
-    fc.assert(
+  it('finds a street for any place on Earth when the group has one, and none when it has no piece', async () => {
+    await fc.assert(
       fc.property(streets, earth, fc.constantFrom(1, 2, 3), (list, p, wanted) => {
         expect(finderFor(list)(p, wanted) !== null).toBe(list.some((s) => usable(s, wanted)))
       }),
@@ -180,10 +180,10 @@ function bent(middle: LngLat): Network {
 }
 
 describe('a street node far from the sector', () => {
-  it('ends the calculation wherever an accepted file may put it', () => {
+  it('ends the calculation wherever an accepted file may put it', async () => {
     const accepted = fc.tuple(fc.double({ min: -360, max: 360, noNaN: true }), fc.double({ min: -360, max: 360, noNaN: true }))
     const corner = fc.constantFrom<LngLat>([0, 0], [360, 360], [-360, -360], [-73.598, 360], [360, 45.5])
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(corner, accepted), (middle) => {
         const network = bent(middle)
         expect(network.segments).toHaveLength(2)

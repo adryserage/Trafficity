@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vitest'
 import { frontageFinder } from './access'
 import { buildingKindIn } from './demand'
@@ -98,8 +98,8 @@ describe('chargement des immeubles sur leur rue', () => {
   const closures = (net: typeof network, closed: number[]): Edit[] => closed.map((k) => ({ kind: 'close', segId: k % net.segments.length }))
   const runs = { numRuns: 8 }
 
-  it('rue la plus proche : tout tronçon ouvert bordé d’un immeuble porte des voitures', () => {
-    fc.assert(
+  it('rue la plus proche : tout tronçon ouvert bordé d’un immeuble porte des voitures', async () => {
+    await fc.assert(
       fc.property(sector, ({ elements, closed }) => {
         const { sim } = run(elements, closures(networkOf(elements), closed))
         for (const { b, front } of frontages(sim)) {
@@ -111,8 +111,8 @@ describe('chargement des immeubles sur leur rue', () => {
     )
   })
 
-  it('conservation de la demande : les zones gardent les logements et l’activité de tous les lieux', () => {
-    fc.assert(
+  it('conservation de la demande : les zones gardent les logements et l’activité de tous les lieux', async () => {
+    await fc.assert(
       fc.property(sector, ({ elements }) => {
         const { net, sim } = run(elements)
         const internal = sim.demand.zones.filter((z) => z.kind === 'internal')
@@ -135,8 +135,8 @@ describe('chargement des immeubles sur leur rue', () => {
     )
   })
 
-  it('slots alignés : mêmes tronçons et mêmes slots entre scénarios et entre modes', () => {
-    fc.assert(
+  it('slots alignés : mêmes tronçons et mêmes slots entre scénarios et entre modes', async () => {
+    await fc.assert(
       fc.property(sector, ({ elements, closed }) => {
         const reference = run(elements)
         const scenario = run(elements, closures(reference.net, closed))
@@ -152,8 +152,8 @@ describe('chargement des immeubles sur leur rue', () => {
     )
   })
 
-  it('chargement sur tronçon ouvert : aucune zone ni aucun volume sur un tronçon fermé, hors du cœur ou interdit aux voitures', () => {
-    fc.assert(
+  it('chargement sur tronçon ouvert : aucune zone ni aucun volume sur un tronçon fermé, hors du cœur ou interdit aux voitures', async () => {
+    await fc.assert(
       fc.property(sector, ({ elements, closed }) => {
         const { sim } = run(elements, closures(networkOf(elements), closed))
         const access = gatewayAccess(sim.net, sim.car)

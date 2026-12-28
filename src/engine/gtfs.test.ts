@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { repairGtfs } from '../state/projectFile'
 import { assignDaySteps } from './assign'
@@ -179,9 +179,9 @@ describe('The same GTFS applied twice', () => {
   const relations = fc.array(fc.record({ ref, row }), { maxLength: 4 })
   const routes = fc.array(fc.record({ shortName: ref, stops: fc.array(stop, { maxLength: 4 }) }), { maxLength: 5 })
 
-  it('gives the same lines as applied once, none created twice', () => {
+  it('gives the same lines as applied once, none created twice', async () => {
     const now = new Date('2026-01-01T00:00:00Z')
-    fc.assert(
+    await fc.assert(
       fc.property(relations, routes, (osm, list) => {
         const lines = osm.map((l, i): OverpassResponse['elements'][number] => ({ type: 'relation', id: 1 + i, members: [{ type: 'way', ref: 1000 + l.row, role: '' }], tags: { route: 'bus', ref: l.ref } }))
         const parsed = { serviceDate: '2026-01-06', routes: list.map((r, i) => ({ ...r, id: `R${i}`, longName: '', passagesByHour: new Array(24).fill(1), minPerKm: null })) }
@@ -239,8 +239,8 @@ describe('GTFS and the context of a sector, in either order', () => {
   /** Every route of the feed is counted once: matched, created or unmatched. */
   const counted = ({ gtfs }: Network) => gtfs!.matched + gtfs!.created + gtfs!.unmatched.length
 
-  it('gives the same lines and the same notice, and keeps every timetable', () => {
-    fc.assert(
+  it('gives the same lines and the same notice, and keeps every timetable', async () => {
+    await fc.assert(
       fc.property(relations, feeds, (osm, list) => {
         const before = applyGtfs(sector, list, 'essai', now)
         const gtfsFirst = addContext(before, { elements: osm })
@@ -255,8 +255,8 @@ describe('GTFS and the context of a sector, in either order', () => {
     )
   })
 
-  it('counts as matched the routes timetabled on OpenStreetMap lines, none of them also on a created line', () => {
-    fc.assert(
+  it('counts as matched the routes timetabled on OpenStreetMap lines, none of them also on a created line', async () => {
+    await fc.assert(
       fc.property(relations, feeds, feeds, (osm, first, second) => {
         const before = applyGtfs(sector, first, 'essai', now)
         const contextFirst = applyGtfs(addContext(sector, { elements: osm }), first, 'essai', now)
@@ -271,8 +271,8 @@ describe('GTFS and the context of a sector, in either order', () => {
     )
   })
 
-  it('keeps nothing of a first feed once a second one is imported, before or after the context', () => {
-    fc.assert(
+  it('keeps nothing of a first feed once a second one is imported, before or after the context', async () => {
+    await fc.assert(
       fc.property(relations, feeds, feeds, (osm, first, second) => {
         const twice = applyGtfs(applyGtfs(sector, first, 'essai', now), second, 'essai', now)
         const once = applyGtfs(sector, second, 'essai', now)
@@ -295,8 +295,8 @@ describe('GTFS and the context of a sector, in either order', () => {
     })
   }
 
-  it('puts a timetable only on a line its buses drive, matched or created', () => {
-    fc.assert(
+  it('puts a timetable only on a line its buses drive, matched or created', async () => {
+    await fc.assert(
       fc.property(relations, feeds, (osm, list) => {
         expectDriven(applyGtfs(addContext(sector, { elements: osm }), list, 'essai', now))
         expectDriven(addContext(applyGtfs(sector, list, 'essai', now), { elements: osm }))
@@ -314,8 +314,8 @@ describe('GTFS and the context of a sector, in either order', () => {
   }
   const isCreated = ({ id }: { id: number }) => id <= -1_000_000
 
-  it('property: the count of created lines is the number of lines the import created', () => {
-    fc.assert(
+  it('property: the count of created lines is the number of lines the import created', async () => {
+    await fc.assert(
       fc.property(relations, feeds, feeds, (osm, first, second) => {
         for (const n of imports(osm, first, second)) expect(n.gtfs!.created).toBe(n.transitLines.filter(isCreated).length)
       }),
@@ -323,8 +323,8 @@ describe('GTFS and the context of a sector, in either order', () => {
     )
   })
 
-  it('property: created lines have ids of their own, apart from those of the OpenStreetMap lines', () => {
-    fc.assert(
+  it('property: created lines have ids of their own, apart from those of the OpenStreetMap lines', async () => {
+    await fc.assert(
       fc.property(relations, feeds, feeds, (osm, first, second) => {
         const ofOsm = new Set(addContext(sector, { elements: osm }).transitLines.map((l) => l.id))
         for (const n of imports(osm, first, second)) {
@@ -336,8 +336,8 @@ describe('GTFS and the context of a sector, in either order', () => {
     )
   })
 
-  it('gives the same result applied twice and counts every feed line once, cycle path relations included', () => {
-    fc.assert(
+  it('gives the same result applied twice and counts every feed line once, cycle path relations included', async () => {
+    await fc.assert(
       fc.property(relations, feeds, (osm, list) => {
         const once = applyGtfs(addContext(sector, { elements: osm }), list, 'essai', now)
         const twice = applyGtfs(once, list, 'essai', now)
@@ -413,8 +413,8 @@ describe('GTFS and the context of a sector, in either order', () => {
       .map((list) => feedOf(...list.map((r, i) => ({ ...routeThrough(r.rows, r.shortName), id: `R${i}` }))))
     const byId = ({ transitLines }: Network) => [...transitLines].sort((a, b) => a.id - b.id)
 
-    it('property: the order of the OpenStreetMap relations does not change the timetable each one gets', () => {
-      fc.assert(
+    it('property: the order of the OpenStreetMap relations does not change the timetable each one gets', async () => {
+      await fc.assert(
         fc.property(fc.oneof(crowded, relations).chain(shuffled), fc.oneof(crowdedFeeds, feeds), ([osm, other], list) => {
           const run = (elements: Element[]) => [applyGtfs(addContext(sector, { elements }), list, 'essai', now), addContext(applyGtfs(sector, list, 'essai', now), { elements })]
           const expected = run(osm)
@@ -427,13 +427,13 @@ describe('GTFS and the context of a sector, in either order', () => {
       )
     })
 
-    it('property: a route without a number joins the relation with the largest share of its stops, 60% at least, then the lowest id', () => {
+    it('property: a route without a number joins the relation with the largest share of its stops, 60% at least, then the lowest id', async () => {
       const rows = [0, 1, 2]
       const osm = fc
         .array(fc.subarray(rows, { minLength: 1 }), { minLength: 1, maxLength: 4 })
         .map((list) => list.map((served, i) => ({ id: 1 + i, served })))
         .chain((list) => fc.shuffledSubarray(list, { minLength: list.length }))
-      fc.assert(
+      await fc.assert(
         fc.property(osm, fc.array(fc.constantFrom(...rows), { minLength: 2, maxLength: 5 }), (list, stops) => {
           const share = (served: number[]) => stops.filter((r) => served.includes(r)).length / stops.length
           const [best] = list.filter((l) => share(l.served) >= SHARE_NEAR_STOPS).sort((a, b) => share(b.served) - share(a.served) || a.id - b.id)
@@ -470,8 +470,8 @@ describe('GTFS and the context of a sector, in either order', () => {
     }
     const reordered = (list: GtfsFeed) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list.routes, { minLength: list.routes.length }).map((routes) => ({ ...list, routes })))
 
-    it('property: the order of the feed lines does not change the timetable each relation gets, nor which routes are matched, created or left out', () => {
-      fc.assert(
+    it('property: the order of the feed lines does not change the timetable each relation gets, nor which routes are matched, created or left out', async () => {
+      await fc.assert(
         fc.property(fc.oneof(crowded, relations), fc.oneof(crowdedFeeds, feeds).chain(reordered), (elements, [list, other]) => {
           const run = (routes: GtfsFeed) => [applyGtfs(addContext(sector, { elements }), routes, 'essai', now), addContext(applyGtfs(sector, routes, 'essai', now), { elements })]
           const expected = run(list)
@@ -481,8 +481,8 @@ describe('GTFS and the context of a sector, in either order', () => {
       )
     })
 
-    it('property: a numbered route never joins a relation with another number', () => {
-      fc.assert(
+    it('property: a numbered route never joins a relation with another number', async () => {
+      await fc.assert(
         fc.property(crowded, crowdedFeeds, (elements, list) => {
           for (const line of applyGtfs(addContext(sector, { elements }), list, 'essai', now).transitLines) {
             const number = line.gtfs?.shortName
@@ -493,11 +493,11 @@ describe('GTFS and the context of a sector, in either order', () => {
       )
     })
 
-    it('property: routes without a number competing for relations join only with 60% of their stops, and no better pair is left apart', () => {
+    it('property: routes without a number competing for relations join only with 60% of their stops, and no better pair is left apart', async () => {
       const rows = [0, 1, 2]
       const osm = fc.array(fc.subarray(rows, { minLength: 1 }), { minLength: 1, maxLength: 4 })
       const lists = fc.array(fc.array(fc.constantFrom(...rows), { minLength: 2, maxLength: 5 }), { minLength: 2, maxLength: 4 })
-      fc.assert(
+      await fc.assert(
         fc.property(osm, lists, (served, stops) => {
           const elements = served.map((on, i) => relation(1 + i, on.map((r) => 1000 + r)))
           const list = feedOf(...stops.map((on, i) => ({ ...routeThrough(on), id: `R${i}` })))
@@ -545,8 +545,8 @@ describe('GTFS and the context of a sector, in either order', () => {
     })
   })
 
-  it('gives the lines of OpenStreetMap alone to a sector without GTFS', () => {
-    fc.assert(
+  it('gives the lines of OpenStreetMap alone to a sector without GTFS', async () => {
+    await fc.assert(
       fc.property(relations, (osm) => {
         const result = addContext(sector, { elements: osm })
         const expected = osm.flatMap((r) =>
@@ -631,7 +631,7 @@ describe('GTFS with a repeated route_id', () => {
 
   it('gives one route per route_id, named and ordered by its first row', async () => {
     await fc.assert(
-      fc.asyncProperty(rows, trips, async (routes, list) => {
+      fc.property(rows, trips, async (routes, list) => {
         const expected = routes
           .map((r, i) => ({ id: r.id, shortName: String(i), longName: r.name }))
           .filter((r, i) => routes.findIndex((o) => o.id === r.id) === i && dated(list, r.id).length > 0)
@@ -644,7 +644,7 @@ describe('GTFS with a repeated route_id', () => {
   it('is not changed by rows that repeat a route_id further down', async () => {
     const base = fc.uniqueArray(routeRow, { selector: (r) => r.id, minLength: 1 })
     await fc.assert(
-      fc.asyncProperty(base, fc.array(fc.tuple(fc.nat(), fc.nat())), trips, async (routes, repeats, list) => {
+      fc.property(base, fc.array(fc.tuple(fc.nat(), fc.nat())), trips, async (routes, repeats, list) => {
         // Each repeat goes anywhere after the row it copies, under another name and number.
         const more: (Row & { number: string })[] = routes.map((r) => ({ ...r, number: r.id }))
         for (const [which, where] of repeats) {
@@ -663,7 +663,7 @@ describe('GTFS with a repeated route_id', () => {
 
   it('keeps every dated trip, in finite and non-negative values', async () => {
     await fc.assert(
-      fc.asyncProperty(rows, trips, async (routes, list) => {
+      fc.property(rows, trips, async (routes, list) => {
         for (const r of (await readFeed(files(routes, list), '2026-01-06')).routes) {
           const mine = dated(list, r.id)
           const directions = new Set(mine.map((t) => t.direction || '0')).size
@@ -763,7 +763,7 @@ describe('GTFS stops without a usable position', () => {
 
   it('reads a stop with unreadable coordinates as one missing from stops.txt', async () => {
     await fc.assert(
-      fc.asyncProperty(trips, damaged, async (list, damages) => {
+      fc.property(trips, damaged, async (list, damages) => {
         expect(await read(files(list, damages))).toEqual(await read(files(list, damages.map((d) => (d === undefined ? d : null)))))
       }),
       { numRuns: 300 },
@@ -772,7 +772,7 @@ describe('GTFS stops without a usable position', () => {
 
   it('keeps the pace of the same file without the calls at unpositioned stops', async () => {
     await fc.assert(
-      fc.asyncProperty(trips, damaged, async (list, damages) => {
+      fc.property(trips, damaged, async (list, damages) => {
         const without = (await read(files(list, damages, (stop) => damages[stop] === undefined))).routes
         for (const r of (await read(files(list, damages))).routes) {
           expect(r.minPerKm).toBe(without.find((o) => o.id === r.id)?.minPerKm ?? null)
@@ -785,7 +785,7 @@ describe('GTFS stops without a usable position', () => {
   it('gives the same routes and passages whether the stops have a position or not', async () => {
     const timetable = async (text: Record<string, string>) => (await read(text)).routes.map((r) => ({ id: r.id, passagesByHour: r.passagesByHour }))
     await fc.assert(
-      fc.asyncProperty(trips, damaged, async (list, damages) => {
+      fc.property(trips, damaged, async (list, damages) => {
         expect(await timetable(files(list, damages))).toEqual(await timetable(files(list, sound)))
       }),
     )
@@ -793,7 +793,7 @@ describe('GTFS stops without a usable position', () => {
 
   it('gives only positions in range and a finite, non-negative pace', async () => {
     await fc.assert(
-      fc.asyncProperty(trips, damaged, async (list, damages) => {
+      fc.property(trips, damaged, async (list, damages) => {
         for (const r of (await read(files(list, damages))).routes) {
           for (const [lon, lat] of r.stops) expect(Math.abs(lon) <= 180 && Math.abs(lat) <= 90).toBe(true)
           if (r.minPerKm !== null) expect(Number.isFinite(r.minPerKm) && r.minPerKm >= 0).toBe(true)
@@ -849,7 +849,7 @@ describe('GTFS stop_times rows in any order', () => {
 
   it('gives the same feed whatever the order of the rows', async () => {
     await fc.assert(
-      fc.asyncProperty(permuted, async ({ list, rows, shuffled }) => {
+      fc.property(permuted, async ({ list, rows, shuffled }) => {
         expect(unordered(await read(files(list, shuffled)))).toEqual(unordered(await read(files(list, rows))))
       }),
       { numRuns: 300 },
@@ -858,7 +858,7 @@ describe('GTFS stop_times rows in any order', () => {
 
   it('sums the legs between positioned stops in stop_sequence order, timed from the first to the last of them', async () => {
     await fc.assert(
-      fc.asyncProperty(permuted, async ({ list, shuffled }) => {
+      fc.property(permuted, async ({ list, shuffled }) => {
         for (const r of (await read(files(list, shuffled))).routes) {
           let seconds = 0
           let meters = 0
@@ -923,7 +923,7 @@ describe('GTFS stop_times rows in any order', () => {
 
   it('gives the same feed whatever the order of rows with repeated, empty or unreadable sequences', async () => {
     await fc.assert(
-      fc.asyncProperty(loosePermuted, async ({ list, rows, shuffled }) => {
+      fc.property(loosePermuted, async ({ list, rows, shuffled }) => {
         expect(unordered(await read(files(list, shuffled)))).toEqual(unordered(await read(files(list, rows))))
       }),
       { numRuns: 500 },
@@ -932,7 +932,7 @@ describe('GTFS stop_times rows in any order', () => {
 
   it('takes the hour, both ends of the pace and the distance from the same choice of row for a sequence', async () => {
     await fc.assert(
-      fc.asyncProperty(loosePermuted, async ({ list, shuffled }) => {
+      fc.property(loosePermuted, async ({ list, shuffled }) => {
         const got = (await read(files(list, shuffled))).routes
         const counted = (route: string) => list.filter((t) => t.route === route && (standing(t.calls)[0]?.time ?? null) !== null)
         expect(got.map((r) => r.id)).toEqual(['R1', 'R2'].filter((id) => counted(id).length > 0))
@@ -965,7 +965,7 @@ describe('GTFS stop_times rows in any order', () => {
 
   it('counts a trip at most once and gives a null or finite positive pace', async () => {
     await fc.assert(
-      fc.asyncProperty(loosePermuted, async ({ list, shuffled }) => {
+      fc.property(loosePermuted, async ({ list, shuffled }) => {
         for (const r of (await read(files(list, shuffled))).routes) {
           const total = r.passagesByHour.reduce((a, b) => a + b, 0)
           expect(total).toBeLessThanOrEqual(list.filter((t) => t.route === r.id).length + 1e-9)
@@ -1037,7 +1037,7 @@ describe('GTFS with a repeated stop_id or trip_id', () => {
   it('gives the same feed whatever the order of stops.txt and trips.txt', async () => {
     const permuted = feeds.chain((f) => fc.record({ f: fc.constant(f), stops: shuffled(f.stops), trips: shuffled(f.trips) }))
     await fc.assert(
-      fc.asyncProperty(permuted, async ({ f, stops, trips }) => {
+      fc.property(permuted, async ({ f, stops, trips }) => {
         expectSame(await read(files(stops, trips, f.calls)), await read(files(f.stops, f.trips, f.calls)))
       }),
       { numRuns: 500 },
@@ -1050,7 +1050,7 @@ describe('GTFS with a repeated stop_id or trip_id', () => {
       [...rows].sort(order).filter((r, i, all) => all.findIndex((o) => o.id === r.id) === i)
     const text = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
     await fc.assert(
-      fc.asyncProperty(feeds, async ({ stops, trips, calls }) => {
+      fc.property(feeds, async ({ stops, trips, calls }) => {
         const keptStops = first(stops.filter(positioned), (a, b) => Number(a.lat) - Number(b.lat) || Number(a.lon) - Number(b.lon))
         const keptTrips = first(
           trips.filter((t) => t.runs),
@@ -1064,7 +1064,7 @@ describe('GTFS with a repeated stop_id or trip_id', () => {
 
   it('counts a trip_id once, in one route', async () => {
     await fc.assert(
-      fc.asyncProperty(feeds, async ({ stops, trips, calls }) => {
+      fc.property(feeds, async ({ stops, trips, calls }) => {
         const got = (await read(files(stops, trips, calls))).routes
         calls.forEach((list, n) => {
           const counted = list.length > 0 && trips.some((t) => t.id === `T${n}` && t.runs)
@@ -1078,7 +1078,7 @@ describe('GTFS with a repeated stop_id or trip_id', () => {
   it('is not changed by identical rows of stops.txt or trips.txt', async () => {
     const doubled = feeds.chain((f) => fc.record({ f: fc.constant(f), stops: repeated(f.stops), trips: repeated(f.trips) }))
     await fc.assert(
-      fc.asyncProperty(doubled, async ({ f, stops, trips }) => {
+      fc.property(doubled, async ({ f, stops, trips }) => {
         expectSame(await read(files(stops, trips, f.calls)), await read(files(f.stops, f.trips, f.calls)))
       }),
       { numRuns: 500 },
@@ -1095,7 +1095,7 @@ describe('GTFS with a repeated stop_id or trip_id', () => {
       fc.array(unreadable, { maxLength: 4 }).chain((rows) => fc.record({ f: fc.constant(f), stops: shuffled<StopRow>([...f.stops, ...rows]), rows: fc.constant(rows) })),
     )
     await fc.assert(
-      fc.asyncProperty(added, async ({ f, stops, rows }) => {
+      fc.property(added, async ({ f, stops, rows }) => {
         expectSame(await read(files(stops, f.trips, f.calls)), await read(files(stops.filter((s) => !rows.includes(s)), f.trips, f.calls)))
       }),
       { numRuns: 500 },
@@ -1104,7 +1104,7 @@ describe('GTFS with a repeated stop_id or trip_id', () => {
 
   it('is not changed by a trips.txt row whose service does not run that day', async () => {
     await fc.assert(
-      fc.asyncProperty(feeds, async ({ stops, trips, calls }) => {
+      fc.property(feeds, async ({ stops, trips, calls }) => {
         const running = trips.filter((t) => t.runs)
         expectSame(await read(files(stops, trips, calls)), await read(files(stops, running, calls)))
       }),
@@ -1163,7 +1163,7 @@ describe('GTFS calendar exceptions', () => {
   it('gives the same feed whatever the order of calendar.txt and calendar_dates.txt', async () => {
     const permuted = calendars.chain((c) => fc.record({ c: fc.constant(c), periods: shuffled(c.periods), exceptions: shuffled(c.exceptions) }))
     await fc.assert(
-      fc.asyncProperty(permuted, async ({ c, periods, exceptions }) => {
+      fc.property(permuted, async ({ c, periods, exceptions }) => {
         for (const onDate of onDates) expect(await outcome(files(periods, exceptions), onDate)).toEqual(await outcome(files(c.periods, c.exceptions), onDate))
       }),
       { numRuns: 1000 },
@@ -1181,7 +1181,7 @@ describe('GTFS calendar exceptions', () => {
         }),
     )
     await fc.assert(
-      fc.asyncProperty(doubled, async ({ c, rows }) => {
+      fc.property(doubled, async ({ c, rows }) => {
         for (const onDate of onDates) expect(await outcome(files(c.periods, rows), onDate)).toEqual(await outcome(files(c.periods, c.exceptions), onDate))
       }),
       { numRuns: 1000 },
@@ -1190,7 +1190,7 @@ describe('GTFS calendar exceptions', () => {
 
   it('runs the services of calendar.txt, plus the additions, minus the removals', async () => {
     await fc.assert(
-      fc.asyncProperty(calendars, date, async ({ periods, exceptions }, key) => {
+      fc.property(calendars, date, async ({ periods, exceptions }, key) => {
         const onDate = `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6)}`
         const weekday = (new Date(onDate).getUTCDay() + 6) % 7 // Monday first, as the columns of calendar.txt
         const has = (service: string, type: string) => exceptions.some((e) => e.service === service && e.date === key && e.type === type)
@@ -1293,7 +1293,7 @@ describe('bus lines only', () => {
 
   it('gives 24 finite counts of 0 or more per line, and the filter changes no value of a line it keeps', async () => {
     await fc.assert(
-      fc.asyncProperty(randomFeed, async ({ files, allBus, bus }) => {
+      fc.property(randomFeed, async ({ files, allBus, bus }) => {
         const read = await readFeed(files)
         for (const r of read.routes) {
           expect(r.passagesByHour).toHaveLength(24)
@@ -1326,7 +1326,7 @@ describe('zip reader', () => {
       method: fc.constantFrom<0 | 8>(0, 8),
     })
     await fc.assert(
-      fc.asyncProperty(fc.uniqueArray(entry, { selector: (e) => e.name, maxLength: 6 }), async (entries) => {
+      fc.property(fc.uniqueArray(entry, { selector: (e) => e.name, maxLength: 6 }), async (entries) => {
         const methods = new Map(entries.map((e) => [e.folder + e.name, e.method]))
         const zip = await zipOf(Object.fromEntries(entries.map((e) => [e.folder + e.name, e.text])), (path) => methods.get(path)!)
         expect(await readZipText(zip, () => true)).toEqual(Object.fromEntries(entries.map((e) => [e.name, e.text])))
@@ -1345,7 +1345,7 @@ describe('zip reader', () => {
     const name = fc.oneof(fc.constantFrom(...Object.getOwnPropertyNames(Object.prototype)), fc.constantFrom('n.txt', 'm.txt'))
     const path = fc.tuple(fc.constantFrom('', 'a/', 'b/'), name).map(([folder, base]) => folder + base)
     await fc.assert(
-      fc.asyncProperty(fc.uniqueArray(path, { maxLength: 6 }), fc.array(name), fc.array(name), async (paths, wanted, asked) => {
+      fc.property(fc.uniqueArray(path, { maxLength: 6 }), fc.array(name), fc.array(name), async (paths, wanted, asked) => {
         const zip = await zipOf(Object.fromEntries(paths.map((p) => [p, p])))
         const read = await readZipText(zip, (n) => wanted.includes(n))
         const kept = new Set(paths.map((p) => p.split('/').pop()!).filter((n) => wanted.includes(n)))
@@ -1401,7 +1401,7 @@ describe('zip reader, duplicate base names', () => {
 
   it('picks the same entry in both readers, whatever the filter and the compression', async () => {
     await fc.assert(
-      fc.asyncProperty(archive, fc.subarray(names), async (files, wanted) => {
+      fc.property(archive, fc.subarray(names), async (files, wanted) => {
         const zip = await zipFiles(files)
         const first = firstTexts(files)
         const read = await readZipText(zip, (n) => wanted.includes(n))
@@ -1414,7 +1414,7 @@ describe('zip reader, duplicate base names', () => {
 
   it('never decompresses an entry it leaves out, even one of an unsupported method', async () => {
     await fc.assert(
-      fc.asyncProperty(archive, fc.integer({ min: 1, max: 65535 }).filter((m) => m !== 8), async (files, unsupported) => {
+      fc.property(archive, fc.integer({ min: 1, max: 65535 }).filter((m) => m !== 8), async (files, unsupported) => {
         const zip = await zipFiles(files)
         files.forEach((f, i) => {
           if (files.findIndex((g) => g.name === f.name) !== i) setCentralMethod(zip, i, unsupported)
@@ -1475,7 +1475,7 @@ describe('GTFS with oversized hours', () => {
 
   it('reads an hour of 4 digits or more like any unreadable text', async () => {
     await fc.assert(
-      fc.asyncProperty(trips, async (list) => {
+      fc.property(trips, async (list) => {
         const abc = (t: Time) => (t.seconds === null && t.text ? 'abc' : t.text)
         expect(await read(files(list))).toEqual(await read(files(list, abc)))
       }),
@@ -1484,7 +1484,7 @@ describe('GTFS with oversized hours', () => {
 
   it('gives each route at least one passage and a finite or null pace', async () => {
     await fc.assert(
-      fc.asyncProperty(trips, async (list) => {
+      fc.property(trips, async (list) => {
         for (const r of (await read(files(list))).routes) {
           expect(r.passagesByHour.reduce((a, b) => a + b, 0)).toBeGreaterThan(0)
           if (r.minPerKm !== null) expect(Number.isFinite(r.minPerKm)).toBe(true)
@@ -1495,7 +1495,7 @@ describe('GTFS with oversized hours', () => {
 
   it('counts each trip with a readable departure once, at its hour of the day', async () => {
     await fc.assert(
-      fc.asyncProperty(trips, async (list) => {
+      fc.property(trips, async (list) => {
         const got = (await read(files(list))).routes
         expect(got.map((r) => r.id)).toEqual(['R1', 'R2'].filter((id) => departing(list, id).length > 0))
         for (const r of got) {
@@ -1511,7 +1511,7 @@ describe('GTFS with oversized hours', () => {
 
   it('takes the pace from hours of 1 to 3 digits, past 24 h too', async () => {
     await fc.assert(
-      fc.asyncProperty(readable, readable, async (a, b) => {
+      fc.property(readable, readable, async (a, b) => {
         const [from, to] = a.seconds! < b.seconds! ? [a, b] : [b, a]
         fc.pre(from.seconds! < to.seconds!)
         const trip: Trips[number] = { route: 'R1', direction: '0', first: { arrival: from, departure: from }, last: { arrival: to, departure: to } }
@@ -1617,9 +1617,9 @@ describe('GTFS stops measured to the line of a street', () => {
     expect(result.transitLines.map((l) => l.wayIds)).toEqual([[1]])
   })
 
-  it('counts a stop less than 40 m beside any part of a street as on the network', () => {
+  it('counts a stop less than 40 m beside any part of a street as on the network', async () => {
     const stop = fc.record({ along: fraction, aside: fc.integer({ min: -399, max: 399 }).map((n) => n / 10) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: 20, max: 2000 }), fc.integer({ min: 0, max: 179 }).map((deg) => (deg * Math.PI) / 180), stop, (length, angle, a) => {
         const [ux, uy] = [Math.cos(angle), Math.sin(angle)]
         const beside = ({ along, aside }: typeof a): Metres => [ux * length * (along - 0.5) - uy * aside, uy * length * (along - 0.5) + ux * aside]
@@ -1631,8 +1631,8 @@ describe('GTFS stops measured to the line of a street', () => {
     )
   })
 
-  it('creates a line only from stops within 40 m of a street, each on the nearest one, and counts every feed line once', () => {
-    fc.assert(
+  it('creates a line only from stops within 40 m of a street, each on the nearest one, and counts every feed line once', async () => {
+    await fc.assert(
       fc.property(scene, ({ list, routes }) => {
         fc.pre(routes.flat().every((p) => clear(nearest(p, list))))
         const result = apply(sectorOf(list), routes)
@@ -1658,14 +1658,14 @@ describe('GTFS stops measured to the line of a street', () => {
     )
   })
 
-  it('gives the same lines and counts when aligned vertices cut the streets in more pieces', () => {
+  it('gives the same lines and counts when aligned vertices cut the streets in more pieces', async () => {
     const cuts = fc.array(fc.integer({ min: 1, max: 99 }).map((n) => n / 100), { maxLength: 6 })
     const cut = (line: Metres[], at: number[]): Metres[] =>
       line.flatMap((a, k) => {
         const b = line[k + 1]
         return b ? [a, ...[...at].sort((x, y) => x - y).map((t): Metres => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])] : [a]
       })
-    fc.assert(
+    await fc.assert(
       fc.property(scene, fc.array(cuts, { minLength: 5, maxLength: 5 }), fc.subarray([0, 1, 2, 3, 4]), ({ list, routes }, where, members) => {
         const relation = members.filter((i) => i < list.length)
         fc.pre(routes.flat().every((p) => list.every((s) => clear(toStreet(p, s))) && (nearest(p, list) > 40 || closest(p, list).length === 1)))
@@ -1678,8 +1678,8 @@ describe('GTFS stops measured to the line of a street', () => {
     )
   })
 
-  it('joins an unnumbered OSM line when enough stops are within 40 m of its streets', () => {
-    fc.assert(
+  it('joins an unnumbered OSM line when enough stops are within 40 m of its streets', async () => {
+    await fc.assert(
       fc.property(streets, fc.subarray([0, 1, 2, 3, 4], { minLength: 1 }), spots, (list, members, drawn) => {
         const relation = members.filter((i) => i < list.length)
         fc.pre(relation.length > 0)
@@ -1722,8 +1722,8 @@ describe('GTFS stops measured to the line of a street', () => {
     expect(result.transitLines.map((l) => l.wayIds)).toEqual([[1]])
   })
 
-  it('never creates a line on a way closed to cars', () => {
-    fc.assert(
+  it('never creates a line on a way closed to cars', async () => {
+    await fc.assert(
       fc.property(mixed, ({ list, tracks, routes }) => {
         const network = sectorOf(list, [], tracks)
         const closed = new Set(network.segments.filter((sg) => !ROAD_CLASSES[sg.roadClass].cars).map((sg) => sg.wayId))
@@ -1733,10 +1733,10 @@ describe('GTFS stops measured to the line of a street', () => {
     )
   })
 
-  it('leaves unmatched a route whose stops are near cycle paths only, and counts every feed line once', () => {
+  it('leaves unmatched a route whose stops are near cycle paths only, and counts every feed line once', async () => {
     const beyond = fc.array(street, { maxLength: 3 })
     const drawn = fc.array(fc.array(beside, { minLength: 2, maxLength: 4 }), { minLength: 1, maxLength: 3 })
-    fc.assert(
+    await fc.assert(
       fc.property(beyond, paths, drawn, (list, tracks, routes) => {
         // Without a shared node: the stops are placed on the lines as drawn.
         const loose = tracks.map(({ line, tags }) => ({ line, tags }))
@@ -1753,8 +1753,8 @@ describe('GTFS stops measured to the line of a street', () => {
     )
   })
 
-  it('puts each stop on the nearest street, even when a cycle path is closer', () => {
-    fc.assert(
+  it('puts each stop on the nearest street, even when a cycle path is closer', async () => {
+    await fc.assert(
       fc.property(mixed, ({ list, tracks, routes }) => {
         fc.pre(routes.flat().every((p) => clear(nearest(p, list))))
         const network = sectorOf(list, [], tracks)
@@ -1776,10 +1776,10 @@ describe('GTFS stops measured to the line of a street', () => {
     )
   })
 
-  it('gives the same created lines, timetables and counts with or without cycle paths, in a bus relation or not', () => {
+  it('gives the same created lines, timetables and counts with or without cycle paths, in a bus relation or not', async () => {
     // The feed lines are numbered 0 to 2: the relation may carry one of these numbers.
     const number = fc.constantFrom<Tags>({}, { ref: '0' }, { ref: '1' })
-    fc.assert(
+    await fc.assert(
       fc.property(mixed, fc.subarray([0, 1, 2, 3, 4]), fc.subarray([0, 1, 2, 3]), number, ({ list, tracks, routes }, members, pathMembers, tags) => {
         const relation = members.filter((i) => i < list.length)
         const without = apply(sectorOf(list, relation, [], [], [], tags), routes)
@@ -1798,7 +1798,7 @@ describe('GTFS stops measured to the line of a street', () => {
     )
   })
 
-  it('gives every line it creates a direction its buses drive', () => {
+  it('gives every line it creates a direction its buses drive', async () => {
     const tags: fc.Arbitrary<Tags> = fc.record(
       {
         highway: fc.constantFrom('motorway', 'motorway_link', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street'),
@@ -1810,7 +1810,7 @@ describe('GTFS stops measured to the line of a street', () => {
       },
       { requiredKeys: ['highway'] },
     )
-    fc.assert(
+    await fc.assert(
       fc.property(mixed, fc.array(tags, { minLength: 5, maxLength: 5 }), ({ list, tracks, routes }, streetTags) => {
         const result = apply(sectorOf(list, [], tracks, [], streetTags), routes)
         const buses = busLines(applyEdits(result, []))
@@ -1856,7 +1856,7 @@ describe('GTFS with a required column absent from a header', () => {
 
   it('refuses the feed with a message naming the column and the file', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...required), fc.constantFrom(undefined, '2026-01-06'), async ({ name, columns, refusal }, onDate) => {
+      fc.property(fc.constantFrom(...required), fc.constantFrom(undefined, '2026-01-06'), async ({ name, columns, refusal }, onDate) => {
         await expect(readFeed(without(feed, name, columns), onDate)).rejects.toThrow(refusal)
       }),
       { examples: required.map((c): [(typeof required)[number], undefined] => [c, undefined]) },
@@ -1929,7 +1929,7 @@ describe('GTFS with a required column absent from a header', () => {
 
   it('refuses at the first defect in reading order, however many columns are absent', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.subarray(required, { minLength: 1 }), fc.subarray(names), fc.subarray(names), onDates, async (absent, dropped, bare, onDate) => {
+      fc.property(fc.subarray(required, { minLength: 1 }), fc.subarray(names), fc.subarray(names), onDates, async (absent, dropped, bare, onDate) => {
         await expectRefusal({ absent, dropped, bare, holds: ['weekday', 'weekday'] }, onDate)
       }),
       {
@@ -1945,7 +1945,7 @@ describe('GTFS with a required column absent from a header', () => {
   })
 
   it('refuses a calendar without a usable day after trips.txt and before stop_times.txt', async () => {
-    await fc.assert(fc.asyncProperty(fewDefects, onDates, expectRefusal), { numRuns: 1000 })
+    await fc.assert(fc.property(fewDefects, onDates, expectRefusal), { numRuns: 1000 })
   })
 
   const settled = (read: Promise<GtfsFeed>) =>
@@ -1957,7 +1957,7 @@ describe('GTFS with a required column absent from a header', () => {
   it('gives the same result or refusal whether the zip entries are stored or deflated', async () => {
     const methods = fc.record(Object.fromEntries(names.map((name) => [name, fc.constantFrom<0 | 8>(0, 8)])))
     await fc.assert(
-      fc.asyncProperty(fewDefects, onDates, methods, async (defects, onDate, methodOf) => {
+      fc.property(fewDefects, onDates, methods, async (defects, onDate, methodOf) => {
         const files = broken(defects)
         const stored = await settled(readFeed(files, onDate))
         for (const method of [() => 8 as const, (name: string) => methodOf[name]]) {
@@ -1971,7 +1971,7 @@ describe('GTFS with a required column absent from a header', () => {
   it('reads an absent calendar file as one reduced to its header', async () => {
     const calendar = fc.constantFrom('calendar.txt', 'calendar_dates.txt')
     await fc.assert(
-      fc.asyncProperty(fewDefects, calendar, onDates, async (defects, name, onDate) => {
+      fc.property(fewDefects, calendar, onDates, async (defects, name, onDate) => {
         const files = broken(defects)
         const header = { ...files, [name]: feed[name].split('\n')[0] }
         const absent = { ...files }
@@ -1994,7 +1994,7 @@ describe('GTFS with a required column absent from a header', () => {
       })
     }
     await fc.assert(
-      fc.asyncProperty(fc.record(Object.fromEntries(Object.entries(feed).map(([name, text]) => [name, rewritten(text)]))), async (files) => {
+      fc.property(fc.record(Object.fromEntries(Object.entries(feed).map(([name, text]) => [name, rewritten(text)]))), async (files) => {
         expect(await readFeed(files)).toEqual(expected)
       }),
     )
@@ -2009,7 +2009,7 @@ describe('GTFS with a required column absent from a header', () => {
     ]
     const calendars = ['calendar.txt', 'calendar_dates.txt']
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.subarray(optional),
         fc.constantFrom(null, 'arrival_time', 'departure_time'),
         fc.constantFrom(null, 'location_id', 'location_group_id'),
@@ -2061,7 +2061,7 @@ describe('GTFS with missing columns or files', () => {
 
   it('refuses a file without the route_id column, and gives every timetable a text routeId', async () => {
     await fc.assert(
-      fc.asyncProperty(far, absentId, absentId, async (list, fromRoutes, fromTrips) => {
+      fc.property(far, absentId, absentId, async (list, fromRoutes, fromTrips) => {
         const files = feedOf(list, fromRoutes, fromTrips)
         const missing = fromRoutes.length > 0 ? 'routes.txt' : fromTrips.length > 0 ? 'trips.txt' : null
         if (missing) {
@@ -2078,7 +2078,7 @@ describe('GTFS with missing columns or files', () => {
 
   it('reads an absent name as an empty text, and keeps every waiting route through a save', async () => {
     await fc.assert(
-      fc.asyncProperty(far, absentNames, async (list, absent) => {
+      fc.property(far, absentNames, async (list, absent) => {
         const parsed = await readFeed(feedOf(list, absent, []))
         expect(parsed.routes).toHaveLength(list.length)
         parsed.routes.forEach((r, i) => {
@@ -2212,7 +2212,7 @@ describe('Dates of the GTFS calendar', () => {
       }
     }
     await fc.assert(
-      fc.asyncProperty(fc.array(calendarRow, { maxLength: 3 }), fc.array(exception, { maxLength: 4 }), rows, async (calendar, exceptions, added) => {
+      fc.property(fc.array(calendarRow, { maxLength: 3 }), fc.array(exception, { maxLength: 4 }), rows, async (calendar, exceptions, added) => {
         const valid = exceptions.map(exceptionLine)
         const lines = calendar.length > 0 ? calendar.map(calendarLine) : null
         const noisy = [...added.map((r) => `${r.id},${r.date},${r.type}`), ...valid]
@@ -2242,7 +2242,7 @@ describe('Dates of the GTFS calendar', () => {
 
   it('gives the same day, lines and refusal when calendar.txt rows with an unreadable date are added', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(calendarRow, { maxLength: 3 }),
         fc.array(exception, { maxLength: 4 }),
         fc.array(ignoredRow, { minLength: 1, maxLength: 4 }),
@@ -2270,7 +2270,7 @@ describe('Dates of the GTFS calendar', () => {
         })
       })
     await fc.assert(
-      fc.asyncProperty(feeds, async ({ calendar, lines, exceptions, asked }) => {
+      fc.property(feeds, async ({ calendar, lines, exceptions, asked }) => {
         const files = feedWith(lines, exceptions.map(exceptionLine), SERVICES)
         // A drawn date, and both sides of each bound of the first readable row.
         const [row] = calendar
@@ -2304,7 +2304,7 @@ describe('Dates of the GTFS calendar', () => {
         }),
       )
     await fc.assert(
-      fc.asyncProperty(feeds, async ({ calendar, exceptions, shuffledCalendar, shuffledExceptions, asked }) => {
+      fc.property(feeds, async ({ calendar, exceptions, shuffledCalendar, shuffledExceptions, asked }) => {
         /** The services of a day, read from the generated rows: inside their two dates, a removal winning. */
         const running = (at: number) => {
           const day = (dayAt(at).getUTCDay() + 6) % 7
@@ -2376,7 +2376,7 @@ describe('Dates of the GTFS calendar', () => {
         return fc.record({ days: fc.constant(days), rows: fc.shuffledSubarray(rows, { minLength: rows.length }) })
       })
     await fc.assert(
-      fc.asyncProperty(feeds, async ({ days, rows }) => {
+      fc.property(feeds, async ({ days, rows }) => {
         const result = await read(rows, (id) => id)
         expect(result).toEqual(await read(rows, (id) => `s${IDS.indexOf(id)}`))
         // Counted set against set, without any key; `indexOf` keeps the earliest of the most common ones.
@@ -2460,11 +2460,11 @@ describe('Timetables of several agencies on one sector', () => {
     expect(agencyOfLine({ id: 1, ref: '', name: '', wayIds: [], network: 'exo-La Presqu’Île', operator: 'EXO' })).toBe('exo-citpi')
   })
 
-  it('property: one agency whose tags every line carries or lacks places a feed as a zip does, numbers written with the direction included', () => {
+  it('property: one agency whose tags every line carries or lacks places a feed as a zip does, numbers written with the direction included', async () => {
     const numbers = fc.constantFrom('34', '34E', '34O', '34-N', '12')
     const osmLines = fc.array(fc.record({ ref: numbers, row: fc.integer({ min: 0, max: 4 }), tags: fc.constantFrom<Record<string, string>>({}, { network: 'STM' }) }), { maxLength: 6 })
     const feedRoutes = fc.array(fc.record({ shortName: numbers, row: fc.integer({ min: 0, max: 4 }), perHour: fc.integer({ min: 1, max: 9 }) }), { maxLength: 5 })
-    fc.assert(
+    await fc.assert(
       fc.property(osmLines, feedRoutes, (osm, list) => {
         const sector = buildNetwork({ elements: [...streets, ...osm.map((l, i) => relation(1 + i, l.row, { ...l.tags, ref: l.ref }))] }, bbox)
         const routes = list.map((r, i) => route(`R${i}`, r.shortName, [at(r.row, 1), at(r.row, 3), at(r.row, 5)], r.perHour))
@@ -2497,8 +2497,8 @@ describe('Timetables of several agencies on one sector', () => {
     return stops.filter((p) => pieces.some(([a, b]) => distToSegment(p, a, b, proj) <= STOP_SNAP_M)).length / stops.length
   }
 
-  it('property: a line gets one timetable at most, never one its tags exclude, and the created lines have unique ids across agencies', () => {
-    fc.assert(
+  it('property: a line gets one timetable at most, never one its tags exclude, and the created lines have unique ids across agencies', async () => {
+    await fc.assert(
       fc.property(relations, agencies, (osm, list) => {
         const result = applyGtfsFeeds(sectorOf(osm), list, now)
         expect(new Set(result.transitLines.map((l) => l.id)).size).toBe(result.transitLines.length)
@@ -2516,8 +2516,8 @@ describe('Timetables of several agencies on one sector', () => {
     )
   })
 
-  it('property: for each agency, matched, created and unmatched lines add up to the lines it sent', () => {
-    fc.assert(
+  it('property: for each agency, matched, created and unmatched lines add up to the lines it sent', async () => {
+    await fc.assert(
       fc.property(relations, agencies, (osm, list) => {
         const result = applyGtfsFeeds(sectorOf(osm), list, now)
         if (list.length === 0) {
@@ -2540,8 +2540,8 @@ describe('Timetables of several agencies on one sector', () => {
     )
   })
 
-  it('property: applied twice gives the same network, and applied then removed gives back the OpenStreetMap lines', () => {
-    fc.assert(
+  it('property: applied twice gives the same network, and applied then removed gives back the OpenStreetMap lines', async () => {
+    await fc.assert(
       fc.property(relations, agencies, agencies, (osm, list, other) => {
         const sector = sectorOf(osm)
         const once = applyGtfsFeeds(sector, list, now)
@@ -2565,8 +2565,8 @@ describe('Place of the routes waiting for the context', () => {
   // On the street, far from it, or outside the sector.
   const route = fc.record({ shortName: fc.constantFrom('', '24'), lat: fc.constantFrom(45.5, 45.501, 46) })
 
-  it('counts the created lines before each one: never fewer further in the feed, never more than created', () => {
-    fc.assert(
+  it('counts the created lines before each one: never fewer further in the feed, never more than created', async () => {
+    await fc.assert(
       fc.property(fc.array(route, { maxLength: 8 }), (list) => {
         const routes = list.map(({ shortName, lat }, i): GtfsRoute => ({ id: `R${i}`, shortName, longName: '', passagesByHour: new Array(24).fill(1), minPerKm: null, stops: [[-73.599, lat], [-73.598, lat]] }))
         const { gtfs, transitLines } = applyGtfs(sector, { serviceDate: '2026-01-06', routes }, 'essai')
@@ -2660,8 +2660,8 @@ describe('GTFS lines sharing a number, one per direction', () => {
 
   const passages = fc.array(fc.integer({ min: 0, max: 30 }), { minLength: 24, maxLength: 24 })
 
-  it('property: a common street gets the mean of the two, hour by hour', () => {
-    fc.assert(
+  it('property: a common street gets the mean of the two, hour by hour', async () => {
+    await fc.assert(
       fc.property(passages, passages, fc.constantFrom(...origins), (a, b, [, osm]) => {
         const network = imported([route('12E', '12', a), route('12O', '12', b)], osm)
         expectEverywhere(onWay(network, 1000), a.map((n, h) => (n + b[h]) / 2))
@@ -2707,8 +2707,8 @@ describe('GTFS lines sharing a number, one per direction', () => {
     return [...group].sort().join()
   }
 
-  it('property: a street gets, for each number on it, the mean of its distinct routes', () => {
-    fc.assert(
+  it('property: a street gets, for each number on it, the mean of its distinct routes', async () => {
+    await fc.assert(
       fc.property(routesOf(anyNumber), drawn, (routes, lines) => {
         for (const way of [1000, 1001, 1002]) {
           const here = lines.filter((l) => l.ways.includes(way))
@@ -2727,13 +2727,13 @@ describe('GTFS lines sharing a number, one per direction', () => {
     )
   })
 
-  it('property: the order of the lines does not change the buses', () => {
+  it('property: the order of the lines does not change the buses', async () => {
     const shuffled = fc.tuple(drawn, declared).chain(([lines, relations]) => {
       const network = (routes: Routes) => withRelations(withLines(routes, lines), relations)
       const order = lines.length + relations.length
       return fc.tuple(fc.constant(network), fc.shuffledSubarray([...Array(order).keys()], { minLength: order }))
     })
-    fc.assert(
+    await fc.assert(
       fc.property(routesOf(fc.oneof(anyNumber, lettered)), shuffled, (routes, [network, order]) => {
         const before = network(routes)
         const expected = run(before).result.bus
@@ -2744,10 +2744,10 @@ describe('GTFS lines sharing a number, one per direction', () => {
     )
   })
 
-  it('property: without a lettered pair or a repeated number, the buses are exactly those of timetables without one', () => {
+  it('property: without a lettered pair or a repeated number, the buses are exactly those of timetables without one', async () => {
     const numbers = fc.shuffledSubarray(['34E', '34O', '34N', '34S', '34'], { minLength: 5 })
     const unique = fc.tuple(routesOf(fc.constant('')), numbers).map(([routes, list]) => routes.map((r, i) => ({ ...r, shortName: list[i] })))
-    fc.assert(
+    await fc.assert(
       fc.property(unique, drawn, declared, (routes, lines, relations) => {
         fc.pre(routes.every((r) => groupOf(r.shortName, relations) === r.shortName))
         expect(run(withRelations(withLines(routes, lines), relations)).result.bus).toEqual(run(withLines(routes, lines, false)).result.bus)
@@ -2756,8 +2756,8 @@ describe('GTFS lines sharing a number, one per direction', () => {
     )
   })
 
-  it('property: a street gets, for each line on it, the mean of its distinct timetables, between the lowest and the highest', () => {
-    fc.assert(
+  it('property: a street gets, for each line on it, the mean of its distinct timetables, between the lowest and the highest', async () => {
+    await fc.assert(
       fc.property(routesOf(lettered), drawn.map((lines) => lines.filter((l) => l.of !== null)), declared, (routes, lines, relations) => {
         const network = withRelations(withLines(routes, lines), relations)
         for (const way of [1000, 1001, 1002]) {
@@ -2794,8 +2794,8 @@ describe('GTFS lines sharing a number, one per direction', () => {
     )
   })
 
-  it('property: a timetable counts once on a street, whatever the number of relations that carry it', () => {
-    fc.assert(
+  it('property: a timetable counts once on a street, whatever the number of relations that carry it', async () => {
+    await fc.assert(
       fc.property(routesOf(lettered), drawn, declared, fc.integer({ min: 2, max: 3 }), (routes, lines, relations, copies) => {
         const timed = lines.filter((l) => l.of !== null)
         const repeated = Array.from({ length: copies }, () => timed).flat()
@@ -2806,7 +2806,7 @@ describe('GTFS lines sharing a number, one per direction', () => {
     )
   })
 
-  it('property: the wait and the pace offered to an origin still come from the frequency of its best line', () => {
+  it('property: the wait and the pace offered to an origin still come from the frequency of its best line', async () => {
     // A building at each end of the streets: their zones are the origins and destinations.
     const homes: Element[] = [1, 5].map((c) => {
       const { lat, lon } = pt(1.2, c)
@@ -2822,7 +2822,7 @@ describe('GTFS lines sharing a number, one per direction', () => {
       if (step.done) throw new Error('no step')
       return [...step.value.hour.transit]
     }
-    fc.assert(
+    await fc.assert(
       fc.property(routesOf(fc.constantFrom('12', '34E', '34O')), drawn, declared, (routes, lines, relations) => {
         fc.pre(lines.some((l) => l.of !== null))
         const flat = routes.map((r) => ({ ...r, passagesByHour: new Array(24).fill(r.passagesByHour[0] + 1) }))
@@ -2834,9 +2834,9 @@ describe('GTFS lines sharing a number, one per direction', () => {
     )
   })
 
-  it('gives the same buses when the context arrives after the import', () => {
+  it('gives the same buses when the context arrives after the import', async () => {
     const osm = [relation(1, '12', [0])]
-    fc.assert(
+    await fc.assert(
       fc.property(passages, passages, (a, b) => {
         const routes = [route('12E', '12', a), route('12O', '12', b)]
         const later = carryGtfs(imported(routes, [], sector), addContext(sector, { elements: osm }))
@@ -2850,8 +2850,8 @@ describe('GTFS lines sharing a number, one per direction', () => {
   const stm = (...refs: string[]) => refs.map((ref, i) => inAgency('STM', relation(i + 1, ref, [0])))
   const lettersFeed = (e: number[], o: number[], plain?: number[]) => [route('R34E', '34E', e), route('R34O', '34O', o), ...(plain ? [route('R34', '34', plain)] : [])]
 
-  it('property: 34E and 34O of one network give a common street their mean, 34 of the feed adding its own', () => {
-    fc.assert(
+  it('property: 34E and 34O of one network give a common street their mean, 34 of the feed adding its own', async () => {
+    await fc.assert(
       fc.property(passages, passages, fc.option(passages, { nil: undefined }), fc.boolean(), (e, o, plain, relation34) => {
         const network = imported(lettersFeed(e, o, plain), stm('34E', '34O', ...(relation34 ? ['34'] : [])))
         expectEverywhere(onWay(network, 1000), e.map((n, h) => (n + o[h]) / 2 + (plain?.[h] ?? 0)))
@@ -2886,8 +2886,8 @@ describe('GTFS lines sharing a number, one per direction', () => {
     const number = fc.constantFrom('', '12', '34', '34E', '34O', '34N', '34S')
     const listed = fc.array(fc.record({ agency, number }), { minLength: 1, maxLength: 8 })
 
-    it('property: two preloaded timetables of different agencies never share a group, those of one agency and number always do', () => {
-      fc.assert(
+    it('property: two preloaded timetables of different agencies never share a group, those of one agency and number always do', async () => {
+      await fc.assert(
         fc.property(listed, (list) => {
           const lines = list.map((l, i) => lineOf(i, l.agency, l.number))
           const groups = timetableGroups(lines)
@@ -2903,9 +2903,9 @@ describe('GTFS lines sharing a number, one per direction', () => {
       )
     })
 
-    it('property: a street gets the sum, over the distinct agencies and numbers on it, of the mean of their timetables', () => {
+    it('property: a street gets the sum, over the distinct agencies and numbers on it, of the mean of their timetables', async () => {
       const timetables = fc.array(fc.record({ agency: fc.constantFrom<Agency>('stm', 'rtl'), shortName: anyNumber, passagesByHour: passages }), { minLength: 1, maxLength: 5 })
-      fc.assert(
+      await fc.assert(
         fc.property(timetables, drawn, (list, lines) => {
           const network: Network = {
             ...sector,
@@ -2964,9 +2964,9 @@ describe('GTFS lines sharing a number, one per direction', () => {
     expectEverywhere(onWay(network, 1002), at7(6))
   })
 
-  it('property: lettered numbers give the same buses when the context arrives after the import', () => {
+  it('property: lettered numbers give the same buses when the context arrives after the import', async () => {
     const refs = fc.subarray(['34E', '34O', '34'], { minLength: 1 })
-    fc.assert(
+    await fc.assert(
       fc.property(passages, passages, fc.option(passages, { nil: undefined }), refs, (e, o, plain, list) => {
         const osm = stm(...list)
         const routes = lettersFeed(e, o, plain)
@@ -3018,10 +3018,10 @@ describe('OpenStreetMap numbers that carry the direction', () => {
     expect(result.gtfs).toMatchObject({ matched: 1, created: 0, unmatched: [] })
   })
 
-  it('property: the relations of one line without timetable get the timetable of an import all together or not at all', () => {
+  it('property: the relations of one line without timetable get the timetable of an import all together or not at all', async () => {
     const relations = fc.array(fc.record({ ref: fc.constantFrom('34', '34E', '34O', '34-N', '34 S', '12'), row: fc.nat(4) }), { minLength: 2, maxLength: 4 })
     const routes = fc.array(fc.record({ shortName: fc.constantFrom('34', '34E', '34O', '12', ''), row: fc.nat(4) }), { maxLength: 4 })
-    fc.assert(
+    await fc.assert(
       fc.property(relations, routes, (osm, list) => {
         const before = addContext(sector, { elements: osm.map((l, i) => inNetwork('STM', relation(i + 1, l.ref, l.row))) })
         const keys = busLines(applyEdits(before, [])).map((l) => l.osmLine)
@@ -3113,10 +3113,10 @@ describe('OpenStreetMap numbers that carry the direction', () => {
     expect(result.transitLines.filter((l) => l.id > -1_000_000).map((l) => l.gtfs?.routeId)).toEqual(expected)
   })
 
-  it('property: a relation whose ref the feed does not know takes the lettered timetable with most stops near it, then the lowest route id', () => {
+  it('property: a relation whose ref the feed does not know takes the lettered timetable with most stops near it, then the lowest route id', async () => {
     const rows = fc.subarray([0, 1, 2, 3, 4], { minLength: 1, maxLength: 3 })
     const refs = fc.subarray(['34', '34-N', '34 S'], { minLength: 1 })
-    fc.assert(
+    await fc.assert(
       fc.property(refs, fc.array(rows, { minLength: 3, maxLength: 3 }), fc.array(fc.tuple(fc.constantFrom('34E', '34O'), rows), { minLength: 2, maxLength: 4 }), (others, streetsOf, drawn) => {
         fc.pre(['34E', '34O'].every((n) => drawn.some(([number]) => number === n)))
         const osm = stm(['34E', 0], ['34O', 0], ...others.map((ref, i): [string, ...number[]] => [ref, ...streetsOf[i]]))
@@ -3146,12 +3146,12 @@ describe('OpenStreetMap numbers that carry the direction', () => {
     expect(given(later)).toEqual({ '34E': 'R34E', '34O': undefined })
   })
 
-  it('property: whatever the number and the direction form, the feed line joins its relations and none is created', () => {
+  it('property: whatever the number and the direction form, the feed line joins its relations and none is created', async () => {
     const digits = fc.integer({ min: 1, max: 999 }).map(String)
     const lettered = fc.tuple(digits, fc.constantFrom('', 'A', 'B', 'C', 'X')).map((parts) => parts.join(''))
     const direction = fc.constantFrom('E', 'O', 'N', 'S')
     const numbered = fc.oneof(fc.tuple(lettered, fc.constantFrom('-', ' ')), fc.tuple(digits, fc.constant('')))
-    fc.assert(
+    await fc.assert(
       fc.property(numbered, fc.uniqueArray(direction, { minLength: 1, maxLength: 2 }), ([number, separator], directions) => {
         const osm = directions.map((d, i) => relation(i + 1, `${number}${separator}${d}`, 1 + 2 * i))
         const result = apply(osm, feedOf(route('R', number, stopsOn(1))))
@@ -3252,8 +3252,8 @@ describe('OpenStreetMap numbers that carry the direction', () => {
       fc.tuple(relations(fc.constantFrom(...extra, ...letteredRefs)), feeds(fc.constantFrom(...extra, ...letteredNumbers))),
     )
 
-  it('property: each line gets one timetable at most, each feed line counts once, and applying twice changes nothing', () => {
-    fc.assert(
+  it('property: each line gets one timetable at most, each feed line counts once, and applying twice changes nothing', async () => {
+    await fc.assert(
       fc.property(drawnImport(['']), ([osm, list]) => {
         const once = apply(osm, list)
         const { matched, created, unmatched } = once.gtfs!
@@ -3269,8 +3269,8 @@ describe('OpenStreetMap numbers that carry the direction', () => {
   })
 
   // Numbered on both sides. Relations without a number are covered with the ties between relations, above.
-  it('property: the order of the relations and of the feed lines does not change what each numbered relation gets', () => {
-    fc.assert(
+  it('property: the order of the relations and of the feed lines does not change what each numbered relation gets', async () => {
+    await fc.assert(
       fc.property(drawnImport([]), ([osm, list]) => {
         const once = apply(osm, list)
         const reversed = apply([...osm].reverse(), list)
@@ -3286,8 +3286,8 @@ describe('OpenStreetMap numbers that carry the direction', () => {
     )
   })
 
-  it('property: an import before the context gives the same timetables as one made with it', () => {
-    fc.assert(
+  it('property: an import before the context gives the same timetables as one made with it', async () => {
+    await fc.assert(
       fc.property(drawnImport(['']), ([osm, list]) => {
         const later = addContext(applyGtfs(sector, list, 'essai', now), { elements: osm })
         const direct = apply(osm, list)

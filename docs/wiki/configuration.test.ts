@@ -3,7 +3,7 @@
 // proxy, `process.env.PORT` in its server), so a variable added to the code fails this test until both pages list it.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { MAX_GROUP_CELLS } from '../../src/engine/osm'
 import { MAP_STYLE_URL, osmProxyUrl, OVERPASS_CACHE_DAYS, OVERPASS_URLS } from '../../src/config'
@@ -140,9 +140,9 @@ describe('pages Configuration', () => {
         for (const nom of nonTransmises()) expect(paragraphe, nom).toContain(`\`${nom}\``)
       })
 
-      it('fail when a row is removed or its default changed, whichever the variable', () => {
+      it('fail when a row is removed or its default changed, whichever the variable', async () => {
         const noms = [...new Map([...variablesApplication(), ...variablesProxy()]).keys()]
-        fc.assert(
+        await fc.assert(
           fc.property(fc.constantFrom(...noms), fc.string({ minLength: 1, maxLength: 12 }).filter((s) => !/[|`\n]/.test(s)), (nom, bruit) => {
             const ligne = lignes(page).get(nom)!.ligne
             const sansLigne = page.replace(`${ligne}\n`, '')

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseCommunityEntry } from '../engine/communityCounts'
 import { calibrationFactors, CALIBRATION_FACTOR_MAX, CALIBRATION_FACTOR_MIN, fitSites, fitTurns, keepRingSites, matchSites, parseGenericCounts, parseMontrealCounts, parseMtmdEdgeSections, parseMtmdSections, type SiteMatch } from '../engine/counts'
@@ -57,8 +57,8 @@ describe('bus lines with their network and operator', () => {
   const open = (lines: object[]) => reopened({ ...testStreet, transitLines: lines })
   const tags = fc.record({ network: fc.string(), operator: fc.string() }, { requiredKeys: [] })
 
-  it('property: saved and opened again, a line keeps them and gives the same buses', () => {
-    fc.assert(
+  it('property: saved and opened again, a line keeps them and gives the same buses', async () => {
+    await fc.assert(
       fc.property(fc.array(tags, { minLength: 1, maxLength: 4 }), (drawn) => {
         const net = { ...testStreet, transitLines: drawn.map((t, i) => ({ ...line, id: i + 1, ...t })) }
         const again = open(net.transitLines)
@@ -68,9 +68,9 @@ describe('bus lines with their network and operator', () => {
     )
   })
 
-  it('property: drops a tag that is not a text and still opens, as a line saved without it', () => {
+  it('property: drops a tag that is not a text and still opens, as a line saved without it', async () => {
     const notText = fc.oneof(fc.integer(), fc.boolean(), fc.constant(null), fc.array(fc.string()), fc.dictionary(fc.string(), fc.string()))
-    fc.assert(
+    await fc.assert(
       fc.property(notText, notText, (network, operator) => {
         expect(open([{ ...line, network, operator }]).transitLines).toEqual([line])
       }),
@@ -398,7 +398,7 @@ describe('project file with a group of sectors', () => {
     for (const [message, groups, inFile = sectors] of cases) expect(() => parseProject(wrap({ ...withGroup, sectors: inFile, groups }, 2)), message).toThrow(message)
   })
 
-  it('propriété : écrire puis relire un projet avec groupe redonne le même projet', () => {
+  it('propriété : écrire puis relire un projet avec groupe redonne le même projet', async () => {
     const tile = fc.record({ x: fc.integer({ min: 0, max: 3 }), y: fc.integer({ min: 0, max: 2 }) })
     // A group is a walk from cell to neighbouring cell, so its cells always touch.
     const step = fc.constantFrom([1, 0], [-1, 0], [0, 1], [0, -1])
@@ -423,7 +423,7 @@ describe('project file with a group of sectors', () => {
       active: fc.nat(),
       calibrate: fc.boolean(),
     })
-    fc.assert(
+    await fc.assert(
       fc.property(projects, ({ picks, extra, names, notices, edits, active, calibrate }) => {
         expect(picks.every(contiguous)).toBe(true)
         const tiles = [...new Map([...picks.flat(), ...extra].map((t) => [tileKey(t), t])).values()]
@@ -464,16 +464,16 @@ describe('count sites of a project file', () => {
   const sitesOf = (p: Project) => [...p.sectors, ...(p.groups ?? [])].map((unit) => unit.sites)
   const firstOfEachId = <T extends { id: string }>(list: T[]) => list.filter((s, i) => list.findIndex((o) => o.id === s.id) === i)
 
-  it('propriété : un id répété dans un secteur ou un groupe ne ressort qu’une fois, avec la première copie', () => {
-    fc.assert(
+  it('propriété : un id répété dans un secteur ou un groupe ne ressort qu’une fois, avec la première copie', async () => {
+    await fc.assert(
       fc.property(sites, sites, sites, (a, b, g) => {
         expect(sitesOf(parseProject(serializeProject(withSites(a, b, g))))).toEqual([a, b, g].map(firstOfEachId))
       }),
     )
   })
 
-  it('propriété : des id uniques par unité ressortent identiques et dans l’ordre, et relire ne change plus rien', () => {
-    fc.assert(
+  it('propriété : des id uniques par unité ressortent identiques et dans l’ordre, et relire ne change plus rien', async () => {
+    await fc.assert(
       fc.property(uniqueSites, uniqueSites, uniqueSites, (a, b, g) => {
         // The first site is also in the other sector and in the group: ids are unique per unit only.
         const shared = (list: typeof a) => [...a.slice(0, 1), ...list.filter((s) => s.id !== a[0]?.id)]
@@ -485,7 +485,7 @@ describe('count sites of a project file', () => {
     )
   })
 
-  it('propriété : un site illisible est refusé avec un message qui nomme le secteur ou le groupe', () => {
+  it('propriété : un site illisible est refusé avec un message qui nomme le secteur ou le groupe', async () => {
     const notAnId = fc.oneof(fc.integer(), fc.boolean(), fc.constant(null), fc.array(fc.string()), fc.object())
     const unreadable = fc.oneof(
       fc.constantFrom<unknown>(null, {}),
@@ -495,7 +495,7 @@ describe('count sites of a project file', () => {
       fc.array(site),
       fc.record({ id: notAnId }),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(uniqueSites, unreadable, fc.nat(), fc.constantFrom('Secteur 1', 'Secteur 2', 'Groupe 1'), (list, bad, at, label) => {
         const broken = list.toSpliced(at % (list.length + 1), 0, bad as (typeof list)[number])
         const saved = withSites(...(['Secteur 1', 'Secteur 2', 'Groupe 1'].map((l) => (l === label ? broken : list)) as [unknown, unknown, unknown]))
@@ -504,10 +504,10 @@ describe('count sites of a project file', () => {
     )
   })
 
-  it('propriété : une copie hors règle d’un id déjà pris fait quand même refuser le fichier', () => {
+  it('propriété : une copie hors règle d’un id déjà pris fait quand même refuser le fichier', async () => {
     const flaw = fc.constantFrom<object>({ name: 5 }, { source: 'autre' }, { lon: null }, { lat: '0' }, { target: 'rue' }, { year: '2025' }, { provenance: {} }, { daily: -1 })
     const list = fc.uniqueArray(site, { minLength: 1, maxLength: 3, selector: (s) => s.id })
-    fc.assert(
+    await fc.assert(
       fc.property(list, fc.nat(), flaw, fc.constantFrom('Secteur 1', 'Secteur 2', 'Groupe 1'), (sound, at, patch, label) => {
         const broken = [...sound, { ...sound[at % sound.length], ...patch }]
         const saved = withSites(...(['Secteur 1', 'Secteur 2', 'Groupe 1'].map((l) => (l === label ? broken : sound)) as [unknown, unknown, unknown]))
@@ -644,7 +644,7 @@ describe('volumes and counts of a project file', () => {
     }
   }
 
-  it('propriété : tout site accepté passe dans l’appariement, siteQuality, siteTipHtml et buildReport', () => {
+  it('propriété : tout site accepté passe dans l’appariement, siteQuality, siteTipHtml et buildReport', async () => {
     const [lat, lon, d] = [45.7, -73.65, 0.003]
     const way = (id: number, nodes: number[], points: [number, number][]) => ({ type: 'way' as const, id, nodes, geometry: points.map(([x, y]) => ({ lon: x, lat: y })), tags: { highway: 'primary', name: `Route ${id}` } })
     const steps = [-2, -0.5, 0, 0.5, 2]
@@ -655,7 +655,7 @@ describe('volumes and counts of a project file', () => {
     const net = applyEdits(crossing, [])
     const base = simulate({ scenarioKey: 'k', network: crossing, edits: [], params: DEFAULT_DEMAND, sites: [], factors: null, calibrate: false }).result
     const volumes = { car: base.car, bike: base.bike, transit: base.bus, truck: base.car, through: base.car }
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(anySite, { minLength: 1, maxLength: 6 }), fc.constantFrom(...UNITS), fc.nat(23), (raw, unit, hour) => {
         const written = numbered(raw).filter((s) => acceptedIn(unit, s))
         const read = readWith(unit, { sites: written })
@@ -673,8 +673,8 @@ describe('volumes and counts of a project file', () => {
     )
   })
 
-  it('propriété : un projet accepté puis réécrit se relit identique', () => {
-    fc.assert(
+  it('propriété : un projet accepté puis réécrit se relit identique', async () => {
+    await fc.assert(
       fc.property(fc.array(anySite, { minLength: 1, maxLength: 6 }), fc.constantFrom(...UNITS), (raw, unit) => {
         const written = numbered(raw).filter((s) => acceptedIn(unit, s))
         const read = parseProject(wrap({ ...project, sectors: [{ ...sectorAt(tiles[0]), sites: written }, sectorAt(tiles[1])], groups: [groupOf(tiles, { sites: written as CountSite[] })] }, 2))
@@ -693,13 +693,13 @@ describe('volumes and counts of a project file', () => {
     expect(parseProject(serializeProject(saved))).toEqual(saved)
   })
 
-  it('propriété : un DJMA de section, de site ou une entrée de série hors règle refuse le fichier, un autre passe', () => {
+  it('propriété : un DJMA de section, de site ou une entrée de série hors règle refuse le fichier, un autre passe', async () => {
     const value = fc.oneof(
       fc.constantFrom(1e308, -1e308, -5, -1, 0, 1, MAX_DAILY, MAX_DAILY + 1, MAX_SERIES, MAX_SERIES * 2),
       fc.double({ noNaN: true, noDefaultInfinity: true }),
       fc.integer(),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(value, fc.constantFrom(...UNITS), (v, unit) => {
         const daily = v > 0 && v <= MAX_DAILY
         const cases: [boolean, Parameters<typeof readWith>[1], string][] = [
@@ -716,7 +716,7 @@ describe('volumes and counts of a project file', () => {
     )
   })
 
-  it('propriété : les comptages et sections sortis des lecteurs de l’application se rouvrent identiques', () => {
+  it('propriété : les comptages et sections sortis des lecteurs de l’application se rouvrent identiques', async () => {
     const count = fc.oneof(fc.constantFrom(1, MAX_DAILY - 1, MAX_DAILY), fc.nat(MAX_DAILY))
     const hour = fc.constantFrom(0, 7, 23)
     const movements = ['N', 'S', 'E', 'W'].flatMap((d) => ['LT', 'T', 'RT'].map((turn) => `${d}B${turn}`))
@@ -731,7 +731,7 @@ describe('volumes and counts of a project file', () => {
     const quoted = (s: string) => `"${s.replaceAll('"', '""')}"`
     const names = fc.record({ name: text, year, anyDjma, communityYear: fc.integer({ min: 0, max: 9999 }).map((y) => String(y).padStart(4, '0')) })
     const inputs = fc.record({ csv: fc.array(csvRow, { minLength: 1, maxLength: 20 }), montreal: fc.array(montrealRow, { minLength: 1, maxLength: 8 }), community: series, djma: count.filter((n) => n > 0), names })
-    fc.assert(
+    await fc.assert(
       fc.property(inputs, ({ csv, montreal, community, djma, names: { name, year, anyDjma, communityYear } }) => {
         const csvText = ['lat,lon,heure,vehicules,mode,nom', ...csv.map((r) => `45.5,-73.6,${r.hour},${r.count},${r.mode},${quoted(name)}`)].join('\n')
         const header = ['Id_Reference', 'Id_Intersection', 'Nom_Intersection', 'Date', 'Heure', 'Minute', 'Code_Banque', 'Longitude', 'Latitude', ...movements].join(',')
@@ -754,7 +754,7 @@ describe('volumes and counts of a project file', () => {
   const anySeries = fc.array(entry, { minLength: 24, maxLength: 24 })
   const byKey = (keys: string[]) => fc.dictionary(fc.constantFrom(...keys), anySeries, { maxKeys: 3, noNullPrototype: true })
 
-  it('propriété : tout site accepté passe dans fitSites et siteQuality, avec des GEH finis et des facteurs bornés', () => {
+  it('propriété : tout site accepté passe dans fitSites et siteQuality, avec des GEH finis et des facteurs bornés', async () => {
     const accepted = fc.record(
       {
         source: fc.constantFrom('montreal', 'mtmd', 'csv', 'communaute'),
@@ -771,7 +771,7 @@ describe('volumes and counts of a project file', () => {
     const volumes = fc.record({ car: hourly, bike: hourly, transit: hourly, truck: hourly, through: hourly })
     const match = fc.uniqueArray(fc.tuple(fc.nat(3), fc.constantFrom(...COMPASS)), { maxLength: 4, selector: ([slot]) => slot })
     const finiteOrNull = (values: (number | null)[]) => expect(values.filter((v) => v !== null && !Number.isFinite(v))).toEqual([])
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.tuple(accepted, match), { minLength: 1, maxLength: 4 }), volumes, fc.nat(23), (picks, v, hour) => {
         const written = picks.map(([s], i) => ({ ...s, id: `s${i}`, name: 'x', lon: 0, lat: 0, target: 'node' }))
         const sites = readWith('Secteur 1', { sites: written }).sites as CountSite[]
@@ -803,8 +803,8 @@ describe('volumes and counts of a project file', () => {
       .filter((s, i) => sites.findIndex((other) => other.id === s.id) === i)
       .map((s) => JSON.parse(JSON.stringify(s), (_, v) => (v === '-0' ? -0 : typeof v === 'number' && v < 0 ? null : v)))
 
-  it('propriété : l’ouverture ne change que les entrées de série négatives et garde la première copie d’un id', () => {
-    fc.assert(
+  it('propriété : l’ouverture ne change que les entrées de série négatives et garde la première copie d’un id', async () => {
+    await fc.assert(
       fc.property(fc.array(counted, { minLength: 1, maxLength: 5 }), (sites) => {
         const read = readCounted(sites)
         for (const unit of [read.sectors[0], read.groups![0]]) expect(unit.sites).toStrictEqual(expected(sites))
@@ -812,8 +812,8 @@ describe('volumes and counts of a project file', () => {
     )
   })
 
-  it('propriété : un projet à comptages négatifs, ouvert puis réécrit, se relit sans négative et identique', () => {
-    fc.assert(
+  it('propriété : un projet à comptages négatifs, ouvert puis réécrit, se relit sans négative et identique', async () => {
+    await fc.assert(
       fc.property(fc.array(counted, { minLength: 1, maxLength: 5 }), (sites) => {
         const read = readCounted(sites)
         const again = parseProject(serializeProject(read))
@@ -826,9 +826,9 @@ describe('volumes and counts of a project file', () => {
     )
   })
 
-  it('propriété : une copie mal formée d’un id fait refuser le fichier, même avec des négatives', () => {
+  it('propriété : une copie mal formée d’un id fait refuser le fichier, même avec des négatives', async () => {
     const flaw = fc.constantFrom<object>({ daily: -5 }, { name: 5 }, { hourly: { car: hours('x') } }, { turns: { NBLT: hours(-1).slice(1) } }, { approaches: { N: hours(MAX_SERIES * 2) } })
-    fc.assert(
+    await fc.assert(
       fc.property(counted, flaw, fc.boolean(), (sound, patch, first) => {
         const broken = { ...sound, ...patch }
         expect(() => readCounted(first ? [broken, sound] : [sound, broken])).toThrow('Secteur 1 : sites de comptage illisibles.')
@@ -836,7 +836,7 @@ describe('volumes and counts of a project file', () => {
     )
   })
 
-  it('propriété : des DJMA de section acceptés donnent des demandes aux portes et des voitures finies, nulles ou positives', () => {
+  it('propriété : des DJMA de section acceptés donnent des demandes aux portes et des voitures finies, nulles ou positives', async () => {
     const [lat, lon, d] = [45.7, -73.65, 0.002]
     const way = (id: number, nodes: number[], points: [number, number][]) => ({ type: 'way' as const, id, nodes, geometry: points.map(([x, y]) => ({ lon: x, lat: y })), tags: { highway: 'primary', name: `Route ${id}` } })
     const steps = [-2, -0.5, 0, 0.5, 2]
@@ -845,7 +845,7 @@ describe('volumes and counts of a project file', () => {
       [lon - d, lat - d, lon + d, lat + d],
     )
     const lines = [[[lon - 3 * d, lat], [lon + 3 * d, lat]], [[lon, lat - 3 * d], [lon, lat + 3 * d]]]
-    fc.assert(
+    await fc.assert(
       fc.property(daily, daily, daily, fc.boolean(), (eastWest, northSouth, counted, calibrate) => {
         const edgeSections = [eastWest, northSouth].map((value, i) => ({ id: `mtmd:${i}`, name: 'x', daily: value, year: 2025, lines: [lines[i]] })) as EdgeSection[]
         const sites = [{ id: 'mtmd:s', source: 'mtmd', name: 'x', lon: lon + d / 4, lat, target: 'segment', hourly: {}, daily: counted, year: 2025 }]
@@ -915,8 +915,8 @@ describe('parameters outside the bounds of the panel', () => {
   })
   const inside = fc.tuple(...bounds.map(([path, min, max]) => fc.oneof(fc.constantFrom(min, max), fc.double({ min, max, noNaN: true })).map((v): [string, number] => [path, v === 0 ? 0 : v])))
 
-  it('propriété : un fichier avec un paramètre hors bornes est refusé et le message nomme le paramètre', () => {
-    fc.assert(
+  it('propriété : un fichier avec un paramètre hors bornes est refusé et le message nomme le paramètre', async () => {
+    await fc.assert(
       fc.property(outside, ([path, value]) => {
         expect(() => parseProject(wrap({ ...project, params: paramsWith([[path, value]]) }))).toThrow(`(${path} :`)
       }),
@@ -931,9 +931,9 @@ describe('parameters outside the bounds of the panel', () => {
     }
   })
 
-  it('propriété : toute valeur saisie, ramenée dans les bornes comme au panneau, revient sans changement', () => {
+  it('propriété : toute valeur saisie, ramenée dans les bornes comme au panneau, revient sans changement', async () => {
     const typed = fc.double({ noNaN: true, noDefaultInfinity: true })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.tuple(fc.constantFrom(...bounds), typed), { minLength: 1, maxLength: 20 }), (inputs) => {
         const params = paramsWith(inputs.map(([[path, min, max], v]) => [path, clamp(v, { min, max }) || 0]))
         expect(parseProject(serializeProject({ ...project, params })).params).toEqual(params)
@@ -942,9 +942,9 @@ describe('parameters outside the bounds of the panel', () => {
     )
   })
 
-  it('propriété : la réparation d’une sauvegarde donne un projet qui s’ouvre, sans toucher son entrée ni les défauts, et ne change plus au second passage', () => {
+  it('propriété : la réparation d’une sauvegarde donne un projet qui s’ouvre, sans toucher son entrée ni les défauts, et ne change plus au second passage', async () => {
     const defaults = structuredClone(DEFAULT_DEMAND)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.tuple(fc.constantFrom(...bounds), fc.double()), { maxLength: 20 }), (inputs) => {
         const saved = paramsWith(inputs.map(([[path], v]) => [path, v]))
         const before = structuredClone(saved)
@@ -976,8 +976,8 @@ describe('parameters outside the bounds of the panel', () => {
     }
   })
 
-  it('propriété : des valeurs dans les bornes reviennent sans changement après enregistrement et ouverture', () => {
-    fc.assert(
+  it('propriété : des valeurs dans les bornes reviennent sans changement après enregistrement et ouverture', async () => {
+    await fc.assert(
       fc.property(inside, (values) => {
         const params = paramsWith(values)
         expect(parseProject(serializeProject({ ...project, params })).params).toEqual(params)
@@ -986,9 +986,9 @@ describe('parameters outside the bounds of the panel', () => {
     )
   })
 
-  it('propriété : la réparation de la sauvegarde ne change que les paramètres hors bornes, et une seule fois', () => {
+  it('propriété : la réparation de la sauvegarde ne change que les paramètres hors bornes, et une seule fois', async () => {
     const saved = fc.tuple(...bounds.map(([path, min, max]) => fc.oneof(fc.constantFrom(min, max), fc.double({ min, max, noNaN: true }), fc.double()).map((v): [string, number] => [path, v])))
-    fc.assert(
+    await fc.assert(
       fc.property(saved, (values) => {
         const repaired = repairSavedLimits(paramsWith(values))
         const expected = values.map(([path, v], i): [string, number] => {
@@ -1035,13 +1035,13 @@ describe('level crossings of a project file', () => {
   const { min, max } = PARAM_LIMITS.levelCrossingDelayS
   const delayInside = fc.oneof(fc.constantFrom(min, max), fc.double({ min, max, noNaN: true }))
 
-  it('propriété : tout délai et tout compte d’un fichier accepté donnent un temps libre fini, au moins égal à celui sans passage', () => {
+  it('propriété : tout délai et tout compte d’un fichier accepté donnent un temps libre fini, au moins égal à celui sans passage', async () => {
     const delay = fc.oneof(delayInside, fc.constantFrom(-1, 1e39, 1e308), fc.double({ noNaN: true, noDefaultInfinity: true }))
     const broken = [-5, 1.5, 'x', '2', null, {}, [3], 1e39, 1e308, Number.MAX_SAFE_INTEGER, ABSENT]
     const count = fc.oneof(fc.constantFrom<unknown>(...broken), fc.nat(), fc.double(), fc.jsonValue())
     const plain = times(parseProject(serializeProject(withCrossings(ABSENT, 0))))
     expect(plain).toHaveLength(6)
-    fc.assert(
+    await fc.assert(
       fc.property(count, delay, (levelCrossings, levelCrossingDelayS) => {
         let read: Project
         try {
@@ -1057,10 +1057,10 @@ describe('level crossings of a project file', () => {
     )
   })
 
-  it('propriété : les comptes que l’import écrit reviennent identiques et chacun ajoute le délai', () => {
+  it('propriété : les comptes que l’import écrit reviennent identiques et chacun ajoute le délai', async () => {
     const count = fc.oneof(fc.constant<number | typeof ABSENT>(ABSENT), fc.integer({ min: 1, max: 1000 }))
     const plain = times(parseProject(serializeProject(withCrossings(ABSENT, 0))))
-    fc.assert(
+    await fc.assert(
       fc.property(count, delayInside, (levelCrossings, delayS) => {
         const written = withCrossings(levelCrossings, delayS === 0 ? 0 : delayS)
         const read = parseProject(serializeProject(written))
@@ -1128,8 +1128,8 @@ describe('speeds of a project file', () => {
   const roadClass = fc.constantFrom(...CLASSES)
   const examples = TARGETS.flatMap((t) => BROKEN.map((v): [(typeof TARGETS)[number], unknown, (typeof UNITS)[number], RoadClass, boolean] => [t, v, 'Secteur 1', 'residential', false]))
 
-  it('propriété : chaque arc voiture a un temps libre fini et positif, ou le fichier est refusé avec un message', () => {
-    fc.assert(
+  it('propriété : chaque arc voiture a un temps libre fini et positif, ou le fichier est refusé avec un message', async () => {
+    await fc.assert(
       fc.property(target, anyValue, unit, roadClass, fc.boolean(), (t, value, u, c, ramp) => {
         let opened: Project
         try {
@@ -1177,8 +1177,8 @@ describe('speeds of a project file', () => {
     expect(read.sectors[0].network.segments).toEqual(streets.map((_, id) => ({ ...placed, ...repaired, id })))
   })
 
-  it('propriété : un projet aux vitesses valides ressort identique de l’ouverture', () => {
-    fc.assert(
+  it('propriété : un projet aux vitesses valides ressort identique de l’ouverture', async () => {
+    await fc.assert(
       fc.property(validSpeed, validSpeed, validSpeed, fc.double({ min: MIN_MAXSPEED_KMH, noNaN: true, noDefaultInfinity: true }), unit, roadClass, fc.boolean(), (segment, speed, add, calming, u, c, ramp) => {
         const text = fileWith({ segment, speed, add, calming, roadClass: c, ramp }, u)
         expect(parseProject(text)).toEqual({ ...JSON.parse(text).project, activeId: '1:2' })
@@ -1186,8 +1186,8 @@ describe('speeds of a project file', () => {
     )
   })
 
-  it('propriété : un projet ouvert, réécrit puis relu, est identique', () => {
-    fc.assert(
+  it('propriété : un projet ouvert, réécrit puis relu, est identique', async () => {
+    await fc.assert(
       fc.property(anyValue, unit, roadClass, fc.boolean(), fc.boolean(), (segment, u, c, ramp, withEdits) => {
         const opened = parseProject(fileWith({ segment, roadClass: c, ramp }, u, withEdits))
         expect(parseProject(serializeProject(opened))).toEqual(opened)
@@ -1212,8 +1212,8 @@ describe('speeds of a project file', () => {
   const classTarget = fc.constantFrom('segment' as const, 'add' as const)
   const classExamples = (['segment', 'add'] as const).flatMap((t) => UNKNOWN.flatMap((c) => UNITS.map((u): [unknown, 'segment' | 'add', (typeof UNITS)[number]] => [c, t, u])))
 
-  it('propriété : une classe inconnue refuse la modification et répare le tronçon, et le réseau se calcule', () => {
-    fc.assert(
+  it('propriété : une classe inconnue refuse la modification et répare le tronçon, et le réseau se calcule', async () => {
+    await fc.assert(
       fc.property(anyClass, classTarget, unit, (c, t, u) => {
         const text = fileWithClass(c, u, t)
         if (t === 'add' && !isKnown(c)) {
@@ -1243,8 +1243,8 @@ describe('speeds of a project file', () => {
     }
   })
 
-  it('propriété : un projet aux classes connues et aux vitesses valides garde ses tronçons et modifications', () => {
-    fc.assert(
+  it('propriété : un projet aux classes connues et aux vitesses valides garde ses tronçons et modifications', async () => {
+    await fc.assert(
       fc.property(roadClass, unit, fc.boolean(), validSpeed, validSpeed, (c, u, ramp, segment, add) => {
         const text = fileWith({ segment, add, roadClass: c, ramp }, u)
         const written = JSON.parse(text).project
@@ -1257,8 +1257,8 @@ describe('speeds of a project file', () => {
     )
   })
 
-  it('propriété : un projet aux classes réparées, réécrit puis relu, est identique', () => {
-    fc.assert(
+  it('propriété : un projet aux classes réparées, réécrit puis relu, est identique', async () => {
+    await fc.assert(
       fc.property(anyClass, unit, anyValue, fc.boolean(), (c, u, speed, ramp) => {
         const opened = parseProject(fileWithClass(c, u, 'segment', { segment: speed, ramp }))
         expect(parseProject(serializeProject(opened))).toEqual(opened)
@@ -1294,8 +1294,8 @@ describe('speeds of a project file', () => {
     for (const edit of edits) if (edit.kind === 'bike') expect(isKnownBike(edit.bike), `modification ${String(edit.bike)}`).toBe(true)
   }
 
-  it('propriété : un aménagement inconnu refuse la modification et répare le tronçon, et le réseau vélo se calcule', () => {
-    fc.assert(
+  it('propriété : un aménagement inconnu refuse la modification et répare le tronçon, et le réseau vélo se calcule', async () => {
+    await fc.assert(
       fc.property(anyBike, bikeTarget, unit, roadClass, (bike, t, u, c) => {
         const text = fileWithBike(bike, u, t, { roadClass: c })
         if (t === 'edit' && !isKnownBike(bike)) {
@@ -1324,8 +1324,8 @@ describe('speeds of a project file', () => {
     }
   })
 
-  it('propriété : un projet aux aménagements connus garde ses tronçons et modifications', () => {
-    fc.assert(
+  it('propriété : un projet aux aménagements connus garde ses tronçons et modifications', async () => {
+    await fc.assert(
       fc.property(knownBike, knownBike, unit, roadClass, (segment, edit, u, c) => {
         const file = JSON.parse(fileWithBike(edit, u, 'edit', { roadClass: c }))
         const before = u === 'Secteur 1' ? file.project.sectors[0] : file.project.groups[0]
@@ -1337,8 +1337,8 @@ describe('speeds of a project file', () => {
     )
   })
 
-  it('propriété : un projet aux aménagements réparés, réécrit puis relu, est identique', () => {
-    fc.assert(
+  it('propriété : un projet aux aménagements réparés, réécrit puis relu, est identique', async () => {
+    await fc.assert(
       fc.property(anyBike, unit, anyClass, (bike, u, c) => {
         const file = JSON.parse(fileWithBike(bike, u, 'segment'))
         const holder = u === 'Secteur 1' ? file.project.sectors[0] : file.project.groups[0]
@@ -1351,14 +1351,14 @@ describe('speeds of a project file', () => {
     )
   })
 
-  it('propriété : réparer deux fois une sauvegarde donne le même résultat qu’une fois', () => {
+  it('propriété : réparer deux fois une sauvegarde donne le même résultat qu’une fois', async () => {
     const change = fc.oneof(
       anyBike.map((bike) => ({ kind: 'bike', segId: 0, ...keyed('bike', bike) })),
       anyValue.map((speed) => ({ kind: 'speed', segId: 0, ...keyed('speedKmh', speed) })),
       fc.tuple(anyClass, anyValue).map(([c, speed]) => ({ kind: 'add', segId: 1_000_000, from: 0, to: 1, via: [], lanes: 1, ...keyed('roadClass', c), ...keyed('speedKmh', speed) })),
     )
     const street = fc.tuple(anyBike, anyClass, anyValue).map(([bike, c, speed]) => ({ ...keyed('bike', bike), ...keyed('roadClass', c), ...keyed('speedKmh', speed) }))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(street, { maxLength: 4 }), fc.array(change, { maxLength: 6 }), (segments, edits) => {
         const saved = structuredClone({ network: { segments }, edits }) as unknown as Sector
         repairSavedSpeeds(saved)
@@ -1370,7 +1370,7 @@ describe('speeds of a project file', () => {
     )
   })
 
-  it('tout aménagement que l’application écrit est connu', () => {
+  it('tout aménagement que l’application écrit est connu', async () => {
     const offered = [.../\(\[([^\]]*)\] as BikeInfra\[\]\)/.exec(inspectorSource)![1].matchAll(/'([^']*)'/g)].map((m) => m[1])
     expect(offered.length).toBeGreaterThan(0)
     for (const bike of offered) expect(BIKES).toContain(bike)
@@ -1384,7 +1384,7 @@ describe('speeds of a project file', () => {
     const tag = fc.oneof(fc.constantFrom('lane', 'track', 'separate', 'share_busway', 'shared_lane', 'opposite_lane', 'no', ...Object.getOwnPropertyNames(Object.prototype)), fc.string())
     const highway = fc.constantFrom('cycleway', 'residential', 'primary', 'motorway')
     const keys = fc.constantFrom('cycleway', 'cycleway:both', 'cycleway:right', 'cycleway:left')
-    fc.assert(
+    await fc.assert(
       fc.property(highway, fc.dictionary(keys, tag), (value, tags) => {
         const imported = buildNetwork(
           { elements: [{ type: 'way', id: 1, nodes: [1, 2], geometry: [{ lat: 45.5, lon: -73.6 }, { lat: 45.5, lon: -73.595 }], tags: { ...tags, highway: value } }] },
@@ -1396,7 +1396,7 @@ describe('speeds of a project file', () => {
     )
   })
 
-  it('toute vitesse que l’application écrit est valide', () => {
+  it('toute vitesse que l’application écrit est valide', async () => {
     const offered = JSON.parse(/const SPEEDS = (\[[^\]]*\])/.exec(inspectorSource)![1]) as number[]
     const newStreet = Number(/kind: 'add',[^}]*speedKmh: (\d+)/.exec(mapViewSource)![1])
     expect(offered.length).toBeGreaterThan(0)
@@ -1408,7 +1408,7 @@ describe('speeds of a project file', () => {
       fc.tuple(fc.integer({ min: 0, max: 1000 }), fc.constantFrom('', ' mph', ' km/h', ' kmh')).map(([n, u]) => `${n}${u}`),
       fc.constantFrom('CA:urban', 'CA:rural', 'CA:QC:urban', 'CA:QC:rural', 'walk'),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(tag, (value) => {
         const speed = parseMaxspeed(value)
         expect(speed === null || valid(speed), value).toBe(true)
@@ -1445,9 +1445,9 @@ describe('project file with numbers or places it could not write back', () => {
   const containers = (v: unknown): Record<string, unknown>[] =>
     typeof v === 'object' && v !== null ? [v as Record<string, unknown>, ...Object.values(v).flatMap(containers)] : []
 
-  it('propriété : un nombre non fini, à n’importe quel chemin, fait refuser le fichier', () => {
+  it('propriété : un nombre non fini, à n’importe quel chemin, fait refuser le fichier', async () => {
     // Replaces an existing value or adds an unknown one, then buries the number under more levels.
-    fc.assert(
+    await fc.assert(
       fc.property(fc.nat(), fc.nat(), fc.boolean(), tooBig, fc.array(fc.boolean(), { maxLength: 5 }), (at, pick, add, number, wraps) => {
         const saved = rich()
         const all = containers(saved)
@@ -1488,7 +1488,7 @@ describe('project file with numbers or places it could not write back', () => {
     { weight: 1, arbitrary: fc.array(coordinate, { maxLength: 1 }) },
   )
 
-  it('propriété : un fichier ouvert revient identique après enregistrement, sinon il est refusé', () => {
+  it('propriété : un fichier ouvert revient identique après enregistrement, sinon il est refusé', async () => {
     const countSite = { id: 'csv:a', source: 'csv', name: 'a', lon: 0, lat: 0, target: 'node', hourly: {}, daily: null, year: null }
     const parts = fc.record({
       points: fc.array(point, { maxLength: 3 }),
@@ -1504,7 +1504,7 @@ describe('project file with numbers or places it could not write back', () => {
       inParams: unchecked,
     })
     vi.stubEnv('VITE_SECTOR_GROUPS', '1')
-    fc.assert(
+    await fc.assert(
       fc.property(parts, ({ points, speed, ramp, copies, missing, extraKey, odValue, activeId, inSector, inEdit, inParams }) => {
         const saved = rich() as unknown as { sectors: Record<string, any>[]; groups: Record<string, any>[]; activeId: unknown; params: unknown }
         const [first] = saved.sectors
@@ -1532,9 +1532,9 @@ describe('project file with numbers or places it could not write back', () => {
     vi.unstubAllEnvs()
   })
 
-  it('propriété : un fichier écrit par l’application s’ouvre, même avec Infinity ou NaN en mémoire', () => {
+  it('propriété : un fichier écrit par l’application s’ouvre, même avec Infinity ou NaN en mémoire', async () => {
     const number = fc.constantFrom(Infinity, -Infinity, NaN, -0, 1.5)
-    fc.assert(
+    await fc.assert(
       fc.property(number, number, number, number, number, (inNode, inEdit, inSector, inParams, inPoint) => {
         const saved = rich() as unknown as { sectors: Record<string, any>[]; params: unknown }
         const [first] = saved.sectors
@@ -1595,8 +1595,8 @@ describe('project file with numbers or places it could not write back', () => {
     beforeEach(() => vi.stubEnv('VITE_SECTOR_GROUPS', '1'))
     afterEach(() => vi.unstubAllEnvs())
 
-    it('propriété : à chacun des endroits non vérifiés, le fichier est refusé ou le projet se copie et s’écrit', () => {
-      fc.assert(
+    it('propriété : à chacun des endroits non vérifiés, le fichier est refusé ou le projet se copie et s’écrit', async () => {
+      await fc.assert(
         fc.property(fc.nat(places.length - 1), fc.boolean(), levels, fc.boolean(), (place, inGroup, n, inArray) => {
           expectRefusedOrKept(textAt(place, inGroup, n, inArray))
         }),
@@ -1604,8 +1604,8 @@ describe('project file with numbers or places it could not write back', () => {
       )
     })
 
-    it('propriété : à n’importe quel chemin, même résultat', () => {
-      fc.assert(
+    it('propriété : à n’importe quel chemin, même résultat', async () => {
+      await fc.assert(
         fc.property(fc.nat(), fc.nat(), fc.boolean(), levels, fc.boolean(), (at, pick, add, n, inArray) => {
           const text = textWith((saved) => {
             const all = containers(saved)
@@ -1663,8 +1663,8 @@ describe('project file saved between the GTFS import and the context', () => {
   const routes = fc.array(route, { maxLength: 5 }).map((list) => list.map((r, i): GtfsRoute => ({ ...r, id: `R${i}` })))
   const far: GtfsRoute = { id: 'R24', shortName: '24', longName: '', passagesByHour: new Array(24).fill(1), minPerKm: null, stops: [[-73.6, 45.501], [-73.5985, 45.501]] }
 
-  it('gives the same lines and the same notice as without saving', () => {
-    fc.assert(
+  it('gives the same lines and the same notice as without saving', async () => {
+    await fc.assert(
       fc.property(routes, (list) => {
         const before = imported(list)
         expect(timetables(reopened(structuredClone(before)))).toEqual(timetables(before))
@@ -1764,7 +1764,7 @@ describe('project file saved between the GTFS import and the context', () => {
     }
   })
 
-  it('leaves the timetables absent or whole, whatever the file holds in their place', () => {
+  it('leaves the timetables absent or whole, whatever the file holds in their place', async () => {
     const valid = imported([far]).gtfs!
     const field = fc.constantFrom(...fields)
     const gtfs = fc.oneof(
@@ -1772,7 +1772,7 @@ describe('project file saved between the GTFS import and the context', () => {
       field.map((key) => without(valid, key)),
       fc.tuple(field, fc.jsonValue({ maxDepth: 2 })).map(([key, value]) => ({ ...valid, [key]: value })),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(gtfs, (value) => expectUsable(reopened({ ...imported([far]), gtfs: value }))),
       { numRuns: 500, examples: [[{}], [{ ...valid, matched: -1 }], [{ ...valid, created: 0.5 }], [{ ...valid, unmatched: [24] }]] },
     )
@@ -1812,16 +1812,16 @@ describe('project file saved between the GTFS import and the context', () => {
     )
   }
 
-  it('leaves the timetable of a line absent or readable, whatever the file holds in its place', () => {
+  it('leaves the timetable of a line absent or readable, whatever the file holds in its place', async () => {
     const valid = withLine().transitLines[0].gtfs!
-    fc.assert(
+    await fc.assert(
       fc.property(anyTimetable(), (value) => expectLinesUsable(reopened(lineWith(value)))),
       { numRuns: 500, examples: [[{}], ['x'], [0], [[]], [null], [{ ...valid, passagesByHour: new Array(24).fill(-5) }], [{ ...valid, minPerKm: -1 }]] },
     )
   })
 
-  it('keeps 1 000 000 passages in an hour and drops the timetable just above, on a line and on a kept route', () => {
-    fc.assert(
+  it('keeps 1 000 000 passages in an hour and drops the timetable just above, on a line and on a kept route', async () => {
+    await fc.assert(
       fc.property(fc.nat(23), fc.double({ min: 1e6, minExcluded: true, noNaN: true, noDefaultInfinity: true }), (hour, above) => {
         const at = (series: number[], value: number) => series.map((x, h) => (h === hour ? value : x))
         const line = withLine().transitLines[0].gtfs!
@@ -1854,12 +1854,12 @@ describe('project file saved between the GTFS import and the context', () => {
     for (const { network: read } of [...opened.sectors, ...opened.groups!]) expect(read.transitLines).toStrictEqual([bare, { ...line, id: line.id - 1 }])
   })
 
-  it('keeps the timetable of any line the import sets, opened once or twice', () => {
+  it('keeps the timetable of any line the import sets, opened once or twice', async () => {
     const passages = fc.oneof(fc.constant(1e6), fc.double({ min: 0, max: 1e6, noNaN: true }))
     const pace = fc.double({ min: 0, noNaN: true, noDefaultInfinity: true })
     const timed = fc.record({ id: fc.string(), passagesByHour: fc.array(passages, { minLength: 24, maxLength: 24 }), minPerKm: fc.option(pace) })
     const list = fc.array(fc.tuple(route, timed).map(([r, t]): GtfsRoute => ({ ...r, ...t })), { maxLength: 5 })
-    fc.assert(
+    await fc.assert(
       fc.property(list, fc.boolean(), (feed, contextLoaded) => {
         const before = applyGtfs({ ...testStreet, contextLoaded }, { serviceDate: '2026-01-06', routes: feed }, 'essai')
         const once = reopened(before)
@@ -1880,8 +1880,8 @@ describe('project file saved between the GTFS import and the context', () => {
     expect(places.every((i) => i < unmatched.length)).toBe(true)
   }
 
-  it('keeps the timetables of any import as they are, opened once or twice', () => {
-    fc.assert(
+  it('keeps the timetables of any import as they are, opened once or twice', async () => {
+    await fc.assert(
       fc.property(anyImport, (before) => {
         expectPlaces(before.gtfs!)
         const once = reopened(before)
@@ -1892,9 +1892,9 @@ describe('project file saved between the GTFS import and the context', () => {
     )
   })
 
-  it('keeps one place per kept route, inside the unmatched list, whatever places the file holds', () => {
+  it('keeps one place per kept route, inside the unmatched list, whatever places the file holds', async () => {
     const entry = fc.record({ unmatchedAt: fc.nat(3), createdBefore: fc.nat(3), ref: fc.constant('24'), name: fc.string(), gtfs: fc.constant(kept().gtfs) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.string(), { maxLength: 3 }), fc.array(entry, { maxLength: 4 }), (unmatched, waiting) => {
         const before = imported([far])
         expectPlaces(reopened({ ...before, gtfs: { ...before.gtfs, unmatched, waiting } }).gtfs!)
@@ -1902,18 +1902,18 @@ describe('project file saved between the GTFS import and the context', () => {
     )
   })
 
-  it('keeps the source, the described day and the import date when the context arrives', () => {
+  it('keeps the source, the described day and the import date when the context arrives', async () => {
     const origin = ({ source, serviceDate, importedAt }: NonNullable<ReturnType<typeof imported>['gtfs']>) => ({ source, serviceDate, importedAt })
-    fc.assert(
+    await fc.assert(
       fc.property(anyImport, (before) => {
         expect(origin(addContext(before, line24).gtfs!)).toStrictEqual(origin(before.gtfs!))
       }),
     )
   })
 
-  it('adds the context without error whatever the file holds in place of the kept routes', () => {
+  it('adds the context without error whatever the file holds in place of the kept routes', async () => {
     const entry = fc.record({ unmatchedAt: fc.nat(3), createdBefore: fc.nat(3), ref: fc.constant('24'), name: fc.string(), gtfs: fc.constant(kept().gtfs) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(fc.jsonValue({ maxDepth: 3 }), fc.array(entry)), (waiting) => {
         const before = imported([far])
         const after = addContext(reopened({ ...before, gtfs: { ...before.gtfs, waiting } }), line24)
@@ -1954,15 +1954,15 @@ describe('volumes et temps des autobus d’un projet ouvert', () => {
     expect(result.hours.every((h) => Number.isFinite(h.modes.transit.vehKm))).toBe(true)
   }
 
-  it('propriété : tout horaire gardé à l’ouverture donne des volumes d’autobus finis', () => {
-    fc.assert(
+  it('propriété : tout horaire gardé à l’ouverture donne des volumes d’autobus finis', async () => {
+    await fc.assert(
       fc.property(fc.oneof(day(rate), rate.map((v) => new Array<number>(24).fill(v))), (passages) => expectFiniteBuses(run(opened([line('1', passages)])))),
       { numRuns: 50, examples: [[new Array(24).fill(1e308)], [new Array(24).fill(1e6)]] },
     )
   })
 
-  it('propriété : tout busesPerHour accepté donne des volumes d’autobus finis', () => {
-    fc.assert(
+  it('propriété : tout busesPerHour accepté donne des volumes d’autobus finis', async () => {
+    await fc.assert(
       fc.property(rate, (value) => {
         const net = applyGtfs(town, { serviceDate: '2026-01-06', routes: [line('1', new Array(24).fill(1))] }, 'essai')
         const { gtfs: _bare, ...untimed } = net.transitLines[0]
@@ -1981,9 +1981,9 @@ describe('volumes et temps des autobus d’un projet ouvert', () => {
     )
   })
 
-  it('propriété : plusieurs lignes au maximum sur la même rue gardent volumes et temps finis', () => {
+  it('propriété : plusieurs lignes au maximum sur la même rue gardent volumes et temps finis', async () => {
     const atMost = fc.oneof({ weight: 3, arbitrary: fc.constant(1e6) }, { weight: 1, arbitrary: fc.double({ min: 0, max: 1e6, noNaN: true }) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(day(atMost), { minLength: 2, maxLength: 8 }), (series) => {
         const result = run(opened(series.map((passages, i) => line(`R${i}`, passages))))
         expect(finite(result.bus)).toBe(true)
@@ -1997,12 +1997,12 @@ describe('volumes et temps des autobus d’un projet ouvert', () => {
     )
   })
 
-  it('propriété : un minPerKm ou une fréquence extrême ne donne ni temps ni volume non fini', () => {
+  it('propriété : un minPerKm ou une fréquence extrême ne donne ni temps ni volume non fini', async () => {
     const huge = fc.oneof(fc.constantFrom(8e307, 1e308, Number.MAX_VALUE), fc.double({ min: 0, noNaN: true, noDefaultInfinity: true }))
     // A tiny frequency makes the wait as long as a huge pace makes the ride.
     const frequency = fc.oneof(fc.constantFrom(4, 2e-307, 5e-324), fc.double({ min: 0, max: 1e6, noNaN: true }))
     const weight = fc.constantFrom(0, 5e-324, DEFAULT_DEMAND.timeWeightPerMin)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.option(huge), frequency, weight, (minPerKm, perHour, timeWeightPerMin) => {
         // Many trips, so that their minutes add up.
         const params = { ...DEFAULT_DEMAND, timeWeightPerMin, tripsPer100m2Home: 1e4 }
@@ -2030,10 +2030,10 @@ describe('table des types d’usage du sol', () => {
   const withTable = (landuseKinds: unknown) => ({ ...project, params: { ...DEFAULT_DEMAND, landuseKinds } }) as unknown as Project
   const reopen = (landuseKinds: unknown) => parseProject(serializeProject(withTable(landuseKinds))).params.landuseKinds
 
-  it('rouvre à l’identique toute table obtenue par les actions de l’interface', () => {
+  it('rouvre à l’identique toute table obtenue par les actions de l’interface', async () => {
     // A row is picked by its position, so that removals and renames hit existing rows.
     const op = fc.record({ type: fc.constantFrom('add', 'remove', 'rename', 'kind'), row: fc.nat(), to: name, kind })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(op, { maxLength: 20 }), (ops) => {
         let edited: Table = DEFAULT_DEMAND.landuseKinds
         for (const o of ops) {
@@ -2051,8 +2051,8 @@ describe('table des types d’usage du sol', () => {
     )
   })
 
-  it('rouvre à l’identique toute table à noms quelconques et à types connus', () => {
-    fc.assert(
+  it('rouvre à l’identique toute table à noms quelconques et à types connus', async () => {
+    await fc.assert(
       fc.property(table, (saved) => {
         expect(Object.entries(reopen(saved))).toEqual(Object.entries(saved))
       }),
@@ -2060,8 +2060,8 @@ describe('table des types d’usage du sol', () => {
     )
   })
 
-  it('ne fait pas revenir une ligne retirée, et donne la table par défaut à un fichier sans table', () => {
-    fc.assert(
+  it('ne fait pas revenir une ligne retirée, et donne la table par défaut à un fichier sans table', async () => {
+    await fc.assert(
       fc.property(fc.subarray(Object.entries(DEFAULT_DEMAND.landuseKinds)), (rows) => {
         expect(Object.entries(reopen(Object.fromEntries(rows)))).toEqual(rows)
       }),
@@ -2071,8 +2071,8 @@ describe('table des types d’usage du sol', () => {
 
   const unknownKind = fc.oneof(fc.constantFrom<unknown>('zzz', 'toString', '__proto__', 3, null), fc.jsonValue()).filter((v) => !(kinds as unknown[]).includes(v))
 
-  it('refuse un type inconnu, sur une ligne par défaut ou ajoutée, avec le chemin de la ligne', () => {
-    fc.assert(
+  it('refuse un type inconnu, sur une ligne par défaut ou ajoutée, avec le chemin de la ligne', async () => {
+    await fc.assert(
       fc.property(table, name, unknownKind, (saved, row, bad) => {
         const broken = Object.fromEntries([...Object.entries(saved).filter(([k]) => k !== row), [row, bad]])
         expect(() => reopen(broken)).toThrow(`Paramètres du projet illisibles (landuseKinds.${row}).`)
@@ -2085,10 +2085,10 @@ describe('table des types d’usage du sol', () => {
     for (const bad of [[], ['other'], null, 'other', 3, true]) expect(() => reopen(bad)).toThrow('Paramètres du projet illisibles (landuseKinds).')
   })
 
-  it('répare la sauvegarde sans toucher aux lignes ni aux types connus, une seule fois suffit', () => {
+  it('répare la sauvegarde sans toucher aux lignes ni aux types connus, une seule fois suffit', async () => {
     const rows = fc.uniqueArray(fc.tuple(name, fc.oneof(kind, unknownKind)), { maxLength: 8, selector: ([k]) => k })
     const defaults = structuredClone(DEFAULT_DEMAND)
-    fc.assert(
+    await fc.assert(
       fc.property(rows, (entries) => {
         const params = { ...DEFAULT_DEMAND, landuseKinds: Object.fromEntries(entries) as Table }
         const before = structuredClone(Object.entries(params.landuseKinds))
@@ -2102,12 +2102,12 @@ describe('table des types d’usage du sol', () => {
     )
   })
 
-  it('reprend des défauts toute clé retirée d’une autre table d’hypothèses', () => {
+  it('reprend des défauts toute clé retirée d’une autre table d’hypothèses', async () => {
     const isTable = (v: unknown): v is object => typeof v === 'object' && v !== null && !Array.isArray(v)
     const keyPaths = (value: object, at: string[]): string[][] =>
       Object.entries(value).flatMap(([k, v]) => [...(at.length ? [[...at, k]] : []), ...(isTable(v) ? keyPaths(v, [...at, k]) : [])])
     const paths = keyPaths({ ...DEFAULT_DEMAND, landuseKinds: undefined }, [])
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...paths), (path) => {
         const params = structuredClone(DEFAULT_DEMAND)
         const holder = path.slice(0, -1).reduce<Record<string, unknown>>((o, k) => o[k] as Record<string, unknown>, params as unknown as Record<string, unknown>)
@@ -2171,8 +2171,8 @@ describe('project file with an edit that is not an object', () => {
     }
   })
 
-  it('propriété : un fichier accepté n’a que des objets dans chaque liste edits, les autres sont refusés', () => {
-    fc.assert(
+  it('propriété : un fichier accepté n’a que des objets dans chaque liste edits, les autres sont refusés', async () => {
+    await fc.assert(
       fc.property(mixed, mixed, (inSector, inGroup) => {
         const read = () => parseProject(serializeProject(withEdits(inSector, inGroup)))
         const faulty = !inSector.every(isEntry) ? 'Secteur 1' : !inGroup.every(isEntry) ? 'Groupe 1' : null
@@ -2187,8 +2187,8 @@ describe('project file with an edit that is not an object', () => {
     )
   })
 
-  it('propriété : la reprise de la sauvegarde retire ces entrées, garde les autres dans l’ordre, et une fois suffit', () => {
-    fc.assert(
+  it('propriété : la reprise de la sauvegarde retire ces entrées, garde les autres dans l’ordre, et une fois suffit', async () => {
+    await fc.assert(
       fc.property(mixed, mixed, (inSector, inGroup) => {
         const saved = structuredClone(withEdits(inSector, inGroup))
         for (const unit of [saved.sectors[0], saved.groups[0]]) {
@@ -2203,10 +2203,10 @@ describe('project file with an edit that is not an object', () => {
     )
   })
 
-  it('propriété : la reprise donne le même résultat appliquée deux fois, quelles que soient les modifications', () => {
+  it('propriété : la reprise donne le même résultat appliquée deux fois, quelles que soient les modifications', async () => {
     const damaged = fc.tuple(valid, fc.nat(), fc.jsonValue()).map(([edit, at, v]) => ({ ...edit, [Object.keys(edit)[at % Object.keys(edit).length]]: v }))
     const odd = fc.oneof(valid, junk, damaged, fc.record({ kind: fc.constantFrom('speed', 'add', 'bike'), speedKmh: fc.jsonValue(), roadClass: fc.jsonValue(), bike: fc.jsonValue() }, { requiredKeys: ['kind'] }))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(odd, { maxLength: 8 }), (edits) => {
         const unit = structuredClone(withEdits(edits, []).sectors[0])
         repairSavedSpeeds(unit)
@@ -2218,9 +2218,9 @@ describe('project file with an edit that is not an object', () => {
     )
   })
 
-  it('propriété : des modifications valides traversent l’écriture, la lecture et la reprise sans changement', () => {
+  it('propriété : des modifications valides traversent l’écriture, la lecture et la reprise sans changement', async () => {
     const list = fc.array(valid, { maxLength: 8 })
-    fc.assert(
+    await fc.assert(
       fc.property(list, list, (inSector, inGroup) => {
         const { sectors, groups } = parseProject(serializeProject(withEdits(inSector, inGroup)))
         for (const unit of [sectors[0], groups[0]]) repairSavedSpeeds(unit)
@@ -2268,9 +2268,9 @@ describe('stationnements hors rue d’un fichier projet', () => {
   const goodCapacity = fc.oneof(fc.nat(), fc.constantFrom(0, Number.MAX_SAFE_INTEGER, Number.MAX_VALUE))
   const goodLots = fc.array(lotWith(goodCapacity.map((capacity) => ({ capacity }))), { maxLength: 6 })
 
-  it('propriété : le fichier s’ouvre et chaque capacité est un entier fini, positif ou nul', () => {
+  it('propriété : le fichier s’ouvre et chaque capacité est un entier fini, positif ou nul', async () => {
     const examples = [{ capacity: '12' }, { capacity: -5 }, { capacity: 2.5 }, { capacity: null }, {}].map((c): [object[], object[]] => [[{ ...base, ...c }], [{ ...base, ...c }]])
-    fc.assert(
+    await fc.assert(
       fc.property(anyLots, anyLots, (inSector, inGroup) => {
         for (const lots of open(inSector, inGroup)) for (const lot of lots!) expect(isCapacity(lot.capacity)).toBe(true)
       }),
@@ -2315,8 +2315,8 @@ describe('stationnements hors rue d’un fichier projet', () => {
     expect(saved.parkingLots).toStrictEqual([zero, zero])
   })
 
-  it('propriété : des stationnements conformes traversent l’écriture et la lecture sans changement, id en double compris', () => {
-    fc.assert(
+  it('propriété : des stationnements conformes traversent l’écriture et la lecture sans changement, id en double compris', async () => {
+    await fc.assert(
       fc.property(goodLots, goodLots, (inSector, inGroup) => {
         expect(open(inSector, inGroup)).toStrictEqual([inSector, inGroup])
       }),
@@ -2325,8 +2325,8 @@ describe('stationnements hors rue d’un fichier projet', () => {
 
   const savedCapacity = fc.oneof(anyCapacity, fc.constantFrom(NaN, Infinity, -Infinity).map((capacity) => ({ capacity })))
 
-  it('propriété : la réparation garde le nombre, l’ordre, les id et les center, et une fois suffit', () => {
-    fc.assert(
+  it('propriété : la réparation garde le nombre, l’ordre, les id et les center, et une fois suffit', async () => {
+    await fc.assert(
       fc.property(fc.array(lotWith(savedCapacity), { maxLength: 6 }), (lots) => {
         const saved = { parkingLots: structuredClone(lots) as { id: number; center: number[]; capacity?: unknown }[] }
         repairParkingLots(saved)
@@ -2339,9 +2339,9 @@ describe('stationnements hors rue d’un fichier projet', () => {
     )
   })
 
-  it('propriété : une capacité finie de 0 ou plus est arrondie, toute autre vaut 0 estimé sans edited', () => {
+  it('propriété : une capacité finie de 0 ou plus est arrondie, toute autre vaut 0 estimé sans edited', async () => {
     const capacity = fc.oneof(savedCapacity, fc.double({ min: 0, noNaN: true }).map((v) => ({ capacity: v as unknown })))
-    fc.assert(
+    await fc.assert(
       fc.property(lotWith(capacity), (lot) => {
         const saved = { parkingLots: [structuredClone(lot)] }
         repairParkingLots(saved)
@@ -2391,9 +2391,9 @@ describe('stationnements hors rue d’un fichier projet', () => {
   const good = { ...base, capacity: 12, capacityEstimated: false, edited: true }
   const without = (...keys: string[]) => Object.fromEntries(Object.entries(good).filter(([key]) => !keys.includes(key)))
 
-  it('propriété : le fichier est refusé pour un id ou un center illisible, sinon chaque stationnement est un ParkingLot', () => {
+  it('propriété : le fichier est refusé pour un id ou un center illisible, sinon chaque stationnement est un ParkingLot', async () => {
     const examples = [without('center'), { ...good, kind: { toString: 1 } }, { ...good, access: { toString: 1 } }].map((lot): [object[], object[]] => [[lot], [lot]])
-    fc.assert(
+    await fc.assert(
       fc.property(jsonLots, jsonLots, (inSector, inGroup) => {
         const refused = !inSector.every(located) ? 'Secteur 1' : !inGroup.every(located) ? 'Groupe 1' : null
         if (refused) expect(() => open(inSector, inGroup)).toThrow(`${refused} : réseau illisible (parkingLots).`)
@@ -2460,9 +2460,9 @@ describe('stationnements hors rue d’un fichier projet', () => {
     { maxLength: 6 },
   )
 
-  it('propriété : la sauvegarde ne retire que les stationnements sans id ou center lisible, garde l’ordre, et une fois suffit', () => {
+  it('propriété : la sauvegarde ne retire que les stationnements sans id ou center lisible, garde l’ordre, et une fois suffit', async () => {
     const readable = (lot: unknown) => typeof lot === 'object' && lot !== null && !Array.isArray(lot) && located(lot as Record<string, unknown>)
-    fc.assert(
+    await fc.assert(
       fc.property(savedLots, (lots) => {
         const saved = { parkingLots: [...lots] as Record<string, unknown>[] }
         const kept = lots.filter(readable) as Record<string, unknown>[]
@@ -2480,13 +2480,13 @@ describe('stationnements hors rue d’un fichier projet', () => {
     )
   })
 
-  it('propriété : la réparation ne change rien aux stationnements d’un secteur importé', () => {
+  it('propriété : la réparation ne change rien aux stationnements d’un secteur importé', async () => {
     const tag = fc.oneof(fc.string(), fc.integer().map(String), fc.double().map(String))
     const named = fc.oneof(fc.string(), fc.constantFrom('toString', '__proto__', 'constructor'))
     const parking = fc.oneof(fc.constantFrom('surface', 'multi-storey', 'underground'), named)
     const tags = fc.record({ parking, access: named, capacity: tag, 'parking:levels': tag }, { requiredKeys: [] })
     const side = fc.double({ min: 1e-6, max: 0.005, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(tags, side, (drawn, d) => {
         const all = { amenity: 'parking', ...drawn } as Record<string, string>
         const geometry = [[0, 0], [0, d], [d, d], [d, 0], [0, 0]].map(([lat, lon]) => ({ lat: 45.5 + lat, lon: -73.6 + lon }))
@@ -2541,8 +2541,8 @@ describe('surface de plancher des immeubles d’un fichier projet', () => {
     return [buildings, buildings]
   })
 
-  it('propriété : une surface qui n’est pas un nombre fini, positif ou nul vaut 0 ; le reste, le nombre et l’ordre des immeubles ne changent pas', () => {
-    fc.assert(
+  it('propriété : une surface qui n’est pas un nombre fini, positif ou nul vaut 0 ; le reste, le nombre et l’ordre des immeubles ne changent pas', async () => {
+    await fc.assert(
       fc.property(anyBuildings, anyBuildings, (inSector, inGroup) => {
         expect(open(inSector, inGroup)).toStrictEqual([repaired(inSector), repaired(inGroup)])
       }),
@@ -2550,17 +2550,17 @@ describe('surface de plancher des immeubles d’un fichier projet', () => {
     )
   })
 
-  it('propriété : une surface finie, positive ou nulle reste identique', () => {
+  it('propriété : une surface finie, positive ou nulle reste identique', async () => {
     const good = fc.uniqueArray(buildingWith(fc.double({ min: 0, noNaN: true, noDefaultInfinity: true }).map((floorM2) => ({ floorM2 }))), { maxLength: 6, selector: (b) => (b as { id: number }).id })
-    fc.assert(
+    await fc.assert(
       fc.property(good, good, (inSector, inGroup) => {
         expect(open(inSector, inGroup)).toStrictEqual(written([inSector, inGroup]))
       }),
     )
   })
 
-  it('propriété : ouvrir, enregistrer puis rouvrir donne le même projet', () => {
-    fc.assert(
+  it('propriété : ouvrir, enregistrer puis rouvrir donne le même projet', async () => {
+    await fc.assert(
       fc.property(anyBuildings, anyBuildings, (inSector, inGroup) => {
         const opened = parseProject(serializeProject(withBuildings(inSector, inGroup)))
         expect(parseProject(serializeProject(opened))).toStrictEqual(opened)
@@ -2568,10 +2568,10 @@ describe('surface de plancher des immeubles d’un fichier projet', () => {
     )
   })
 
-  it('propriété : après l’ouverture, aucune zone n’a de logements ou d’activité négatifs ou illisibles', () => {
+  it('propriété : après l’ouverture, aucune zone n’a de logements ou d’activité négatifs ou illisibles', async () => {
     const bad = fc.constantFrom<unknown>(-1e6, -0.5, '500', 'abc', null, true, {}, [])
     const area = fc.oneof(fc.constant({}), fc.oneof(bad, fc.double({ min: 0, max: 1e9, noNaN: true })).map((floorM2) => ({ floorM2 })))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.uniqueArray(buildingWith(area), { minLength: 1, maxLength: 12, selector: (b) => (b as { id: number }).id }), (buildings) => {
         const read = parseProject(serializeProject(withBuildings(buildings, buildings))).sectors[0].network
         const net = { ...read, nodes: [{ lon: -73.6, lat: 45.5, gateway: false }] }
@@ -2652,8 +2652,8 @@ describe('immeubles illisibles d’un fichier projet', () => {
 
   const accepted = (list: unknown[]) => list.every(located) && new Set(list.map((b) => (b as { id: number }).id)).size === list.length
 
-  it('propriété : le fichier s’ouvre, réparé et prêt à calculer, ou est refusé pour ses immeubles', () => {
-    fc.assert(
+  it('propriété : le fichier s’ouvre, réparé et prêt à calculer, ou est refusé pour ses immeubles', async () => {
+    await fc.assert(
       fc.property(entries, entries, (inSector, inGroup) => {
         const refused = !accepted(inSector) ? 'Secteur 1' : !accepted(inGroup) ? 'Groupe 1' : null
         if (refused) {
@@ -2688,9 +2688,9 @@ describe('immeubles illisibles d’un fichier projet', () => {
     }
   })
 
-  it('propriété : un immeuble lisible reste identique, et l’ordre ne change pas', () => {
+  it('propriété : un immeuble lisible reste identique, et l’ordre ne change pas', async () => {
     const list = fc.uniqueArray(readable, { maxLength: 6, selector: (b) => b.id })
-    fc.assert(
+    await fc.assert(
       fc.property(list, list, (inSector, inGroup) => {
         const opened = open(inSector, inGroup)
         expect([opened.sectors[0].network.buildings, opened.groups![0].network.buildings]).toStrictEqual(JSON.parse(JSON.stringify([inSector, inGroup])))
@@ -2714,11 +2714,11 @@ describe('immeubles de même id', () => {
   const building = (id: number, floorM2 = 100) => ({ id, kind: 'residential', center: [-73.6, 45.5], floorM2, ring: [] })
   const distinct = fc.uniqueArray(fc.nat(1000), { maxLength: 8 }).map((ids) => ids.map((id, k) => building(id, k)))
 
-  it('propriété : un fichier qui répète un id d’immeuble est refusé, où que soient les deux, en secteur comme en groupe', () => {
+  it('propriété : un fichier qui répète un id d’immeuble est refusé, où que soient les deux, en secteur comme en groupe', async () => {
     const repeated = fc
       .tuple(distinct.filter((list) => list.length > 0), fc.nat(), fc.nat())
       .map(([list, which, at]) => list.toSpliced(at % (list.length + 1), 0, building(list[which % list.length].id, 999)))
-    fc.assert(
+    await fc.assert(
       fc.property(repeated, (buildings) => {
         expect(() => open({ buildings })).toThrow(new Error('Secteur 1 : réseau illisible (buildings).'))
         expect(() => open({}, { buildings })).toThrow(new Error('Secteur 2 : réseau illisible (buildings).'))
@@ -2727,15 +2727,15 @@ describe('immeubles de même id', () => {
     )
   })
 
-  it('propriété : des id tous différents sortent de la réparation avec les mêmes immeubles, dans le même ordre, et une fois suffit', () => {
-    fc.assert(
+  it('propriété : des id tous différents sortent de la réparation avec les mêmes immeubles, dans le même ordre, et une fois suffit', async () => {
+    await fc.assert(
       fc.property(distinct, (buildings) => {
         const saved = { buildings: structuredClone(buildings) }
         repairBuildings(saved)
         expect(saved.buildings).toStrictEqual(buildings)
       }),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.nat(3).map((id) => building(id)), { maxLength: 8 }), (buildings) => {
         const saved = { buildings: structuredClone(buildings) }
         repairBuildings(saved)
@@ -2746,8 +2746,8 @@ describe('immeubles de même id', () => {
     )
   })
 
-  it('propriété : le même immeuble dans deux secteurs et dans leur groupe reste accepté', () => {
-    fc.assert(
+  it('propriété : le même immeuble dans deux secteurs et dans leur groupe reste accepté', async () => {
+    await fc.assert(
       fc.property(distinct, (buildings) => {
         const { sectors, groups } = open({ buildings }, { buildings }, { buildings })
         for (const { network } of [...sectors, ...groups!]) expect(network.buildings).toStrictEqual(buildings)
@@ -2755,9 +2755,9 @@ describe('immeubles de même id', () => {
     )
   })
 
-  it('propriété : sur un réseau accepté, retirer un immeuble en enlève au plus un', () => {
+  it('propriété : sur un réseau accepté, retirer un immeuble en enlève au plus un', async () => {
     const drawn = fc.array(fc.nat(5).map((id) => building(id)), { maxLength: 6 })
-    fc.assert(
+    await fc.assert(
       fc.property(drawn, fc.nat(5), (buildings, buildingId) => {
         let read: Sector['network']
         try {
@@ -2773,9 +2773,9 @@ describe('immeubles de même id', () => {
     )
   })
 
-  it('propriété : deux stationnements de même id restent tous les deux, à l’ouverture et à la reprise', () => {
+  it('propriété : deux stationnements de même id restent tous les deux, à l’ouverture et à la reprise', async () => {
     const lot = (id: number, capacity: number) => ({ id, kind: 'surface', access: '', center: [-73.6, 45.5], capacity, capacityEstimated: false })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.nat(1000), fc.nat(500), fc.nat(500), (id, a, b) => {
         const parkingLots = [lot(id, a), lot(id, b)]
         const { sectors, groups } = open({ parkingLots }, {}, { parkingLots })
@@ -2893,8 +2893,8 @@ describe('champs des modifications', () => {
     for (const target of FIELDS) for (const v of BAD) check(target, v)
   })
 
-  it('propriété : ni applyEdits, ni describeEdit, ni remapEdits ne lèvent sur ce qui est gardé, quelle que soit la valeur d’un champ', () => {
-    fc.assert(fc.property(fc.constantFrom(...FIELDS), value, check), { numRuns: 300 })
+  it('propriété : ni applyEdits, ni describeEdit, ni remapEdits ne lèvent sur ce qui est gardé, quelle que soit la valeur d’un champ', async () => {
+    await fc.assert(fc.property(fc.constantFrom(...FIELDS), value, check), { numRuns: 300 })
   })
 
   it('calcule ce qu’il garde, pour chaque champ de chaque sorte', () => {
@@ -2982,9 +2982,9 @@ describe('bornes des voies et des feux d’une modification', () => {
     ),
   )
 
-  it('propriété : hors bornes, le fichier est refusé, et la reprise retire la modification ou remet la nouvelle rue à 1 voie', () => {
+  it('propriété : hors bornes, le fichier est refusé, et la reprise retire la modification ou remet la nouvelle rue à 1 voie', async () => {
     const others = [{ kind: 'rename', segId: 0, name: 'Rue B' }, { kind: 'close', segId: 1 }]
-    fc.assert(
+    await fc.assert(
       fc.property(street, badChange, (s, bad) => {
         const streets = streetsOf(s)
         const edit = JSON.parse(JSON.stringify(bad(widestOf(streets))))
@@ -3001,12 +3001,12 @@ describe('bornes des voies et des feux d’une modification', () => {
     )
   })
 
-  it('propriété : toute suite de clics sur les voies et le sens reste acceptée', () => {
+  it('propriété : toute suite de clics sur les voies et le sens reste acceptée', async () => {
     // The two buttons of the inspector, as it disables them and writes their change.
     expect(inspectorSource).toContain("disabled={lanes <= 1} onClick={() => addEdit({ kind: 'lanes', segId: sg.ref, lanes: lanes - 1 })}")
     expect(inspectorSource).toContain("disabled={lanes >= Math.max(lanes, ROAD_CLASSES[sg.roadClass].maxLanes)} onClick={() => addEdit({ kind: 'lanes', segId: sg.ref, lanes: lanes + 1 })}")
     const click = fc.constantFrom('+' as const, '-' as const, 'forward' as const, 'both' as const)
-    fc.assert(
+    await fc.assert(
       fc.property(street, fc.array(click, { maxLength: 14 }), (s, clicks) => {
         const streets = streetsOf(s)
         const edits: Edit[] = []
@@ -3030,14 +3030,14 @@ describe('bornes des voies et des feux d’une modification', () => {
     )
   })
 
-  it('propriété : toute valeur des curseurs de feu, tout plan importé et toute nouvelle rue restent acceptés', () => {
+  it('propriété : toute valeur des curseurs de feu, tout plan importé et toute nouvelle rue restent acceptés', async () => {
     expect(inspectorSource).toContain('min={40} max={150}')
     expect(inspectorSource).toContain('min={0.2} max={0.8}')
     expect(inspectorSource).toContain('min={0} max={MAX_LEFT_PHASE}')
     const newStreet = Number(/kind: 'add',[^}]*lanes: (\d+)/.exec(mapViewSource)![1])
     const streets = imported('residential', {})
     const between = (min: number, max: number) => fc.oneof(fc.constantFrom(min, max), fc.double({ min, max, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(between(40, 150), between(0.2, 0.8), fc.option(between(0, 0.3), { nil: undefined }), fc.integer({ min: 20, max: 80 }), (cycleS, mainGreenShare, left, pct) => {
         const plan = { kind: 'signal', node: 0, cycleS, mainGreenShare, ...(left === undefined ? {} : { leftPhaseShare: left }) }
         expectAccepted(streets, JSON.parse(JSON.stringify([plan, { ...plan, mainGreenShare: pct / 100 }, add(newStreet)])))
@@ -3058,8 +3058,8 @@ describe('bornes des voies et des feux d’une modification', () => {
     fc.record({ kind: fc.constant('add'), segId: fc.constant(1_000_002), from: ref, to: ref, roadClass: fc.constantFrom(...CLASSES, 'cycleway' as RoadClass), lanes: count, speedKmh: fc.constant(40) }),
   )
 
-  it('propriété : après des modifications acceptées, aucun nombre de voies n’est négatif', () => {
-    fc.assert(
+  it('propriété : après des modifications acceptées, aucun nombre de voies n’est négatif', async () => {
+    await fc.assert(
       fc.property(street, fc.array(accepted, { maxLength: 10 }), (s, list) => {
         const streets = streetsOf(s)
         const edits = JSON.parse(JSON.stringify(list)) as Edit[]
@@ -3073,11 +3073,11 @@ describe('bornes des voies et des feux d’une modification', () => {
     )
   })
 
-  it('propriété : avec un feu accepté, les parts de vert et de gauche restent entre 0 et 1 et le début est fini', () => {
+  it('propriété : avec un feu accepté, les parts de vert et de gauche restent entre 0 et 1 et le début est fini', async () => {
     const streets = imported('residential', {})
     const crossing = streets.nodes.findIndex((_, n) => streets.segments.filter((sg) => sg.from === n || sg.to === n).length === 4)
     const between = (min: number, max: number) => fc.oneof(fc.constantFrom(min, max), fc.double({ min, max, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(between(40, 150), between(0.2, 0.8), between(0, 0.3), (cycleS, mainGreenShare, leftPhaseShare) => {
         const edits: Edit[] = [{ kind: 'signal', node: crossing, cycleS, mainGreenShare, leftPhaseShare }]
         const approaches = signalApproaches(applyEdits(streets, edits)).get(crossing)!
@@ -3093,7 +3093,7 @@ describe('bornes des voies et des feux d’une modification', () => {
     )
   })
 
-  it('propriété : la reprise ne change rien à ce que le fichier accepte, le fichier accepte ce qu’elle garde, et une fois suffit', () => {
+  it('propriété : la reprise ne change rien à ce que le fichier accepte, le fichier accepte ce qu’elle garde, et une fois suffit', async () => {
     const edge = fc.constantFrom<unknown>(-1, 0, Number.MIN_VALUE, 0.2, 0.3, 0.8, 1, CLASS_LIMIT, CLASS_LIMIT + 0.5, CLASS_LIMIT + 1, 8, 12, 13, 39, 40, 150, 151, null, 'x')
     const value = fc.oneof(edge, fc.double(), fc.jsonValue())
     const any = fc.oneof(
@@ -3102,7 +3102,7 @@ describe('bornes des voies et des feux d’une modification', () => {
       value.map(add),
       fc.record({ kind: fc.constant('signal'), node: ref, cycleS: value, mainGreenShare: value, leftPhaseShare: value }, { requiredKeys: ['kind', 'node'] }),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(street, fc.array(any, { maxLength: 6 }), (s, list) => {
         const streets = streetsOf(s)
         const edits = JSON.parse(JSON.stringify(list)) as unknown[]
@@ -3199,12 +3199,12 @@ describe('voies et feux du réseau', () => {
         ...(within(leftPhaseShare, 0, 0.3) ? { leftPhaseShare } : {}),
       }))
 
-  it('propriété : à l’ouverture et à la reprise, la largeur de voie est absente ou un nombre de 2,4 à 4,8', () => {
+  it('propriété : à l’ouverture et à la reprise, la largeur de voie est absente ou un nombre de 2,4 à 4,8', async () => {
     const check = (widths: unknown[], read: ReturnType<typeof resumed>[]) => {
       const expected = withWidths(twoStreets([1, 1, 1, 1], []), widths).segments.map(repairedWidth)
       for (const net of read) expect(net.segments).toStrictEqual(expected)
     }
-    fc.assert(
+    await fc.assert(
       fc.property(widthOf(raw), widthOf(raw), (a, b) => {
         const net = written(withWidths(twoStreets([1, 1, 1, 1], []), [a, b]))
         const widths = (net.segments as Record<string, unknown>[]).map((sg) => sg.laneWidthM)
@@ -3213,18 +3213,18 @@ describe('voies et feux du réseau', () => {
       { examples: [[-10, -5.4], ['x', 3]], numRuns: 300 },
     )
     // Only the browser save can hold these.
-    fc.assert(
+    await fc.assert(
       fc.property(widthOf(saved), widthOf(saved), (a, b) => check([a, b], [resumed(withWidths(twoStreets([1, 1, 1, 1], []), [a, b]))])),
       { examples: [[NaN, Infinity], [-Infinity, undefined]], numRuns: 300 },
     )
   })
 
-  it('propriété : à l’ouverture et à la reprise, le stationnement est absent ou a deux côtés et une source connus', () => {
+  it('propriété : à l’ouverture et à la reprise, le stationnement est absent ou a deux côtés et une source connus', async () => {
     const check = (parkings: unknown[], read: ReturnType<typeof resumed>[]) => {
       const expected = withParkings(twoStreets([1, 1, 1, 1], []), parkings).segments.map(repairedParking)
       for (const net of read) expect(net.segments).toStrictEqual(expected)
     }
-    fc.assert(
+    await fc.assert(
       fc.property(parkingOf(raw), parkingOf(raw), (a, b) => {
         const net = written(withParkings(twoStreets([1, 1, 1, 1], []), [a, b]))
         check((net.segments as Record<string, unknown>[]).map((sg) => sg.parking), [...opened(net), resumed(net)])
@@ -3232,7 +3232,7 @@ describe('voies et feux du réseau', () => {
       { examples: [[{}, 'x'], [{ left: 'parallel' }, { left: 'diagonal', right: 'none', source: 'zzz' }], [{ source: 'edited' }, { left: 'none', right: 'perpendicular' }]], numRuns: 300 },
     )
     // Only the browser save can hold these.
-    fc.assert(
+    await fc.assert(
       fc.property(parkingOf(saved), parkingOf(saved), (a, b) => check([a, b], [resumed(withParkings(twoStreets([1, 1, 1, 1], []), [a, b]))])),
       { numRuns: 300 },
     )
@@ -3253,10 +3253,10 @@ describe('voies et feux du réseau', () => {
     return { ...net, segments: [...net.segments, closing] }
   }
 
-  it('propriété : un stationnement illisible donne les mêmes capacités qu’un stationnement absent', () => {
+  it('propriété : un stationnement illisible donne les mêmes capacités qu’un stationnement absent', async () => {
     const unreadable = parkingOf(raw).filter((p) => !('parking' in repairedParking(written({ parking: p }))))
     const bare = adjustedCapacities(resumed(written(signalled([1, 1, 1, 1], []))))
-    fc.assert(
+    await fc.assert(
       fc.property(unreadable, unreadable, (a, b) => {
         const net = written(signalled([1, 1, 1, 1], [a, b]))
         for (const read of [...opened(net), resumed(net)]) expect(adjustedCapacities(read)).toStrictEqual(bare)
@@ -3265,10 +3265,10 @@ describe('voies et feux du réseau', () => {
     )
   })
 
-  it('propriété : à double sens, chaque sens lit son côté droit de marche ; à sens unique, l’un ou l’autre côté compte', () => {
+  it('propriété : à double sens, chaque sens lit son côté droit de marche ; à sens unique, l’un ou l’autre côté compte', async () => {
     const lanes = fc.constantFrom([1, 1], [1, 0], [0, 1])
     const street = fc.tuple(lanes, writtenParking)
-    fc.assert(
+    await fc.assert(
       fc.property(street, street, (a, b) => {
         const streets = [a, b]
         const counts = streets.map(([c]) => c)
@@ -3287,7 +3287,7 @@ describe('voies et feux du réseau', () => {
     )
   })
 
-  it('propriété : après réparation, tout lien auto d’au moins 0,001 voie a une capacité finie au-dessus de 0, avec ou sans ajustement HCM', () => {
+  it('propriété : après réparation, tout lien auto d’au moins 0,001 voie a une capacité finie au-dessus de 0, avec ou sans ajustement HCM', async () => {
     const lanes = fc.oneof(fc.constant(0), fc.double({ min: 1e-3, noNaN: true, noDefaultInfinity: true }))
     const limited = (key: keyof typeof PARAM_LIMITS) => fc.double({ min: PARAM_LIMITS[key].min, max: PARAM_LIMITS[key].max, noNaN: true })
     const hcm = fc.record({
@@ -3296,7 +3296,7 @@ describe('voies et feux du réseau', () => {
       referenceLaneWidthM: limited('hcm.referenceLaneWidthM'),
       parkingManeuversPerHour: limited('hcm.parkingManeuversPerHour'),
     })
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.tuple(lanes, lanes, lanes, lanes),
         fc.tuple(widthOf(raw), widthOf(raw)),
@@ -3317,8 +3317,8 @@ describe('voies et feux du réseau', () => {
     )
   })
 
-  it('propriété : à l’ouverture d’un secteur et d’un groupe, voies illisibles à 0, largeurs, stationnements et feux illisibles réparés ou retirés, le reste identique', () => {
-    fc.assert(
+  it('propriété : à l’ouverture d’un secteur et d’un groupe, voies illisibles à 0, largeurs, stationnements et feux illisibles réparés ou retirés, le reste identique', async () => {
+    await fc.assert(
       fc.property(anyNet, (net) => {
         const expected = {
           segments: (net.segments as Record<string, unknown>[]).map(repairedWidth).map(repairedParking).map((sg: Record<string, unknown>) => ({ ...sg, lanesForward: readableLanes(sg.lanesForward) ? sg.lanesForward : 0, lanesBackward: readableLanes(sg.lanesBackward) ? sg.lanesBackward : 0 })),
@@ -3335,11 +3335,11 @@ describe('voies et feux du réseau', () => {
 
   const anyClass = fc.constantFrom(...(Object.keys(ROAD_CLASSES) as RoadClass[]))
 
-  it('propriété : à l’ouverture et à la reprise, une classe sans autos n’a ni voie d’auto ni voie de virage', () => {
+  it('propriété : à l’ouverture et à la reprise, une classe sans autos n’a ni voie d’auto ni voie de virage', async () => {
     const count = fc.oneof(fc.constantFrom(0, 1, 8), fc.double({ min: 0, noNaN: true, noDefaultInfinity: true }))
     const turns = fc.option(fc.record({ left: fc.nat(3), through: fc.nat(3), right: fc.nat(3), source: fc.constantFrom('osm', 'default', 'edit') }), { nil: undefined })
     const anyStreet = fc.record({ roadClass: anyClass, lanesForward: count, lanesBackward: count, turnLanesForward: turns, turnLanesBackward: turns })
-    fc.assert(
+    await fc.assert(
       fc.property(anyStreet, anyStreet, (a, b) => {
         const net = written(netOf([streetOf(0, a), streetOf(1, b)], []))
         const expected = (net.segments as Record<string, unknown>[]).map((sg) => {
@@ -3355,9 +3355,9 @@ describe('voies et feux du réseau', () => {
     )
   })
 
-  it('propriété : les voies écrites sur une piste cyclable ne relèvent pas la borne des modifications, et le projet ouvert se rouvre', () => {
+  it('propriété : les voies écrites sur une piste cyclable ne relèvent pas la borne des modifications, et le projet ouvert se rouvre', async () => {
     const lanes = fc.integer({ min: 1, max: 20 })
-    fc.assert(
+    await fc.assert(
       fc.property(lanes, lanes, lanes, (onPath, onStreet, asked) => {
         const net = netOf([streetOf(0, { roadClass: 'cycleway', lanesForward: onPath, lanesBackward: onPath }), streetOf(1, { lanesForward: onStreet, lanesBackward: onStreet })], [])
         const edits: Edit[] = [{ kind: 'lanes', segId: 1, lanes: asked }]
@@ -3378,12 +3378,12 @@ describe('voies et feux du réseau', () => {
     )
   })
 
-  it('propriété : un réseau écrit par l’import reste inchangé', () => {
+  it('propriété : un réseau écrit par l’import reste inchangé', async () => {
     const lanes = fc.oneof(fc.constant(0), fc.double({ min: 1, max: 40, noNaN: true }))
     const signal = fc.record({ node: fc.nat(2), cycleS: fc.constant(90), mainGreenShare: fc.constant(0.6), source: fc.constantFrom('osm', 'montreal') })
     // The import writes no field when it knows no width.
     const width = fc.option(fc.double({ min: 2.4, max: 4.8, noNaN: true }), { nil: undefined })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.tuple(lanes, lanes, lanes, lanes), fc.tuple(width, width), fc.tuple(writtenParking, writtenParking), fc.array(signal, { maxLength: 3 }), ([a, b, c, d], widths, parkings, signals) => {
         const net = written(withParkings(withWidths(twoStreets([a, b, c, d], signals), widths), parkings))
         for (const read of [...opened(net), resumed(net)]) expect({ segments: read.segments, signals: read.signals }).toStrictEqual({ segments: net.segments, signals: net.signals })
@@ -3392,8 +3392,8 @@ describe('voies et feux du réseau', () => {
     )
   })
 
-  it('propriété : la réparation est idempotente, et l’ouverture et la reprise donnent le même réseau', () => {
-    fc.assert(
+  it('propriété : la réparation est idempotente, et l’ouverture et la reprise donnent le même réseau', async () => {
+    await fc.assert(
       fc.property(anyNet, (net) => {
         const source = opened(net)[0]
         const once = resumed(net)
@@ -3404,14 +3404,14 @@ describe('voies et feux du réseau', () => {
     )
   })
 
-  it('propriété : après réparation et modifications acceptées, voies, capacités et volumes de bord finis et positifs ou nuls', () => {
+  it('propriété : après réparation et modifications acceptées, voies, capacités et volumes de bord finis et positifs ou nuls', async () => {
     const lanes = fc.oneof(saved, fc.constantFrom(1e36, Number.MAX_VALUE), fc.double({ min: 0, noNaN: true, noDefaultInfinity: true }))
     const change = fc.oneof(
       fc.record({ kind: fc.constant('lanes'), segId: fc.nat(1), lanes }),
       fc.record({ kind: fc.constant('direction'), segId: fc.nat(1), direction: fc.constantFrom('both', 'forward', 'backward') }),
       fc.record({ kind: fc.constant('add'), segId: fc.constant(1_000_000), from: fc.constant(0), to: fc.constant(2), roadClass: fc.constant('residential'), lanes, speedKmh: fc.constant(40) }),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(fc.tuple(lanes, lanes, lanes, lanes), fc.array(change, { maxLength: 4 }), fc.array(signalOf(saved), { maxLength: 3 }), (counts, edits, signals) => {
         const unit = { edits: structuredClone(edits), network: structuredClone(twoStreets(counts, signals)) } as unknown as Sector
         repairSavedSpeeds(unit)
@@ -3431,7 +3431,7 @@ describe('voies et feux du réseau', () => {
     )
   })
 
-  it('propriété : tout lien auto d’un fichier ou de la sauvegarde a une capacité et des voies au-dessus de 0', () => {
+  it('propriété : tout lien auto d’un fichier ou de la sauvegarde a une capacité et des voies au-dessus de 0', async () => {
     const positive = fc.oneof(fc.double({ min: 0, minExcluded: true, noNaN: true, noDefaultInfinity: true }), fc.double({ min: 0, minExcluded: true, max: 1e-3, noNaN: true }), fc.constantFrom(Number.MIN_VALUE, 1e-50, 1e-47, 1e-3, 1))
     const lanes = fc.oneof(fc.constant(0), positive)
     // A file refuses a change wider than the app can set: the top of that range is tested elsewhere.
@@ -3442,7 +3442,7 @@ describe('voies et feux du réseau', () => {
     )
     const stop = fc.record({ node: fc.constantFrom(1, 2), segIds: fc.subarray([0, 1]), yield: fc.boolean() })
     const parked = { left: 'parallel', right: 'parallel', source: 'osm' }
-    fc.assert(
+    await fc.assert(
       fc.property(fc.tuple(lanes, lanes, lanes, lanes), fc.array(change, { maxLength: 2 }), fc.array(signalOf(raw), { maxLength: 3 }), fc.array(stop, { maxLength: 2 }), fc.boolean(), ([a, b, c, d], drawn, signals, stops, parking) => {
         const edits = written(drawn)
         const extra = parking ? { parking: parked } : {}
@@ -3465,8 +3465,8 @@ describe('voies et feux du réseau', () => {
     )
   })
 
-  it('propriété : avec les feux réparés, parts de vert et de virage entre 0 et 1, début du vert fini', () => {
-    fc.assert(
+  it('propriété : avec les feux réparés, parts de vert et de virage entre 0 et 1, début du vert fini', async () => {
+    await fc.assert(
       fc.property(fc.array(signalOf(saved), { maxLength: 4 }), (signals) => {
         const read = resumed(twoStreets([1, 1, 1, 1], signals))
         for (const approaches of signalApproaches(applyEdits(read, [])).values()) {
@@ -3524,8 +3524,8 @@ describe('identifiants des tronçons d’un fichier de projet', () => {
     }),
   )
 
-  it('propriété : chaque tronçon ressort avec sa place pour identifiant, aussi après les coupes et les ajouts', () => {
-    fc.assert(
+  it('propriété : chaque tronçon ressort avec sa place pour identifiant, aussi après les coupes et les ajouts', async () => {
+    await fc.assert(
       fc.property(fc.array(anyId, { minLength: 1, maxLength: 6 }), unit, changes, (ids, u, edits) => {
         const read = unitOf(parseProject(fileWith(numbered(ids), u, edits)), u)
         expect(idsOf(read.network.segments)).toEqual(places(ids))
@@ -3544,9 +3544,9 @@ describe('identifiants des tronçons d’un fichier de projet', () => {
     }
   })
 
-  it('propriété : une entrée qui n’est pas un objet, à toute place, fait refuser le fichier', () => {
+  it('propriété : une entrée qui n’est pas un objet, à toute place, fait refuser le fichier', async () => {
     const notObject = fc.jsonValue().filter((v) => typeof v !== 'object' || v === null || Array.isArray(v))
-    fc.assert(
+    await fc.assert(
       fc.property(notObject, fc.nat({ max: 3 }), unit, (value, at, u) => {
         const streets = chain(3)
         const segments = streets.segments.toSpliced(at, 0, value as unknown as Record<string, unknown>)
@@ -3555,8 +3555,8 @@ describe('identifiants des tronçons d’un fichier de projet', () => {
     )
   })
 
-  it('propriété : un réseau numéroté par ses places ressort inchangé, et une seconde réparation ne change rien', () => {
-    fc.assert(
+  it('propriété : un réseau numéroté par ses places ressort inchangé, et une seconde réparation ne change rien', async () => {
+    await fc.assert(
       fc.property(fc.array(anyId, { maxLength: 6 }), unit, (ids, u) => {
         const written = fileWith(chain(ids.length), u)
         expect(unitOf(parseProject(written), u).network).toEqual(unitOf(JSON.parse(written).project, u).network)
@@ -3634,9 +3634,9 @@ describe('pedestrian crossings of a project file', () => {
     for (const network of networksOf(parseProject(fileWith(crossings)))) expect(network.crossings).toStrictEqual([bare, bare])
   })
 
-  it('propriété : le champ node d’un ancien fichier est retiré, quelle que soit sa valeur, sans avis', () => {
+  it('propriété : le champ node d’un ancien fichier est retiré, quelle que soit sa valeur, sans avis', async () => {
     const old = fc.array(fc.tuple(valid, fc.oneof(index, fc.jsonValue())), { maxLength: 6 })
-    fc.assert(
+    await fc.assert(
       fc.property(old, (list) => {
         const plain = list.map(([c]) => c)
         // Same file read with and without the field: nothing else differs, notices included.
@@ -3646,8 +3646,8 @@ describe('pedestrian crossings of a project file', () => {
     )
   })
 
-  it('propriété : toute valeur JSON dans les passages ouvre le fichier, qui se dessine et se résume', () => {
-    fc.assert(
+  it('propriété : toute valeur JSON dans les passages ouvre le fichier, qui se dessine et se résume', async () => {
+    await fc.assert(
       fc.property(anyCrossings, (crossings) => {
         for (const network of networksOf(parseProject(fileWith(crossings)))) {
           crossingFeatures(network.crossings, network.segments)
@@ -3657,8 +3657,8 @@ describe('pedestrian crossings of a project file', () => {
     )
   })
 
-  it('propriété : des passages valides ressortent identiques de l’écriture puis de la lecture', () => {
-    fc.assert(
+  it('propriété : des passages valides ressortent identiques de l’écriture puis de la lecture', async () => {
+    await fc.assert(
       fc.property(fc.array(valid, { maxLength: 6 }), (crossings) => {
         const opened = parseProject(fileWith(crossings))
         for (const network of networksOf(parseProject(serializeProject(opened)))) expect(network.crossings).toStrictEqual(crossings)
@@ -3666,8 +3666,8 @@ describe('pedestrian crossings of a project file', () => {
     )
   })
 
-  it('propriété : réparer deux fois donne le même résultat qu’une fois', () => {
-    fc.assert(
+  it('propriété : réparer deux fois donne le même résultat qu’une fois', async () => {
+    await fc.assert(
       fc.property(anyCrossings, (crossings) => {
         const holder = structuredClone({ crossings })
         repairCrossings(holder)
@@ -3678,10 +3678,10 @@ describe('pedestrian crossings of a project file', () => {
     )
   })
 
-  it('propriété : les entrées gardées conservent leur ordre, avec un point dessiné par entrée', () => {
+  it('propriété : les entrées gardées conservent leur ordre, avec un point dessiné par entrée', async () => {
     // Each entry carries its place, so the kept ones can be told apart.
     const marked = fc.array(entry, { maxLength: 8 }).map((list) => list.map((c, place) => (typeof c === 'object' && c !== null && !Array.isArray(c) ? { ...c, place } : c)))
-    fc.assert(
+    await fc.assert(
       fc.property(marked, (list) => {
         const readable = (c: unknown) => {
           const at = (c as { at?: unknown } | null)?.at
@@ -3840,8 +3840,8 @@ describe('références du réseau d’un fichier de projet', () => {
     }
   }
 
-  it('propriété : un fichier est refusé, ou ouvert avec des références dans le réseau et un calcul qui passe', () => {
-    fc.assert(
+  it('propriété : un fichier est refusé, ou ouvert avec des références dans le réseau et un calcul qui passe', async () => {
+    await fc.assert(
       fc.property(anyNetwork, unitName, (net, u) => {
         const read = tryOpen(net, u)
         if (!read) return
@@ -3868,8 +3868,8 @@ describe('références du réseau d’un fichier de projet', () => {
     ['rightOnRed[].node', (v) => ['rightOnRed', { node: v, allowed: true }], 3],
   ]
 
-  it.each(OUTSIDE)('propriété : %s hors du réseau retire l’entrée, comme si elle n’était pas écrite', (_, entry, length) => {
-    fc.assert(
+  it.each(OUTSIDE)('propriété : %s hors du réseau retire l’entrée, comme si elle n’était pas écrite', async (_, entry, length) => {
+    await fc.assert(
       fc.property(fc.oneof(fc.integer({ min: length, max: length + 3 }), fc.integer({ max: -1 })), unitName, (v, u) => {
         const [key, added] = entry(v)
         const net = base() as Record<string, any>
@@ -3880,9 +3880,9 @@ describe('références du réseau d’un fichier de projet', () => {
     )
   })
 
-  it('propriété : stops[].segIds et yieldSegIds ne gardent que les tronçons du réseau, dans leur ordre', () => {
+  it('propriété : stops[].segIds et yieldSegIds ne gardent que les tronçons du réseau, dans leur ordre', async () => {
     const ids = fc.array(fc.integer({ min: -3, max: 6 }), { maxLength: 6 })
-    fc.assert(
+    await fc.assert(
       fc.property(ids, ids, unitName, (segIds, yieldSegIds, u) => {
         const [stop] = open(set('stops', [{ node: 1, segIds, yieldSegIds }])(base()), u).network.stops
         const kept = (list: number[]) => list.filter((id) => id === 0 || id === 1)
@@ -3936,8 +3936,8 @@ describe('références du réseau d’un fichier de projet', () => {
   const isDegrees = (v: unknown) => typeof v === 'number' && Math.abs(v) <= 360
   const isNode = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v) && isDegrees((v as { lon?: unknown }).lon) && isDegrees((v as { lat?: unknown }).lat)
 
-  it('propriété : chaque nœud ouvert garde sa place et a une position, celle du fichier ou du bout d’un tronçon', () => {
-    fc.assert(
+  it('propriété : chaque nœud ouvert garde sa place et a une position, celle du fichier ou du bout d’un tronçon', async () => {
+    await fc.assert(
       fc.property(fc.array(anyNode, { minLength: 3, maxLength: 5 }), unitName, (nodes, u) => {
         const written = JSON.parse(JSON.stringify(nodes)) as unknown[]
         const read = open({ ...base(), nodes }, u).network
@@ -3955,9 +3955,9 @@ describe('références du réseau d’un fichier de projet', () => {
     )
   })
 
-  it('propriété : un gateway absent ou non booléen ne fait lever ni le calcul ni le rapport', () => {
+  it('propriété : un gateway absent ou non booléen ne fait lever ni le calcul ni le rapport', async () => {
     const gateway = fc.oneof(fc.constant<object>({}), fc.jsonValue().map((v) => ({ gateway: v })))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(gateway, { minLength: 3, maxLength: 3 }), unitName, (gateways, u) => {
         const net = base()
         const nodes = net.nodes.map(({ lon, lat }, i) => ({ lon, lat, ...gateways[i] }))
@@ -3967,7 +3967,7 @@ describe('références du réseau d’un fichier de projet', () => {
     )
   })
 
-  it('propriété : un réseau importé d’OpenStreetMap, d’un secteur ou d’un groupe, ressort inchangé', () => {
+  it('propriété : un réseau importé d’OpenStreetMap, d’un secteur ou d’un groupe, ressort inchangé', async () => {
     const grid = (i: number, j: number) => ({ id: 1 + i * 4 + j, lon: LON + (j - 1.5) * 0.002, lat: LAT + (i - 1.5) * 0.002 })
     const way = (id: number, points: ReturnType<typeof grid>[]) => ({ type: 'way' as const, id, nodes: points.map((p) => p.id), geometry: points.map(({ lon, lat }) => ({ lon, lat })), tags: { highway: 'residential' } })
     const line = [0, 1, 2, 3]
@@ -3976,7 +3976,7 @@ describe('références du réseau d’un fichier de projet', () => {
     const ban = fc.record({ i: fc.nat(3), j: fc.nat(3), restriction: fc.constantFrom('no_left_turn', 'only_straight_on') })
     const LISTS = ['nodes', 'segments', 'signals', 'stops', 'turnBans', 'rightOnRed'] as const
     const seen = new Set<string>()
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(sign, { maxLength: 6 }), fc.array(ban, { maxLength: 3 }), fc.boolean(), unitName, (signs, bans, grouped, u) => {
         const elements = [
           ...ways,
@@ -4021,8 +4021,8 @@ describe('date d’import du réseau d’un fichier de projet', () => {
   }
   const unitsOf = (p: Project) => [p.sectors[0], p.groups[0]]
 
-  it('propriété : toute date acceptée est un texte, un texte est gardé tel quel et le rapport se produit', () => {
-    fc.assert(
+  it('propriété : toute date acceptée est un texte, un texte est gardé tel quel et le rapport se produit', async () => {
+    await fc.assert(
       fc.property(date, (importedAt) => {
         const written = JSON.parse(JSON.stringify({ importedAt })).importedAt as unknown
         for (const unit of unitsOf(open(importedAt))) {
@@ -4036,8 +4036,8 @@ describe('date d’import du réseau d’un fichier de projet', () => {
     )
   })
 
-  it('propriété : rouvrir un projet ouvert puis réécrit ne change plus la date', () => {
-    fc.assert(
+  it('propriété : rouvrir un projet ouvert puis réécrit ne change plus la date', async () => {
+    await fc.assert(
       fc.property(date, (importedAt) => {
         const read = open(importedAt)
         const again = parseProject(serializeProject(read))
@@ -4097,8 +4097,8 @@ describe('voies réservées aux autobus d’un fichier projet', () => {
     }
   }
 
-  it('propriété : un fichier ouvert ne garde de voies d’autobus que lisibles et sur une rue ouverte aux autos', () => {
-    fc.assert(
+  it('propriété : un fichier ouvert ne garde de voies d’autobus que lisibles et sur une rue ouverte aux autos', async () => {
+    await fc.assert(
       fc.property(streetsWith(written), (segments) => {
         for (const unit of unitsOf(open(segments))) expectValid(unit)
       }),
@@ -4106,17 +4106,17 @@ describe('voies réservées aux autobus d’un fichier projet', () => {
     )
   })
 
-  it('propriété : une sauvegarde du navigateur réparée de même', () => {
-    fc.assert(
+  it('propriété : une sauvegarde du navigateur réparée de même', async () => {
+    await fc.assert(
       fc.property(streetsWith(saved), (segments) => expectValid(repairedSave(segments))),
       { examples: [[[streetOf('cycleway', 1, 1)]], [[streetOf('residential', NaN, Infinity)]]] },
     )
   })
 
-  it('propriété : sur une rue ouverte aux autos, une valeur finie de 0 ou plus ou un champ absent reste tel quel', () => {
+  it('propriété : sur une rue ouverte aux autos, une valeur finie de 0 ou plus ou un champ absent reste tel quel', async () => {
     const value = fc.oneof(fc.constant(MISSING), count)
     const street = fc.tuple(fc.constantFrom(...OPEN), value, value).map(([c, f, b]) => streetOf(c, f, b))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(street, { minLength: 1, maxLength: 4 }), (segments) => {
         for (const unit of [...unitsOf(open(segments)), repairedSave(segments)]) {
           // JSON writes `-0` as `0`: both are the same lane count.
@@ -4127,8 +4127,8 @@ describe('voies réservées aux autobus d’un fichier projet', () => {
     )
   })
 
-  it('propriété : une seconde réparation et une réouverture ne changent rien', () => {
-    fc.assert(
+  it('propriété : une seconde réparation et une réouverture ne changent rien', async () => {
+    await fc.assert(
       fc.property(streetsWith(written), streetsWith(saved), (inFile, inSave) => {
         const opened = open(inFile)
         expect(parseProject(serializeProject(opened))).toEqual(opened)
@@ -4140,13 +4140,13 @@ describe('voies réservées aux autobus d’un fichier projet', () => {
     )
   })
 
-  it('propriété : les voies d’autobus lues d’OpenStreetMap ressortent identiques, et aucune sans autos', () => {
+  it('propriété : les voies d’autobus lues d’OpenStreetMap ressortent identiques, et aucune sans autos', async () => {
     const highway = fc.constantFrom('cycleway', 'residential', 'primary', 'secondary', 'tertiary', 'motorway')
     const lanes = fc.oneof(fc.constantFrom('lane', 'opposite_lane', 'no', '0', '-1', '1e999'), fc.nat(9).map(String), fc.string())
     const keys = fc.constantFrom('busway', 'busway:both', 'busway:right', 'busway:left', 'lanes:bus', 'lanes:bus:forward', 'lanes:bus:backward')
     const oneway = fc.constantFrom('yes', 'no', '-1')
-    fc.assert(
-      fc.property(highway, oneway, fc.dictionary(keys, lanes), (value, direction, tags) => {
+    await fc.assert(
+      fc.property(highway, oneway, fc.dictionary<string, string>(keys, lanes), (value, direction, tags) => {
         const imported = buildNetwork(
           { elements: [{ type: 'way', id: 1, nodes: [1, 2], geometry: [{ lat: 45.5, lon: -73.6 }, { lat: 45.5, lon: -73.595 }], tags: { ...tags, oneway: direction, highway: value } }] },
           [-73.61, 45.49, -73.59, 45.51],
@@ -4194,8 +4194,8 @@ describe('noms de rue', () => {
     for (const segments of open([entry])) expect(segments[0].name).toBe('')
   })
 
-  it('propriété : après lecture, chaque nom est un texte que les infobulles échappent', () => {
-    fc.assert(
+  it('propriété : après lecture, chaque nom est un texte que les infobulles échappent', async () => {
+    await fc.assert(
       fc.property(anyNames, (names) => {
         for (const segments of open(names)) {
           for (const { name } of segments) {
@@ -4208,8 +4208,8 @@ describe('noms de rue', () => {
     )
   })
 
-  it('propriété : un nom textuel reste identique, et relire le projet réécrit ne change plus rien', () => {
-    fc.assert(
+  it('propriété : un nom textuel reste identique, et relire le projet réécrit ne change plus rien', async () => {
+    await fc.assert(
       fc.property(anyNames, (names) => {
         const read = parseProject(fileWith(names))
         for (const segments of streetsOf(read)) {
@@ -4221,8 +4221,8 @@ describe('noms de rue', () => {
     )
   })
 
-  it('propriété : réparer les noms ne retire ni ne déplace aucun tronçon', () => {
-    fc.assert(
+  it('propriété : réparer les noms ne retire ni ne déplace aucun tronçon', async () => {
+    await fc.assert(
       fc.property(anyNames, (names) => {
         // `wayId` marks each street, to tell one from another once read.
         const marked = names.map((entry, i) => ({ ...entry, id: 99, wayId: 100 + i }))
@@ -4279,9 +4279,9 @@ describe('lignes d’autobus illisibles', () => {
     fc.tuple(fc.integer({ min: -1_000_003, max: 3 }), fc.constantFrom('id', 'ref', 'name', 'wayIds', 'gtfs'), fc.jsonValue()).map(([id, field, value]) => line(id, { gtfs: timetable, [field]: value })),
   )
 
-  it('propriété : après lecture, le calcul, l’import GTFS, l’arrivée du contexte et la carte ne lèvent pas', () => {
+  it('propriété : après lecture, le calcul, l’import GTFS, l’arrivée du contexte et la carte ne lèvent pas', async () => {
     const feed = { serviceDate: '2026-01-06', routes: [{ ...timetable, id: 'R', shortName: '24', longName: '' }] as unknown as GtfsRoute[] }
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(anyLine, { maxLength: 4 }), (lines) => {
         for (const net of open(lines)) {
           busLines(applyEdits(net, []))
@@ -4297,8 +4297,8 @@ describe('lignes d’autobus illisibles', () => {
 
   const readable = fc.record({ id: fc.integer({ min: -1_000_003, max: 3 }), ref: fc.string(), name: fc.string(), wayIds: fc.array(fc.nat(), { maxLength: 3 }) }, { noNullPrototype: true })
 
-  it('propriété : les lignes lisibles d’id distincts restent identiques et dans leur ordre, et relire ne change rien', () => {
-    fc.assert(
+  it('propriété : les lignes lisibles d’id distincts restent identiques et dans leur ordre, et relire ne change rien', async () => {
+    await fc.assert(
       fc.property(fc.uniqueArray(readable, { selector: (l) => l.id, maxLength: 6 }), fc.array(fc.tuple(fc.nat(6), fc.constantFrom(null, {}, 'x')), { maxLength: 3 }), (lines, junk) => {
         const mixed: unknown[] = [...lines]
         for (const [at, entry] of junk) mixed.splice(at, 0, entry)
@@ -4310,8 +4310,8 @@ describe('lignes d’autobus illisibles', () => {
     )
   })
 
-  it('propriété : les id des lignes ouvertes sont uniques, la première de chaque id gardée', () => {
-    fc.assert(
+  it('propriété : les id des lignes ouvertes sont uniques, la première de chaque id gardée', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 8 }), (ids) => {
         const lines = ids.map((id, i) => line(id, { name: `${i}` }))
         for (const net of open(lines)) expect(net.transitLines).toEqual(lines.filter((l, i) => ids.indexOf(l.id) === i))
@@ -4329,8 +4329,8 @@ describe('lignes d’autobus illisibles', () => {
   const anyCount = fc.record({ lines: fc.uniqueArray(countedLine, { selector: (l) => l.id }), matched: fc.nat(8), created: fc.nat(8) })
   const counted = (lines: [number, string, string][], matched: number) => [{ lines: lines.map(([id, routeId, damage]) => ({ id, routeId, damage })), matched, created: 0 }] as const
 
-  it('propriété : les comptes des lignes reliées et créées ne dépassent pas ce qui reste, et rouvrir ne les change plus', () => {
-    fc.assert(
+  it('propriété : les comptes des lignes reliées et créées ne dépassent pas ce qui reste, et rouvrir ne les change plus', async () => {
+    await fc.assert(
       fc.property(anyCount, ({ lines, matched, created }) => {
         const damaged = lines.map(({ id, routeId, damage }) => {
           if (damage === 'null') return null
@@ -4369,8 +4369,8 @@ describe('lignes d’autobus illisibles', () => {
     elements: refs.map((ref, i) => ({ ...line24.elements[0], id: 7 + i, tags: { route: 'bus', ref } })),
   }))
 
-  it('propriété : un import intact garde son compte à l’ouverture, avant comme après le contexte', () => {
-    fc.assert(
+  it('propriété : un import intact garde son compte à l’ouverture, avant comme après le contexte', async () => {
+    await fc.assert(
       fc.property(routes, relations, fc.boolean(), (list, osm, contextLoaded) => {
         const before = applyGtfs({ ...testStreet, contextLoaded: false }, { serviceDate: '2026-01-06', routes: list }, 'essai')
         const imported = contextLoaded ? addContext(before, osm) : before
@@ -4482,8 +4482,8 @@ describe('horaire illisible d’une ligne créée, avant le contexte', () => {
   const both = numbered([{ shortName: '25', stops: near }, { shortName: '', stops: near }, { shortName: '24', stops: far }, { shortName: '24', stops: near }])
   const bothDamaged: (keyof typeof DAMAGE)[] = ['line', 'empty', 'kept', 'kept', 'kept', 'kept']
 
-  it('propriété : au contexte, mêmes lignes et même avis que pour un flux sans les routes abîmées, ouvert une ou plusieurs fois', () => {
-    fc.assert(
+  it('propriété : au contexte, mêmes lignes et même avis que pour un flux sans les routes abîmées, ouvert une ou plusieurs fois', async () => {
+    await fc.assert(
       fc.property(feed, damages, osm, fc.integer({ min: 1, max: 3 }), (list, kinds, context, times) => {
         const { net, left } = damagedImport(list, kinds, times)
         expect(timetables(net, context)).toStrictEqual(timetables(imported(left), context))
@@ -4503,9 +4503,9 @@ describe('horaire illisible d’une ligne créée, avant le contexte', () => {
     expect(after.transitLines.find((l) => l.id === 7)!.gtfs!.routeId).toBe('R2')
   })
 
-  it('propriété : chaque route tirée porte les arrêts `near`, `far` ou `outside` eux-mêmes, pas une copie', () => {
+  it('propriété : chaque route tirée porte les arrêts `near`, `far` ou `outside` eux-mêmes, pas une copie', async () => {
     // `replayed`, below, compares them with ===.
-    fc.assert(
+    await fc.assert(
       fc.property(feed, (list) => {
         for (const { stops } of list) expect([near, far, outside]).toContain(stops)
       }),
@@ -4515,8 +4515,8 @@ describe('horaire illisible d’une ligne créée, avant le contexte', () => {
   // Read before any test runs.
   const untouched = structuredClone([near, far])
 
-  it('propriété : l’import GTFS, l’arrivée du contexte et le report ne modifient pas les arrêts partagés', () => {
-    fc.assert(
+  it('propriété : l’import GTFS, l’arrivée du contexte et le report ne modifient pas les arrêts partagés', async () => {
+    await fc.assert(
       fc.property(feed, osm, (list, context) => {
         const before = imported(list)
         carryGtfs(addContext(before, context), testStreet)
@@ -4527,13 +4527,13 @@ describe('horaire illisible d’une ligne créée, avant le contexte', () => {
     )
   })
 
-  it('propriété : chaque ligne créée avec un horaire et chaque route en attente est rejouée une fois, dans l’ordre du flux', () => {
+  it('propriété : chaque ligne créée avec un horaire et chaque route en attente est rejouée une fois, dans l’ordre du flux', async () => {
     // Without any street, every replayed route ends in the unmatched list, in the order of the replay.
     const label = (r: GtfsRoute) => [r.shortName, r.longName].filter(Boolean).join(' ')
     // A route on the street makes a line, one far from it waits if it has a number. The others get no line anyway.
     const replayed = (r: GtfsRoute) => r.stops === near || (r.stops === far && r.shortName !== '')
     const bare = { ...testStreet, segments: [], contextLoaded: true }
-    fc.assert(
+    await fc.assert(
       fc.property(feed, damages, (list, kinds) => {
         const { net, left } = damagedImport(list, kinds, 1)
         const { unmatched } = carryGtfs(net, bare).gtfs!
@@ -4553,8 +4553,8 @@ describe('numbers of 0 or more read from a project', () => {
   const value = fc.oneof(accepted, negative, fc.constantFrom<unknown>(Infinity, -Infinity, NaN, null, undefined, '', '3', true, [], [3], {}), fc.jsonValue())
   const LANES = ['lanesForward', 'lanesBackward', 'busLanesForward', 'busLanesBackward'] as const
 
-  it('propriété : voies, surface et minPerKm ne gardent qu’un nombre fini de 0 ou plus, et minPerKm aussi null', () => {
-    fc.assert(
+  it('propriété : voies, surface et minPerKm ne gardent qu’un nombre fini de 0 ou plus, et minPerKm aussi null', async () => {
+    await fc.assert(
       fc.property(value, (v) => {
         const kept = typeof v === 'number' && Number.isFinite(v) && v >= 0
         const segment: Record<string, unknown> = { roadClass: 'residential', ...Object.fromEntries(LANES.map((field) => [field, v])) }
@@ -4588,9 +4588,9 @@ describe('rue d’essai et relation de la ligne 24 partagées', () => {
   )
   const osm = fc.oneof(fc.constant(line24), fc.array(relation, { maxLength: 3 }).map((elements) => ({ elements })))
 
-  it('propriété : l’import GTFS, l’arrivée du contexte et le report ne modifient ni la rue ni la relation', () => {
+  it('propriété : l’import GTFS, l’arrivée du contexte et le report ne modifient ni la rue ni la relation', async () => {
     expect({ testStreet, line24 }).toStrictEqual(untouchedShared)
-    fc.assert(
+    await fc.assert(
       fc.property(feed, osm, (list, context) => {
         const before = applyGtfs(testStreet, list, 'essai')
         carryGtfs(addContext(before, context), testStreet)
@@ -4601,8 +4601,8 @@ describe('rue d’essai et relation de la ligne 24 partagées', () => {
     )
   })
 
-  it('propriété : `imported` donne le même réseau pour la même liste, sans modifier la liste ni la rue', () => {
-    fc.assert(
+  it('propriété : `imported` donne le même réseau pour la même liste, sans modifier la liste ni la rue', async () => {
+    await fc.assert(
       fc.property(feed, ({ routes }) => {
         const list = structuredClone(routes)
         const first = structuredClone(imported(routes))
@@ -4613,7 +4613,7 @@ describe('rue d’essai et relation de la ligne 24 partagées', () => {
     )
   })
 
-  it('propriété : `reopened` ne modifie ni le réseau reçu, ni le projet, le secteur et le réseau partagés', () => {
+  it('propriété : `reopened` ne modifie ni le réseau reçu, ni le projet, le secteur et le réseau partagés', async () => {
     // The shared network itself, an import before and after the context, and one whose lines or notice are unreadable.
     const net = fc.oneof(
       fc.constant(network),
@@ -4625,7 +4625,7 @@ describe('rue d’essai et relation de la ligne 24 partagées', () => {
         return { ...before, transitLines: before.transitLines.map((l) => ({ ...l, gtfs: { ...l.gtfs, passagesByHour: [] } })) }
       }),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(net, (value) => {
         const given = structuredClone(value)
         reopened(value)
@@ -4635,14 +4635,14 @@ describe('rue d’essai et relation de la ligne 24 partagées', () => {
     )
   })
 
-  it('propriété : `timetables` donne le même résultat pour le même réseau et le même contexte, sans les modifier', () => {
+  it('propriété : `timetables` donne le même résultat pour le même réseau et le même contexte, sans les modifier', async () => {
     // Before the context, after it, and saved then opened again.
     const net = fc.oneof(
       feed.map(({ routes }) => imported(routes)),
       fc.tuple(feed, osm).map(([{ routes }, context]) => addContext(imported(routes), context)),
       feed.map(({ routes }) => reopened(imported(routes))),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(net, osm, (value, context) => {
         const given = structuredClone({ value, context })
         const first = structuredClone(timetables(value, context))

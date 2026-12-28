@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CountSite, TurnResult } from '../engine/types'
 
@@ -36,7 +36,7 @@ describe('startApp', () => {
   it('propriété : l’attente rend la main avec les secteurs de la sauvegarde, en moins de 25 ms en médiane', async () => {
     const durations: number[] = []
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 1, max: 2 }), async (count) => {
+      fc.property(fc.integer({ min: 1, max: 2 }), async (count) => {
         const sectors = ['a', 'b'].slice(0, count).map((id) => ({ id, network: { contextLoaded: true, activityPoints: [] } }))
         idb.get.mockResolvedValue({ sectors, activeId: 'a', params: DEFAULT_DEMAND, calibrate: false })
         const start = performance.now()
@@ -61,7 +61,7 @@ describe('startApp', () => {
     // As many sectors left as the save holds: the wait would accept them.
     const stale = { sectors: ['x', 'y'], groups: ['z'], activeId: 'x' }
     await fc.assert(
-      fc.asyncProperty(left, save, async (before, { ids, grouped, last }) => {
+      fc.property(left, save, async (before, { ids, grouped, last }) => {
         useStore.setState({ sectors: before.sectors.map(unit), groups: before.groups.map((id) => ({ ...unit(id), members: [] })), activeId: before.activeId } as never)
         const activeId = ids[last ? ids.length - 1 : 0]
         const groups = grouped ? [{ ...unit('g'), members: ids }] : []
@@ -85,7 +85,7 @@ describe('startApp', () => {
       delay: fc.integer({ min: 0, max: 3600 }).filter((v) => v !== DEFAULT_DEMAND.levelCrossingDelayS),
     })
     await fc.assert(
-      fc.asyncProperty(save, async ({ ids, last, delay }) => {
+      fc.property(save, async ({ ids, last, delay }) => {
         useStore.setState({ params: DEFAULT_DEMAND })
         const activeId = ids[last ? ids.length - 1 : 0]
         const params = { ...DEFAULT_DEMAND, levelCrossingDelayS: delay }
@@ -192,7 +192,7 @@ describe('startApp', () => {
     })
     const usable = (v: unknown): v is number => typeof v === 'number' && v >= 5 && v <= 130
     await fc.assert(
-      fc.asyncProperty(value, value, value, value, async (segment, speed, add, calming) => {
+      fc.property(value, value, value, value, async (segment, speed, add, calming) => {
         idb.get.mockResolvedValue({
           sectors: [unit('a', segment, speed, add), unit('b', segment, speed, add)],
           groups: [{ ...unit('g', segment, speed, add), members: ['a', 'b'] }],
@@ -232,7 +232,7 @@ describe('startApp', () => {
       edits: [{ kind: 'add', segId: 1_000_000, from: 0, to: 1, via: [], roadClass: add, lanes: 1, speedKmh: speed }],
     })
     await fc.assert(
-      fc.asyncProperty(value, value, fc.constantFrom(0, 30), async (segment, add, speed) => {
+      fc.property(value, value, fc.constantFrom(0, 30), async (segment, add, speed) => {
         idb.get.mockResolvedValue({
           sectors: [unit('a', segment, add, speed), unit('b', segment, add, speed)],
           groups: [{ ...unit('g', segment, add, speed), members: ['a', 'b'] }],
@@ -289,7 +289,7 @@ describe('startApp', () => {
     const line = (id: number, fields: object = {}) => ({ id, ref: '1', name: 'Un', wayIds: [1], ...fields })
     const unit = (id: string, transitLines: unknown) => ({ id, members: ['a', 'b'], edits: [], network: { contextLoaded: true, activityPoints: [], segments: [], transitLines } })
     await fc.assert(
-      fc.asyncProperty(fc.jsonValue(), fc.constantFrom('id', 'wayIds', 'ref', 'name', 'ligne', 'liste'), async (value, field) => {
+      fc.property(fc.jsonValue(), fc.constantFrom('id', 'wayIds', 'ref', 'name', 'ligne', 'liste'), async (value, field) => {
         const lines = () => (field === 'liste' ? value : [line(1), field === 'ligne' ? value : line(2, { [field]: value }), line(1, { name: 'double' })])
         idb.get.mockResolvedValue({ sectors: [unit('a', lines()), unit('b', [line(3)])], groups: [unit('a+b', lines())], activeId: 'a', params: DEFAULT_DEMAND, calibrate: false })
         await startAndWait(2)
@@ -352,7 +352,7 @@ describe('startApp', () => {
     // The browser save holds more than JSON does: an undefined field, a Date.
     const value = fc.oneof(fc.constantFrom<unknown>(undefined, null, 0, new Date(0), ''), fc.string(), fc.anything())
     await fc.assert(
-      fc.asyncProperty(value, value, async (a, b) => {
+      fc.property(value, value, async (a, b) => {
         idb.get.mockResolvedValue({ sectors: [unit('a', a), unit('b', '2026-01-01')], groups: [unit('a+b', b)], activeId: 'a', params: DEFAULT_DEMAND, calibrate: false })
         await startAndWait(2)
         const { sectors, groups } = useStore.getState()
@@ -385,7 +385,7 @@ describe('startApp', () => {
       ],
     })
     await fc.assert(
-      fc.asyncProperty(value, value, fc.constantFrom('residential', 'cycleway'), async (segment, change, roadClass) => {
+      fc.property(value, value, fc.constantFrom('residential', 'cycleway'), async (segment, change, roadClass) => {
         idb.get.mockResolvedValue({
           sectors: [unit('a', roadClass, segment, change), unit('b', roadClass, segment, change)],
           groups: [{ ...unit('g', roadClass, segment, change), members: ['a', 'b'] }],
@@ -494,7 +494,7 @@ describe('startApp', () => {
         return { ...b, floorM2: typeof floorM2 === 'number' && Number.isFinite(floorM2) && floorM2 >= 0 ? floorM2 : 0 }
       })
     await fc.assert(
-      fc.asyncProperty(buildings, buildings, async (inSector, inGroup) => {
+      fc.property(buildings, buildings, async (inSector, inGroup) => {
         idb.get.mockResolvedValue({ sectors: [unit('a', inSector)], groups: [{ ...unit('g', inGroup), members: ['a'] }], activeId: 'a', params: DEFAULT_DEMAND, calibrate: false })
         await startAndWait(1)
         const { sectors, groups } = useStore.getState()
@@ -536,7 +536,7 @@ describe('startApp', () => {
     const unit = (id: string, entries: { id: number; readable: boolean }[]) => ({ id, network: { contextLoaded: true, activityPoints: [], segments: [], buildings: buildingsOf(entries) }, edits: [] })
     const first = [{ id: 0, readable: false }, { id: 0, readable: true }, { id: 0, readable: true }, { id: 1, readable: true }]
     await fc.assert(
-      fc.asyncProperty(list, list, list, async (a, b, g) => {
+      fc.property(list, list, list, async (a, b, g) => {
         idb.get.mockResolvedValue({ sectors: [unit('a', a), unit('b', b)], groups: [{ ...unit('g', g), members: ['a', 'b'] }], activeId: 'a', params: DEFAULT_DEMAND, calibrate: false })
         await startAndWait(2)
         const { sectors, groups } = useStore.getState()
@@ -558,7 +558,7 @@ describe('startApp', () => {
     const damaged = fc.tuple(fc.constantFrom('id', 'kind', 'landuse', 'center', 'floorM2', 'ring'), fc.anything()).map(([field, value]) => ({ ...good, [field]: value }))
     const list = fc.array(fc.oneof(damaged, fc.anything()).filter(near), { maxLength: 6 })
     await fc.assert(
-      fc.asyncProperty(list, async (buildings) => {
+      fc.property(list, async (buildings) => {
         const network = { contextLoaded: true, activityPoints: [], segments: [], transitLines: [], nodes: [{ lon: -73.6, lat: 45.5, gateway: false }], bbox: [-73.61, 45.49, -73.59, 45.51], buildings }
         idb.get.mockResolvedValue({ sectors: [{ id: 'a', network, edits: [] }], activeId: 'a', params: DEFAULT_DEMAND, calibrate: false })
         await startAndWait(1)
@@ -636,7 +636,7 @@ describe('startApp', () => {
     const broken = fc.oneof(fc.record({ from: end, to: end, coords: shape }).map((change) => ({ ...segment, ...change })), fc.constantFrom<unknown>(null, 5, {}))
     const edits = [{ kind: 'node', ref: 1_000_000, lon: -73.598, lat: 45.5, onSeg: 0 }, { kind: 'reshape', segId: 1, via: [] }]
     await fc.assert(
-      fc.asyncProperty(fc.array(broken, { minLength: 1, maxLength: 3 }), fc.integer({ min: -1, max: 5 }), fc.boolean(), async (streets, ref, noNode) => {
+      fc.property(fc.array(broken, { minLength: 1, maxLength: 3 }), fc.integer({ min: -1, max: 5 }), fc.boolean(), async (streets, ref, noNode) => {
         const network = {
           nodes: noNode ? [] : nodes,
           segments: [...structuredClone(streets), structuredClone(segment)],
@@ -729,7 +729,7 @@ describe('startApp', () => {
 
   it('propriété : la reprise ne change que les entrées de série négatives, secteurs et groupe', async () => {
     await fc.assert(
-      fc.asyncProperty(countSites, countSites, countSites, async (a, b, g) => {
+      fc.property(countSites, countSites, countSites, async (a, b, g) => {
         const { sectors, groups } = await resume(a, b, g)
         expect([sectors[0].sites, sectors[1].sites, groups[0].sites]).toStrictEqual([a, b, g].map(notCounted))
       }),
@@ -743,7 +743,7 @@ describe('startApp', () => {
     const sites = fc.oneof(junk, fc.array(fc.oneof(junk, fc.record({ hourly: maybeByKey, approaches: maybeByKey, turns: maybeByKey }, { requiredKeys: [] })), { maxLength: 4 }))
     const MALFORMED: unknown[] = [undefined, null, 'abc', 5, {}, [null], [5], [{}], [{ hourly: null }], [{ hourly: { car: null } }], [{ turns: { NBLT: 'abc' } }], [{ approaches: [null] }]]
     await fc.assert(
-      fc.asyncProperty(sites, sites, async (a, g) => {
+      fc.property(sites, sites, async (a, g) => {
         const { sectors, groups } = await resume(a, [], g)
         expect(sectors.map((s) => s.id)).toEqual(['a', 'b'])
         expect(groups).toHaveLength(1)
@@ -756,7 +756,7 @@ describe('startApp', () => {
     // `-0` is written `0`, the one difference allowed: both sides go through JSON.
     const written = (units: { sites: CountSite[] }[]) => JSON.parse(JSON.stringify(units.map((u) => u.sites)))
     await fc.assert(
-      fc.asyncProperty(countSites, async (sites) => {
+      fc.property(countSites, async (sites) => {
         const resumed = await resume(sites, sites, sites)
         const again = parseProject(serializeProject(resumed))
         expect(written([...again.sectors, ...again.groups!])).toStrictEqual(written([...resumed.sectors, ...resumed.groups]))
@@ -771,7 +771,7 @@ describe('startApp', () => {
     const match = fc.uniqueArray(fc.tuple(fc.nat(3), fc.constantFrom(...COMPASS)), { maxLength: 4, selector: ([slot]) => slot })
     const finiteOrNull = (values: (number | null)[]) => expect(values.filter((v) => v !== null && !Number.isFinite(v))).toEqual([])
     await fc.assert(
-      fc.asyncProperty(countSites, fc.array(match, { minLength: 4, maxLength: 4 }), volumes, fc.nat(23), async (saved, slots, v, hour) => {
+      fc.property(countSites, fc.array(match, { minLength: 4, maxLength: 4 }), volumes, fc.nat(23), async (saved, slots, v, hour) => {
         const { sites } = (await resume(saved, [], [])).sectors[0]
         const matches = sites.map((s, i) => ({ siteId: s.id, slots: slots[i].map(([slot]) => slot), directions: slots[i].map(([, d]) => d), distanceM: 1 }))
         const fits = fitSites(sites, matches, v)

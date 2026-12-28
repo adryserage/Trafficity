@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { BASE_PADDING, framePadding, leavesFreeZone, MIN_ZONE_SHARE, type MapPanel, type Side, underPanel } from './framePadding'
 
@@ -31,8 +31,8 @@ const scene = (reach: number, minSize = 1) =>
     }))
 
 describe('framePadding', () => {
-  it('keeps the framed zone clear of every panel', () => {
-    fc.assert(
+  it('keeps the framed zone clear of every panel', async () => {
+    await fc.assert(
       // Panels up to a quarter of the map on each side, on a map large enough for their gap: they always fit.
       fc.property(scene(0.25, 200), ({ width, height, panels }) => {
         const m = framePadding(width, height, panels)
@@ -45,8 +45,8 @@ describe('framePadding', () => {
     )
   })
 
-  it('always leaves a zone with a positive width and height, even under panels larger than the map', () => {
-    fc.assert(
+  it('always leaves a zone with a positive width and height, even under panels larger than the map', async () => {
+    await fc.assert(
       fc.property(scene(3), ({ width, height, panels }) => {
         const m = framePadding(width, height, panels)
         for (const side of SIDES) expect(m[side]).toBeGreaterThanOrEqual(0)
@@ -57,9 +57,9 @@ describe('framePadding', () => {
     )
   })
 
-  it('keeps at least the base margin on each side when the map has room for it', () => {
+  it('keeps at least the base margin on each side when the map has room for it', async () => {
     const roomy = Math.ceil((2 * BASE_PADDING) / (1 - MIN_ZONE_SHARE))
-    fc.assert(
+    await fc.assert(
       fc.property(scene(3, roomy), ({ width, height, panels }) => {
         const m = framePadding(width, height, panels)
         for (const side of SIDES) expect(m[side]).toBeGreaterThanOrEqual(BASE_PADDING - 1e-6)
@@ -68,8 +68,8 @@ describe('framePadding', () => {
     )
   })
 
-  it('never shrinks the margin of a side when a panel on that side grows', () => {
-    fc.assert(
+  it('never shrinks the margin of a side when a panel on that side grows', async () => {
+    await fc.assert(
       fc.property(scene(2), size, fc.constantFrom(...SIDES), share, share, ({ width, height, panels }, depth, side, extra, from) => {
         const grown = (d: number) => framePadding(width, height, [...panels, panel(width, height, side, d, from, 1)])[side]
         expect(grown(depth + extra * 1000)).toBeGreaterThanOrEqual(grown(depth) - 1e-6)
@@ -99,8 +99,8 @@ describe('framePadding with the legend open beside the street card', () => {
     ]
   }
 
-  it('aims at a zone under no panel, from the 580 px map up', () => {
-    fc.assert(
+  it('aims at a zone under no panel, from the 580 px map up', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 580, max: 3000 }), fc.integer({ min: 800, max: 2000 }), (width, height) => {
         const panels = measured(width, height)
         const m = framePadding(width, height, panels)
@@ -123,10 +123,10 @@ describe('framePadding with the legend open beside the street card', () => {
 })
 
 describe('underPanel', () => {
-  it('reports a box exactly when it shares a point inside a panel', () => {
+  it('reports a box exactly when it shares a point inside a panel', async () => {
     const at = fc.integer({ min: 0, max: 30 })
     const box = fc.tuple(at, at, at, at).map(([a, b, c, d]) => ({ left: Math.min(a, b), right: Math.max(a, b) + 1, top: Math.min(c, d), bottom: Math.max(c, d) + 1 }))
-    fc.assert(
+    await fc.assert(
       fc.property(box, box, (a, b) => {
         let shared = false
         for (let x = a.left; x < a.right; x++) for (let y = a.top; y < a.bottom; y++) shared ||= x >= b.left && x < b.right && y >= b.top && y < b.bottom
@@ -151,8 +151,8 @@ describe('leavesFreeZone', () => {
       return { width, height, padding, box }
     })
 
-  it('never reports a box, or a point, inside the free zone', () => {
-    fc.assert(
+  it('never reports a box, or a point, inside the free zone', async () => {
+    await fc.assert(
       fc.property(framed, fc.boolean(), ({ width, height, padding, box }, point) => {
         const b = point ? { ...box, right: box.left, bottom: box.top } : box
         expect(leavesFreeZone(b, width, height, padding)).toBe(false)
@@ -161,8 +161,8 @@ describe('leavesFreeZone', () => {
     )
   })
 
-  it('always reports a box, or a point, that goes past one side', () => {
-    fc.assert(
+  it('always reports a box, or a point, that goes past one side', async () => {
+    await fc.assert(
       fc.property(framed, fc.constantFrom(...SIDES), fc.double({ min: 0.001, max: 1000, noNaN: true }), fc.boolean(), ({ width, height, padding, box }, side, over, point) => {
         const b = point ? { ...box, right: box.left, bottom: box.top } : { ...box }
         const edge = { left: padding.left - over, right: width - padding.right + over, top: padding.top - over, bottom: height - padding.bottom + over }[side]

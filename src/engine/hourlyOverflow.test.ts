@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { activityAtHour, DEFAULT_DEMAND, hourShare } from './demand'
 import { clipOdMatrix, type OdMatrix } from './od'
@@ -107,8 +107,8 @@ describe('facteurs horaires de zone très grands', () => {
     expect(sim.demand.od!.covered.reduce((a, b) => a + b, 0)).toBe(2)
   })
 
-  it('propriété : les poids de l’animation sont finis, positifs ou nuls et jamais décroissants à chaque heure', () => {
-    fc.assert(
+  it('propriété : les poids de l’animation sont finis, positifs ou nuls et jamais décroissants à chaque heure', async () => {
+    await fc.assert(
       fc.property(accepted, fc.boolean(), factors, (params, covered, recalibration) => {
         const { demand } = run(params, covered ? od : undefined)
         for (const hour of HOURS) {
@@ -123,8 +123,8 @@ describe('facteurs horaires de zone très grands', () => {
     )
   })
 
-  it('propriété : les trajets et les volumes de la simulation sont finis et positifs ou nuls à chaque heure', () => {
-    fc.assert(
+  it('propriété : les trajets et les volumes de la simulation sont finis et positifs ou nuls à chaque heure', async () => {
+    await fc.assert(
       fc.property(accepted, fc.boolean(), (params, covered) => {
         const { car, carThrough, bike, bus, truck, hours, turns } = run(params, covered ? od : undefined).result
         finiteAndPositive({ car, carThrough, bike, bus, truck, hours, turns }, 'result')

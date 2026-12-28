@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { buildNetwork, type OverpassResponse } from './osm'
 import { parseHighway, ROAD_CLASSES } from './roadClasses'
@@ -32,8 +32,8 @@ describe('highway from OSM', () => {
     }
   })
 
-  it('gives null or one of our classes, and a ramp only for a `_link` road', () => {
-    fc.assert(
+  it('gives null or one of our classes, and a ramp only for a `_link` road', async () => {
+    await fc.assert(
       fc.property(highway, bicycle, (value, tags) => {
         const parsed = parseHighway(value, tags)
         if (parsed === null) return
@@ -46,8 +46,8 @@ describe('highway from OSM', () => {
     )
   })
 
-  it('imports only segments of our classes with a finite positive speed', () => {
-    fc.assert(
+  it('imports only segments of our classes with a finite positive speed', async () => {
+    await fc.assert(
       fc.property(highway, bicycle, (value, tags) => {
         for (const segment of network({ ...tags, highway: value }).segments) {
           expect(CLASSES).toContain(segment.roadClass)

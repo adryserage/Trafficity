@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vitest'
 import { buildingKindIn, buildZones } from './demand'
 import { applyEdits, buildGraph, connectivity } from './graph'
@@ -81,8 +81,8 @@ describe('separate street properties', () => {
   // Rows of the separate street between the rows of buildings, and columns halfway between two grid columns.
   const rowOf = fc.oneof(fc.double({ min: 2.3, max: 2.6, noNaN: true }), fc.double({ min: 3.4, max: 3.7, noNaN: true }))
   const columnOf = fc.integer({ min: 0, max: SIZE - 2 }).map((c) => c + 0.5)
-  it('propriété composante : a building along a cul-de-sac of a separate street puts cars on it over the day', () => {
-    fc.assert(
+  it('propriété composante : a building along a cul-de-sac of a separate street puts cars on it over the day', async () => {
+    await fc.assert(
       fc.property(columnOf, rowOf, fc.double({ min: 0.6, max: 1, noNaN: true }), (x, y, along) => {
         const net = buildNetwork(gridWithSeparateStreet(x, y, along), bbox)
         expect(separateCars(net, simulate(input([], { network: net })).result.car, 'Impasse séparée')).toBeGreaterThan(0)
@@ -91,9 +91,9 @@ describe('separate street properties', () => {
     )
   })
 
-  it('propriété zones desservies : every zone can be driven to and from, and every trip between zones has a car path', () => {
+  it('propriété zones desservies : every zone can be driven to and from, and every trip between zones has a car path', async () => {
     const closable = network.segments.map((sg) => sg.id)
-    fc.assert(
+    await fc.assert(
       fc.property(columnOf, rowOf, fc.subarray(closable, { maxLength: 12 }), (x, y, closed) => {
         const net = buildNetwork(gridWithSeparateStreet(x, y, 0.9), bbox)
         const sim = simulate(input(closed.map((segId) => ({ kind: 'close', segId })), { network: net }))
@@ -120,9 +120,9 @@ describe('separate street properties', () => {
     )
   })
 
-  it('propriété surface conservée : the zones share out all the floor area of the buildings, wherever they stand', () => {
+  it('propriété surface conservée : the zones share out all the floor area of the buildings, wherever they stand', async () => {
     const tags = ['apartments', 'retail', 'industrial', 'house', 'yes', 'office'] as const
-    fc.assert(
+    await fc.assert(
       fc.property(
         columnOf,
         rowOf,

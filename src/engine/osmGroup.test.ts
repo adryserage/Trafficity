@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { neighborTiles, tileBbox, type Tile } from '../state/tiles'
 import { polylineLengthM } from './geo'
@@ -112,10 +112,10 @@ describe('réseau d’un groupe de cases', () => {
     expect(group.nodes.filter((n) => n.gateway).map((n) => [n.lon, n.lat])).toEqual([[beside, MID[1]]])
   })
 
-  it('groupe : deux cases d’une même rangée donnent le réseau de leur rectangle', () => {
+  it('groupe : deux cases d’une même rangée donnent le réseau de leur rectangle', async () => {
     const point = fc.tuple(fc.double({ min: -0.3, max: 1.3, noNaN: true }), fc.double({ min: -0.3, max: 1.3, noNaN: true }))
     const box: Bbox = [MID[0], MID[1], EAST[2], EAST[3]]
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.array(point, { minLength: 2, maxLength: 5 }), { minLength: 1, maxLength: 6 }), (lines) => {
         const ways = lines.map((pts, k) => street(k + 1, pts.map((_, i) => 100 * (k + 1) + i), pts.map(([u, v]): LngLat => [box[0] + u * (box[2] - box[0]), box[1] + v * (box[3] - box[1])])))
         const group = buildGroupNetwork([answerFor(MID, ways), answerFor(EAST, ways)], [MID, EAST])
@@ -264,8 +264,8 @@ function checkGateway(cells: Bbox[], streets: Streets) {
 }
 
 describe('propriétés du réseau d’un groupe', () => {
-  it('propriété ordre : les cases dans n’importe quel ordre donnent les mêmes nœuds, tronçons et gateway', () => {
-    fc.assert(
+  it('propriété ordre : les cases dans n’importe quel ordre donnent les mêmes nœuds, tronçons et gateway', async () => {
+    await fc.assert(
       fc.property(groupArb.chain((cells) => fc.tuple(fc.constant(cells), fc.shuffledSubarray(cells.map((_, i) => i), { minLength: cells.length, maxLength: cells.length }))), streetsArb, ([cells, order], streets) => {
         const elements = waysFor(cells, streets)
         const answers = cells.map((c) => answerFor(c, elements))
@@ -277,8 +277,8 @@ describe('propriétés du réseau d’un groupe', () => {
     )
   })
 
-  it('propriété une case : un groupe d’une seule case donne le réseau de buildNetwork sur cette case', () => {
-    fc.assert(
+  it('propriété une case : un groupe d’une seule case donne le réseau de buildNetwork sur cette case', async () => {
+    await fc.assert(
       fc.property(groupArb, streetsArb, (cells, streets) => {
         const cell = cells[0]
         const answer = answerFor(cell, waysFor([cell], streets))
@@ -288,8 +288,8 @@ describe('propriétés du réseau d’un groupe', () => {
     )
   })
 
-  it('propriété gateway : toute gateway du réseau fusionné est au bord extérieur de l’union, et chaque rue garde sa longueur dans l’union', () => {
-    fc.assert(fc.property(groupArb, streetsArb, checkGateway), { numRuns: 200 })
+  it('propriété gateway : toute gateway du réseau fusionné est au bord extérieur de l’union, et chaque rue garde sa longueur dans l’union', async () => {
+    await fc.assert(fc.property(groupArb, streetsArb, checkGateway), { numRuns: 200 })
   })
 
   // Found by the property above (seed -1441255563): one street going back and forth four times over 5.3 km, across seven
@@ -313,8 +313,8 @@ describe('propriétés du réseau d’un groupe', () => {
     checkGateway(cells, streets)
   })
 
-  it('propriété dédoublonnage : chaque way n’apparaît qu’une fois, quel que soit le nombre de cases qui la contiennent', () => {
-    fc.assert(
+  it('propriété dédoublonnage : chaque way n’apparaît qu’une fois, quel que soit le nombre de cases qui la contiennent', async () => {
+    await fc.assert(
       fc.property(groupArb, streetsArb, (cells, streets) => {
         const elements = waysFor(cells, streets)
         const answers = cells.map((c) => answerFor(c, elements))

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { Bbox } from './overpassQueries'
 import { boxAround } from './studyArea'
@@ -11,8 +11,8 @@ const cellsAndShuffle = fc
   .chain((cells) => fc.tuple(fc.constant(cells), fc.shuffledSubarray(cells, { minLength: cells.length })))
 
 describe('boxAround', () => {
-  it('contient chaque case, touche une case par chacun de ses bords et ne dépend pas de l’ordre', () => {
-    fc.assert(
+  it('contient chaque case, touche une case par chacun de ses bords et ne dépend pas de l’ordre', async () => {
+    await fc.assert(
       fc.property(cellsAndShuffle, ([cells, shuffled]) => {
         const box = boxAround(cells)
         const [w, s, e, n] = box

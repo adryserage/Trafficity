@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { distToSegment, LocalProjection } from './geo'
 import { buildNetwork, mergeResponses, streetsQuery, type OverpassResponse } from './osm'
@@ -117,16 +117,16 @@ describe('a pedestrian crossing as close to two streets', () => {
     return fc.record({ streets: fc.constant(streets), other: shuffled(streets), device: fc.constant(crossing(900, at)), smallest: fc.constant(smallest), first: fc.constant(first) })
   })
 
-  it('does not depend on the order of the streets', () => {
-    fc.assert(
+  it('does not depend on the order of the streets', async () => {
+    await fc.assert(
       fc.property(junctionCase, ({ streets, other, device }) => {
         expect(tied([...other, device])).toEqual(tied([...streets, device]))
       }),
     )
   })
 
-  it('goes to the smallest way id, on the first piece along that way', () => {
-    fc.assert(
+  it('goes to the smallest way id, on the first piece along that way', async () => {
+    await fc.assert(
       fc.property(junctionCase, ({ other, device, smallest, first }) => {
         const [{ street: held }] = tied([...other, device])
         expect(held!.wayId).toBe(smallest)
@@ -154,13 +154,13 @@ describe('a pedestrian crossing as close to two streets', () => {
     return fc.record({ streets: fc.constant(streets), other: shuffled(streets), device: fc.constant(crossing(900, [middleLon, LAT0])) })
   })
 
-  it('is the same crossing in every field halfway between two junctions, whatever the order of the streets', () => {
+  it('is the same crossing in every field halfway between two junctions, whatever the order of the streets', async () => {
     // The index of a street changes with the order: it is replaced by its way and shape.
     const read = (elements: Element[]) => {
       const net = buildNetwork({ elements }, tieArea)
       return net.crossings!.map(({ segId, ...rest }) => ({ ...rest, street: { wayId: net.segments[segId].wayId, coords: net.segments[segId].coords } }))
     }
-    fc.assert(
+    await fc.assert(
       fc.property(betweenJunctions, ({ streets, other, device }) => {
         expect(read([...other, device])).toEqual(read([...streets, device]))
       }),
@@ -174,7 +174,7 @@ describe('a pedestrian crossing as close to two streets', () => {
     return street(id, [{ ref: 2 * id + 10, at: [LON0, lat] }, { ref: 2 * id + 11, at: [LON0 + 2 * STEP, lat] }])
   }
 
-  it('counts as a tie 1 mm at most beyond the nearest street, whatever the order', () => {
+  it('counts as a tie 1 mm at most beyond the nearest street, whatever the order', async () => {
     // Steps under 1 mm chain: the third street is within 1 mm of the second but not of the nearest.
     const step = fc.oneof(fc.double({ min: 0, max: 0.0009, noNaN: true }), fc.double({ min: 0.0011, max: 2, noNaN: true }))
     const lines = fc
@@ -185,7 +185,7 @@ describe('a pedestrian crossing as close to two streets', () => {
       })
       // A street too close to the 1 mm limit would be decided by rounding.
       .filter((list) => list.every((l) => Math.abs(l.beyond - 0.001) > 0.00005))
-    fc.assert(
+    await fc.assert(
       fc.property(lines.chain((list) => fc.tuple(fc.constant(list), shuffled(list))), ([list, other]) => {
         const expected = Math.min(...list.filter((l) => l.beyond < 0.001).map((l) => l.id))
         expect(tied([...other.map((l) => l.element), crossing(900, spot)])[0].street!.wayId).toBe(expected)
@@ -193,9 +193,9 @@ describe('a pedestrian crossing as close to two streets', () => {
     )
   })
 
-  it('has no street from 35 m, tie or not', () => {
+  it('has no street from 35 m, tie or not', async () => {
     const metres = fc.double({ min: 34.99, max: 35.01, noNaN: true }).filter((m) => Math.abs(m - 35) > 0.00001)
-    fc.assert(
+    await fc.assert(
       fc.property(metres, metres, (a, b) => {
         const near = [{ id: 2, m: a }, { id: 1, m: b }].filter((l) => l.m < 35)
         const min = Math.min(...near.map((l) => l.m))
@@ -227,8 +227,8 @@ describe('a pedestrian crossing as close to two streets', () => {
     return fc.record({ streets: fc.constant(streets), other: shuffled(streets), spots: fc.constant(spots), devices: fc.constant(devices) })
   })
 
-  it('goes only to a car street, 1 mm at most beyond the nearest and under 35 m, and has none otherwise', () => {
-    fc.assert(
+  it('goes only to a car street, 1 mm at most beyond the nearest and under 35 m, and has none otherwise', async () => {
+    await fc.assert(
       fc.property(grid, ({ other, devices }) => {
         const net = buildNetwork({ elements: [...other, ...devices] }, area)
         net.segments.forEach((s, i) => expect(s.id).toBe(i))
@@ -249,9 +249,9 @@ describe('a pedestrian crossing as close to two streets', () => {
     )
   })
 
-  it('gives one crossing per node of the sector, repeated or not, whatever the order of the streets', () => {
+  it('gives one crossing per node of the sector, repeated or not, whatever the order of the streets', async () => {
     const outside = crossing(899, [area[2] + STEP, LAT0])
-    fc.assert(
+    await fc.assert(
       fc.property(grid, ({ streets, other, spots, devices }) => {
         const expected = spots.map((p) => p.join()).sort()
         for (const order of [streets, other]) {
@@ -262,8 +262,8 @@ describe('a pedestrian crossing as close to two streets', () => {
     )
   })
 
-  it('reads one cell and the same cell merged alike, streets in any order', () => {
-    fc.assert(
+  it('reads one cell and the same cell merged alike, streets in any order', async () => {
+    await fc.assert(
       fc.property(grid, ({ other, devices }) => {
         const elements = [...other, ...devices]
         expect(tied(mergeResponses([{ elements }]).elements)).toEqual(tied(elements))
@@ -295,8 +295,8 @@ describe('a pedestrian crossing and the streets of the cells around it', () => {
   const beside = fc.record({ street: fc.nat(), piece: fc.nat(), t: fc.double({ min: 0, max: 1, noNaN: true }), off: fc.double({ min: -40, max: 40, noNaN: true }) })
   const world = fc.record({ shapes, beside: fc.array(beside, { minLength: 1, maxLength: 8 }), anywhere: fc.array(point, { maxLength: 4 }) })
 
-  it('goes to the street a reading of every street picks, none included', () => {
-    fc.assert(
+  it('goes to the street a reading of every street picks, none included', async () => {
+    await fc.assert(
       fc.property(world, ({ shapes, beside, anywhere }) => {
         const streets = shapes.map(({ points, highway }, i) =>
           way(i + 1, points.map((_, k) => 100 * (i + 1) + k), points.map(lngLat), { highway }),
@@ -327,12 +327,12 @@ describe('a pedestrian crossing and the streets of the cells around it', () => {
     )
   })
 
-  it('goes to the smallest way id between two streets filed in different cells', () => {
+  it('goes to the smallest way id between two streets filed in different cells', async () => {
     const limit = fc.integer({ min: -4, max: 4 }).map((cell) => cell * 100)
     const ids = fc.uniqueArray(fc.integer({ min: 1, max: 1_000_000 }), { minLength: 2, maxLength: 2 })
     // The crossing is on a cell limit, each street the same distance away on its own side of it.
     const gap = fc.double({ min: 0.01, max: 34, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(limit, gap, ids, fc.boolean(), (y, apart, [one, two], upsideDown) => {
         const line = (id: number, north: number) => way(id, [2 * id, 2 * id + 1], [lngLat([-300, north]), lngLat([300, north])], {})
         const streets = [line(one, y - apart), line(two, y + apart)]
@@ -343,8 +343,8 @@ describe('a pedestrian crossing and the streets of the cells around it', () => {
     )
   })
 
-  it('goes to the first piece along a way cut on a cell limit', () => {
-    fc.assert(
+  it('goes to the first piece along a way cut on a cell limit', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: -3, max: 3 }), fc.boolean(), (cell, eastwards) => {
         const x = cell * 100
         const ends = [lngLat([x - 80, 0]), lngLat([x + 80, 0])]
@@ -359,9 +359,9 @@ describe('a pedestrian crossing and the streets of the cells around it', () => {
     )
   })
 
-  it('keeps every street inside the sector, however far a vertex of its way is', () => {
+  it('keeps every street inside the sector, however far a vertex of its way is', async () => {
     const far = fc.tuple(fc.double({ min: -180, max: 180, noNaN: true }), fc.double({ min: -85, max: 85, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(far, (away) => {
         const street = way(1, [1, 2, 3], [lngLat([-50, 0]), lngLat([50, 0]), away], {})
         const [lon, lat] = lngLat([0, 5])

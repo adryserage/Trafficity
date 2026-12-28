@@ -1,5 +1,5 @@
 import { featureFilter, createPropertyExpression, latest } from '@maplibre/maplibre-gl-style-spec'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { MapView } from '../state/store'
 import { arrowFilter, bikeOpacity, BUILDING_COLORS, buildingColorExpression, CLOSE_ZOOM, colorExpression, PATH_COLOR } from './roadLayer'
@@ -18,8 +18,8 @@ function color(expression: unknown, zoom: number, properties: Record<string, unk
 describe('immeubles', () => {
   const kinds = [...Object.keys(BUILDING_COLORS), 'autre valeur']
 
-  it('ont une seule teinte neutre à l’échelle du secteur', () => {
-    fc.assert(
+  it('ont une seule teinte neutre à l’échelle du secteur', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 10, max: CLOSE_ZOOM, maxExcluded: true, noNaN: true }), fc.constantFrom(...kinds), (zoom, kind) => color(buildingColorExpression(), zoom, { kind }) === BUILDING_COLORS.other),
     )
   })
@@ -35,9 +35,9 @@ describe('flèches de sens', () => {
   const shown = (hovered: number | null, selected: number | null, seg: number, lane = 0) =>
     featureFilter(arrowFilter(hovered, selected), 'filter').filter({ zoom: 15 }, { type: 2, properties: { seg, lane } } as never)
 
-  it('n’apparaissent que sur la première voie de la rue survolée ou choisie', () => {
+  it('n’apparaissent que sur la première voie de la rue survolée ou choisie', async () => {
     const id = fc.option(fc.nat(4))
-    fc.assert(fc.property(id, id, fc.nat(4), fc.nat(2), (hovered, selected, seg, lane) => shown(hovered, selected, seg, lane) === (lane === 0 && (seg === hovered || seg === selected))))
+    await fc.assert(fc.property(id, id, fc.nat(4), fc.nat(2), (hovered, selected, seg, lane) => shown(hovered, selected, seg, lane) === (lane === 0 && (seg === hovered || seg === selected))))
   })
 
   it.each([

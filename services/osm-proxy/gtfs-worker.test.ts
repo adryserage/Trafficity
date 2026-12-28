@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readGtfsZip } from '../../src/engine/gtfs'
 import type { GtfsAgencySource } from '../../src/engine/gtfsSources'
@@ -228,7 +228,7 @@ describe('service de découpage des GTFS', () => {
       body: fc.constantFrom(...(Object.keys(bodies) as (keyof typeof bodies)[])),
     })
     await fc.assert(
-      fc.asyncProperty(answer, fc.boolean(), async (a, withPrevious) => {
+      fc.property(answer, fc.boolean(), async (a, withPrevious) => {
         const dir = await tempDir()
         const clock = { t: T0 }
         let hostile = false
@@ -256,7 +256,7 @@ describe('service de découpage des GTFS', () => {
 
   it('ne demande que des adresses permises, MAX_REDIRECTS + 1 au plus par société et par passage', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(location, { minLength: 1, maxLength: 8 }), async (locations) => {
+      fc.property(fc.array(location, { minLength: 1, maxLength: 8 }), async (locations) => {
         const dir = await tempDir()
         let hop = 0
         const { calls, fetch } = agencyServer((url) => (url === other.url ? new Response('', { status: 404 }) : redirect(locations[hop++ % locations.length])))
@@ -373,7 +373,7 @@ describe('service de découpage des GTFS', () => {
     )
     const broken = await zip([bus24], 'stop_times.txt')
     await fc.assert(
-      fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 8 }), async (steps) => {
+      fc.property(fc.array(step, { minLength: 1, maxLength: 8 }), async (steps) => {
         const dir = await tempDir()
         const clock = { t: T0 }
         let current = steps[0]

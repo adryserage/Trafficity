@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
@@ -24,8 +24,8 @@ describe('docker-compose.yml du proxy OSM', () => {
     expect(sleep).toBeGreaterThanOrEqual(GEOFABRIK_DIFF_PERIOD_S)
   })
 
-  it("lit la valeur du service overpass, quelle qu'elle soit", () => {
-    fc.assert(
+  it("lit la valeur du service overpass, quelle qu'elle soit", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 10_000_000 }), (s) => {
         const variant = compose.replace(/OVERPASS_UPDATE_SLEEP: '\d+'/, `OVERPASS_UPDATE_SLEEP: '${s}'`)
         expect(updateSleep(variant)).toBe(s)
@@ -34,8 +34,8 @@ describe('docker-compose.yml du proxy OSM', () => {
     )
   })
 
-  it("rend l'entier injecté dans le service overpass, avec ou sans guillemets", () => {
-    fc.assert(
+  it("rend l'entier injecté dans le service overpass, avec ou sans guillemets", async () => {
+    await fc.assert(
       fc.property(fc.nat({ max: 1_000_000_000 }), fc.boolean(), (s, quoted) => {
         const value = quoted ? `'${s}'` : `${s}`
         const variant = compose.replace(/OVERPASS_UPDATE_SLEEP: '\d+'/, `OVERPASS_UPDATE_SLEEP: ${value}`)
@@ -44,9 +44,9 @@ describe('docker-compose.yml du proxy OSM', () => {
     )
   })
 
-  it('ignore la même clé placée dans un autre service', () => {
+  it('ignore la même clé placée dans un autre service', async () => {
     const expected = updateSleep(compose)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.nat({ max: 1_000_000_000 }), fc.boolean(), fc.boolean(), (s, quoted, before) => {
         const value = quoted ? `'${s}'` : `${s}`
         // Un service ajouté avant overpass, ou osm-proxy qui le suit.

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { applyEdits } from '../engine/graph'
 import { buildNetwork, type OverpassResponse } from '../engine/osm'
@@ -32,11 +32,11 @@ const group = buildNetwork({ elements: [STREET] }, tileBbox(TILE))
 const cuts = fc.subarray([2, 3, 4], { minLength: 1 })
 
 describe('carrying onto a street the group no longer cuts', () => {
-  it('keeps the first parking correction and reports each one that differs', () => {
+  it('keeps the first parking correction and reports each one that differs', async () => {
     const side = fc.constantFrom<ParkingSide>('none', 'parallel', 'diagonal')
     const correction = fc.option(fc.record({ left: side, right: side }))
     const saved = fc.record({ cuts, corrections: fc.array(correction, { minLength: 4, maxLength: 4 }) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(saved, { minLength: 1, maxLength: 3 }), (list) => {
         const sectors = list.map(({ cuts, corrections }, k) => {
           const sector = sectorOf(`S${k}`, cuts)
@@ -58,9 +58,9 @@ describe('carrying onto a street the group no longer cuts', () => {
     )
   })
 
-  it('reports the second speed when one sector set two different ones on pieces now reunited', () => {
+  it('reports the second speed when one sector set two different ones on pieces now reunited', async () => {
     const speed = fc.constantFrom(20, 30, 40)
-    fc.assert(
+    await fc.assert(
       fc.property(cuts, fc.nat(3), fc.nat(2), speed, speed, (cutAt, first, step, a, b) => {
         const sector = sectorOf('S', cutAt)
         const pieces = piecesOf(sector.network)
@@ -79,9 +79,9 @@ describe('carrying onto a street the group no longer cuts', () => {
     )
   })
 
-  it('reports the speed of a second sector that differs from the first on the reunited street', () => {
+  it('reports the speed of a second sector that differs from the first on the reunited street', async () => {
     const saved = fc.record({ cuts, piece: fc.nat(3), speedKmh: fc.constantFrom(20, 30, 40) })
-    fc.assert(
+    await fc.assert(
       fc.property(saved, saved, (a, b) => {
         const sectors = [a, b].map(({ cuts, piece, speedKmh }, k) => {
           const sector = sectorOf(`S${k}`, cuts)

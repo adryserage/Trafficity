@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_DEMAND } from '../engine/demand'
 import type { CountSite, SiteFit } from '../engine/types'
@@ -71,10 +71,10 @@ describe('siteQuality', () => {
 })
 
 describe('siteQuality (DJMA)', () => {
-  it('propriété : aucun DJMA accepté ne met Infinity ni NaN dans le texte', () => {
+  it('propriété : aucun DJMA accepté ne met Infinity ni NaN dans le texte', async () => {
     const daily = fc.oneof(fc.constantFrom(Number.MIN_VALUE, 1, Number.MAX_SAFE_INTEGER), fc.double({ min: Number.MIN_VALUE, max: Number.MAX_SAFE_INTEGER, noNaN: true }))
     const car = fc.array(fc.double({ min: 0, max: 1e9, noNaN: true }), { minLength: 24, maxLength: 24 })
-    fc.assert(
+    await fc.assert(
       fc.property(daily, car, (d, model) => {
         const { provenance: _, ...rest } = site
         const fit: SiteFit = { siteId: site.id, matched: true, distanceM: 1, model: { car: model, bike: model, transit: model, truck: model }, geh: null, gehTruck: null, modelThrough: null, approaches: [] }
@@ -100,8 +100,8 @@ const hostile = fc
 const decode = (html: string) => html.replace(/&(lt|gt|quot|#39|amp);/g, (_, e: string) => ({ lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' })[e] ?? '')
 
 describe('siteTipHtml (échappement)', () => {
-  it('lets no raw special character from the provenance reach the popup HTML, and decodes back to the text', () => {
-    fc.assert(
+  it('lets no raw special character from the provenance reach the popup HTML, and decodes back to the text', async () => {
+    await fc.assert(
       fc.property(hostile, hostile, hostile, hostile, hostile, (reference, licence, author, name, date) => {
         const s: CountSite = { ...site, name, provenance: { ...site.provenance!, reference, licence, author, date } }
         const quality = siteQuality(s, undefined, 8)

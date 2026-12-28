@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import { DECAY_SOURCE, decayDefaultNote } from './commute'
 import { BUILDING_KIND_LABELS, DEFAULT_DEMAND } from './demand'
@@ -155,16 +155,16 @@ describe('describeEdit, texte vélo', () => {
     expect(describeBike('Rue Principale', 0, bike)).toBe(`Rue Principale : ${text}`)
   })
 
-  it('names the street and the facility for any value, name and segment', () => {
-    fc.assert(
+  it('names the street and the facility for any value, name and segment', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...bikes), fc.string(), fc.oneof(fc.constant(0), fc.integer()), (bike, name, segId) => {
         expect(describeBike(name, segId, bike)).toBe(`${(segId === 0 && name) || 'rue sans nom'} : ${TEXTS[bike]}`)
       }),
     )
   })
 
-  it('writes two different facilities differently', () => {
-    fc.assert(
+  it('writes two different facilities differently', async () => {
+    await fc.assert(
       fc.property(fc.uniqueArray(fc.constantFrom(...bikes), { minLength: 2, maxLength: 2 }), fc.string(), fc.oneof(fc.constant(0), fc.integer()), ([a, b], name, segId) => {
         expect(describeBike(name, segId, a!)).not.toBe(describeBike(name, segId, b!))
       }),
@@ -181,8 +181,8 @@ describe('buildReport report date', () => {
   const instant = fc.oneof(anyInstant, quebecEvening)
   const pad = (n: number, w: number) => String(n).padStart(w, '0')
 
-  it('is the local date of the computer, not the UTC date', () => {
-    fc.assert(
+  it('is the local date of the computer, not the UTC date', async () => {
+    await fc.assert(
       fc.property(instant, (now) => {
         const expected = `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1, 2)}-${pad(now.getDate(), 2)}`
         expect(buildReport(input({ now })).header.reportDate).toBe(expected)
@@ -190,16 +190,16 @@ describe('buildReport report date', () => {
     )
   })
 
-  it('keeps the YYYY-MM-DD format for any instant', () => {
-    fc.assert(
+  it('keeps the YYYY-MM-DD format for any instant', async () => {
+    await fc.assert(
       fc.property(anyInstant, (now) => {
         expect(buildReport(input({ now })).header.reportDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
       }),
     )
   })
 
-  it('depends only on now, not on the scenario', () => {
-    fc.assert(
+  it('depends only on now, not on the scenario', async () => {
+    await fc.assert(
       fc.property(instant, (now) => {
         const without = buildReport(input({ now })).header.reportDate
         const withScenario = buildReport(input({ now, sector: { ...input().sector, edits: [{ kind: 'close', segId: 0 }] }, scenario: run(2) })).header.reportDate
@@ -283,8 +283,8 @@ describe('buildReport', () => {
     expect(row[3]).toContain('98-10-0461-01')
   })
 
-  it('writes every finite number with a comma that reads back to the same number', () => {
-    fc.assert(fc.property(fc.double({ noNaN: true, noDefaultInfinity: true }), (n) => Number(decimalComma(n).replace(',', '.')) === n))
+  it('writes every finite number with a comma that reads back to the same number', async () => {
+    await fc.assert(fc.property(fc.double({ noNaN: true, noDefaultInfinity: true }), (n) => Number(decimalComma(n).replace(',', '.')) === n))
   })
 
   it('shows the building kind of each landuse in French, as the assumptions panel does', () => {
@@ -400,8 +400,8 @@ describe('buildReport', () => {
     expect(labels.filter((label) => paths.includes(label) || label.startsWith('Autre paramètre'))).toEqual([])
   })
 
-  it('labels a parameter with any landuse key by its meaning, and keeps one row per parameter', () => {
-    fc.assert(
+  it('labels a parameter with any landuse key by its meaning, and keeps one row per parameter', async () => {
+    await fc.assert(
       fc.property(landuseKinds, (kinds) => {
         const params = { ...DEFAULT_DEMAND, landuseKinds: kinds }
         const paths = new Set(leafPaths(params))
@@ -465,10 +465,10 @@ describe('buildReport', () => {
     expect(rows.find((row) => row[1] === 'Autoroute (motorway)')![2]).toContain('vélo interdit')
   })
 
-  it('writes decimal series, road class efforts and numeric parameters with a decimal comma, on screen and in the CSV', () => {
+  it('writes decimal series, road class efforts and numeric parameters with a decimal comma, on screen and in the CSV', async () => {
     const decimal = fc.double({ min: 0.001, max: 10, noNaN: true }).filter((x) => !Number.isInteger(x))
     const day = fc.array(decimal, { minLength: 24, maxLength: 24 })
-    fc.assert(
+    await fc.assert(
       fc.property(day, day, decimal, (through, local, throughShare) => {
         const base = { ...run(1), calibrationFactors: { through, local } }
         const params = { ...DEFAULT_DEMAND, throughShare }
@@ -484,10 +484,10 @@ describe('buildReport', () => {
     )
   })
 
-  it('keeps every numeric parameter a number in the table, formatting it only for display and export', () => {
+  it('keeps every numeric parameter a number in the table, formatting it only for display and export', async () => {
     const scalarPaths = leafPaths(DEFAULT_DEMAND).filter((path) => !path.includes('.') && typeof (DEFAULT_DEMAND as unknown as Record<string, unknown>)[path] === 'number')
     expect(scalarPaths.length).toBeGreaterThan(3)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...scalarPaths), fc.double({ min: -1e6, max: 1e6, noNaN: true }), (path, value) => {
         const params = { ...DEFAULT_DEMAND, [path]: value } as DemandParams
         const rows = paramRows(params)
@@ -644,8 +644,8 @@ describe('node labels in the assumptions', () => {
     expect(signalRows(missing)[0][1]).toBe('nœud 9')
   })
 
-  it('writes coordinates that read back unambiguously: two numbers, 5 decimals, decimal point', () => {
-    fc.assert(
+  it('writes coordinates that read back unambiguously: two numbers, 5 decimals, decimal point', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: -90, max: 90, noNaN: true }), fc.double({ min: -180, max: 180, noNaN: true }), (lat, lon) => {
         const [named, unnamed] = signalRows(labelled(lat, lon)).map((r) => String(r[1]))
         expect(named.startsWith('Rue A / Rue B (')).toBe(true)
@@ -661,8 +661,8 @@ describe('node labels in the assumptions', () => {
     )
   })
 
-  it('keeps a node label in a single CSV cell whatever the street names', () => {
-    fc.assert(
+  it('keeps a node label in a single CSV cell whatever the street names', async () => {
+    await fc.assert(
       fc.property(fc.string({ minLength: 1 }), fc.string({ minLength: 1 }), (a, b) => {
         const table = report(labelled(45.5, -73.6, a, b)).assumptions
         const label = String(table.rows.find((r) => r[0] === 'Feux' && r[1] !== 'Valeurs par défaut')![1])
@@ -675,8 +675,8 @@ describe('node labels in the assumptions', () => {
 })
 
 describe('CSV', () => {
-  it('writes every finite number to the CSV with a decimal comma and no point', () => {
-    fc.assert(fc.property(fc.double({ noNaN: true, noDefaultInfinity: true }), (n) => !csvField(n).includes('.')))
+  it('writes every finite number to the CSV with a decimal comma and no point', async () => {
+    await fc.assert(fc.property(fc.double({ noNaN: true, noDefaultInfinity: true }), (n) => !csvField(n).includes('.')))
   })
 
   it('escapes the separator, quotes and line breaks', () => {
@@ -712,29 +712,29 @@ describe('CSV', () => {
     expect(csvField('-"x"')).toBe('"\'-""x"""')
   })
 
-  it('starts every field read back from a formula-like text with an apostrophe', () => {
-    fc.assert(fc.property(formula, (t) => readBack(t).startsWith("'")))
+  it('starts every field read back from a formula-like text with an apostrophe', async () => {
+    await fc.assert(fc.property(formula, (t) => readBack(t).startsWith("'")))
   })
 
-  it('reads back any text unchanged, or after one apostrophe when it starts like a formula', () => {
-    fc.assert(
+  it('reads back any text unchanged, or after one apostrophe when it starts like a formula', async () => {
+    await fc.assert(
       fc.property(fc.oneof(text, formula), (t) => {
         expect(csvRecords(`\uFEFF${csvField(t)}\r\n`)).toEqual([[asExported(t)]])
       }),
     )
   })
 
-  it('writes numbers without an apostrophe, and an empty field for a missing or infinite one', () => {
+  it('writes numbers without an apostrophe, and an empty field for a missing or infinite one', async () => {
     expect(csvField(-1.5)).toBe('-1,5')
     for (const empty of [null, NaN, Infinity, -Infinity]) expect(csvField(empty)).toBe('')
-    fc.assert(
+    await fc.assert(
       fc.property(fc.double(), (n) => {
         expect(csvField(n)).toBe(Number.isFinite(n) ? decimalComma(n) : '')
       }),
     )
   })
 
-  it('keeps the rows and columns of any table, with no text cell left starting like a formula', () => {
+  it('keeps the rows and columns of any table, with no text cell left starting like a formula', async () => {
     const cell: fc.Arbitrary<Cell> = fc.oneof(text, formula, fc.constantFrom('a;=1', '"=1', 'a\r\n=1'), fc.double(), fc.constant(null))
     const table = fc.integer({ min: 1, max: 5 }).chain((width) =>
       fc.record({
@@ -742,7 +742,7 @@ describe('CSV', () => {
         rows: fc.array(fc.array(cell, { minLength: width, maxLength: width }), { maxLength: 5 }),
       }),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(table, ({ labels, rows }) => {
         const records = csvRecords(toCsv({ id: 't', title: 't', columns: labels.map((label) => ({ label, format: 'text' })), rows }))
         const written = (c: Cell) => (typeof c === 'string' ? asExported(c) : csvField(c))
@@ -841,8 +841,8 @@ describe('streetsAt', () => {
   const name = fc.oneof(fc.constantFrom('', 'Rue A', 'Rue B', 'Rue C', 'Rue D', 'Rue E'), fc.string().filter((s) => !s.includes('/')))
   const segment = fc.record({ from: fc.nat(3), to: fc.nat(3), name })
 
-  it('gives three distinct names at most, each from a street of the node, and nothing only when none is named', () => {
-    fc.assert(
+  it('gives three distinct names at most, each from a street of the node, and nothing only when none is named', async () => {
+    await fc.assert(
       fc.property(fc.array(segment, { maxLength: 20 }), fc.nat(3), (streets, node) => {
         const net: Network = { ...network, segments: streets.map((s, id) => ({ ...network.segments[0], id, ...s })) }
         const named = new Set(streets.filter((s) => (s.from === node || s.to === node) && s.name).map((s) => s.name))

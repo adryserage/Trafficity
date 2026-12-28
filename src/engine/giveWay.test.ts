@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { controlDelay } from './assign'
 import { applyEdits, buildGraph, type ScenarioNetwork } from './graph'
 import { DEFAULT_DEMAND } from './demand'
@@ -131,9 +131,9 @@ describe('roundabout exits and mixed signs', () => {
     expect(ids).toContain(net.segments.find((s) => s.name === 'Double')!.id)
   })
 
-  it('yields exactly on the streets whose traffic can reach the ring, whatever their direction and drawing order', () => {
+  it('yields exactly on the streets whose traffic can reach the ring, whatever their direction and drawing order', async () => {
     const oneways = fc.constantFrom<Oneway>('yes', '-1', 'no', undefined)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.record({ oneway: oneways, inward: fc.boolean() }), { minLength: 1, maxLength: 3 }), (spokes) => {
         // Spokes share the west node: lay them out at distinct angles so they stay separate segments.
         const ways = spokes.map((sp, i) => {
@@ -177,9 +177,9 @@ describe('roundabout exits and mixed signs', () => {
     return { elements } as OverpassResponse
   }
 
-  it('keeps the sign read on each approach when a stop and a yield meet at one intersection', () => {
+  it('keeps the sign read on each approach when a stop and a yield meet at one intersection', async () => {
     const sign = fc.constantFrom<Sign>('stop', 'give_way', undefined)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.tuple(sign, sign, sign, sign), (signs) => {
         const net = buildNetwork(crossing(signs), bbox)
         if (signs.every((x) => !x)) {
@@ -223,8 +223,8 @@ describe('roundabout exits and mixed signs', () => {
   const anySign = fc.constantFrom<Sign>('stop', 'give_way', undefined)
   const mixedSigns = fc.tuple(anySign, anySign, anySign, anySign).filter((signs) => signs.includes('stop') && signs.includes('give_way'))
 
-  it('propriété : changing one approach in the fiche keeps the sign of every other approach', () => {
-    fc.assert(
+  it('propriété : changing one approach in the fiche keeps the sign of every other approach', async () => {
+    await fc.assert(
       fc.property(mixedSigns, fc.integer({ min: 0, max: 3 }), fc.constantFrom<ApproachSign>('stop', 'yield', 'none'), (signs, arm, sign) => {
         const net = applyEdits(buildNetwork(crossing(signs), bbox), [])
         const [st] = net.stops
@@ -239,10 +239,10 @@ describe('roundabout exits and mixed signs', () => {
     )
   })
 
-  it('propriété : yieldSegIds stays a subset of segIds after any stops edits', () => {
+  it('propriété : yieldSegIds stays a subset of segIds after any stops edits', async () => {
     const ref = fc.integer({ min: -3, max: 12 })
     const stopsEditArb = fc.record({ segIds: fc.array(ref, { maxLength: 6 }), yieldSegIds: fc.option(fc.array(ref, { maxLength: 6 }), { nil: undefined }), yield: fc.option(fc.boolean(), { nil: undefined }) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.tuple(anySign, anySign, anySign, anySign), fc.array(stopsEditArb, { maxLength: 3 }), (signs, edits) => {
         const net = buildNetwork(crossing(signs), bbox)
         const centre = net.nodes.findIndex((nd) => Math.abs(nd.lon - LON) < 1e-9 && Math.abs(nd.lat - LAT) < 1e-9)
@@ -298,8 +298,8 @@ describe('signs on one-way streets leaving an intersection', () => {
     expect(net.stops).toEqual([])
   })
 
-  it('keeps only the approaches that arrive at the node, and the sign read on each', () => {
-    fc.assert(
+  it('keeps only the approaches that arrive at the node, and the sign read on each', async () => {
+    await fc.assert(
       fc.property(fc.array(arm, { minLength: 3, maxLength: 4 }), (arms) => {
         const net = buildNetwork(junction(arms), bbox)
         const seg = (i: number) => net.segments.find((s) => s.name === `A${i}`)!
@@ -396,9 +396,9 @@ describe('cutting a street that ends at a signed intersection', () => {
     return (segId: number, node: number) => g.stop[[...Array(g.nLinks).keys()].find((l) => g.slot[l] >> 1 === segId && g.to[l] === node)!]
   }
 
-  it('propriété : each approach keeps its sign, carried by the piece that reaches the intersection', () => {
+  it('propriété : each approach keeps its sign, carried by the piece that reaches the intersection', async () => {
     expect(junctions).toHaveLength(2)
-    fc.assert(
+    await fc.assert(
       fc.property(setup, cuts, ({ net, edits }, ops) => {
         const before = applyEdits(net, edits)
         const after = play(net, edits, ops)
@@ -418,8 +418,8 @@ describe('cutting a street that ends at a signed intersection', () => {
     )
   })
 
-  it('propriété : the control at the start of the cut street does not change', () => {
-    fc.assert(
+  it('propriété : the control at the start of the cut street does not change', async () => {
+    await fc.assert(
       fc.property(setup, cuts, ({ net, edits }, ops) => {
         const before = applyEdits(net, edits)
         const after = play(net, edits, ops)
@@ -434,8 +434,8 @@ describe('cutting a street that ends at a signed intersection', () => {
     )
   })
 
-  it('propriété : a cut node gets no control', () => {
-    fc.assert(
+  it('propriété : a cut node gets no control', async () => {
+    await fc.assert(
       fc.property(setup, cuts, ({ net, edits }, ops) => {
         for (const st of play(net, edits, ops).stops) expect(junctions).toContain(st.node)
       }),
@@ -443,8 +443,8 @@ describe('cutting a street that ends at a signed intersection', () => {
     )
   })
 
-  it('propriété : a yield on the whole intersection stays one', () => {
-    fc.assert(
+  it('propriété : a yield on the whole intersection stays one', async () => {
+    await fc.assert(
       fc.property(setup, cuts, ({ net, edits }, ops) => {
         const after = play(net, edits, ops)
         const stop = graphStop(after)
@@ -459,8 +459,8 @@ describe('cutting a street that ends at a signed intersection', () => {
     )
   })
 
-  it('propriété : after any cuts and stops edits, yields are among the approaches and every approach touches its node', () => {
-    fc.assert(
+  it('propriété : after any cuts and stops edits, yields are among the approaches and every approach touches its node', async () => {
+    await fc.assert(
       fc.property(setup, fc.array(fc.oneof(cut, restop), { maxLength: 8 }), ({ net, edits }, ops) => {
         const after = play(net, edits, ops)
         for (const st of after.stops) {
@@ -496,8 +496,8 @@ describe('streets that loop back on themselves', () => {
   const sign = fc.record({ near: place, dx: fc.integer({ min: -2, max: 2 }), dy: fc.integer({ min: -2, max: 2 }), all: fc.boolean() })
 
   // A segment from a node to itself would be listed twice at that node at import, and once on the map.
-  it('propriété : the import makes no segment from a node to itself, and each sign lists distinct approaches', () => {
-    fc.assert(
+  it('propriété : the import makes no segment from a node to itself, and each sign lists distinct approaches', async () => {
+    await fc.assert(
       fc.property(fc.array(way, { minLength: 1, maxLength: 5 }), fc.array(sign, { maxLength: 5 }), (ways, signs) => {
         const elements = [
           ...ways.map((w, i) => ({ type: 'way', id: i + 1, nodes: w.nodes.map((n) => 100 + n), geometry: w.nodes.map((n) => places[n]), tags: { highway: 'residential', oneway: w.oneway } })),

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { applyEdits, CREATED_REF } from '../engine/graph'
 import { buildNetwork, type OverpassResponse } from '../engine/osm'
@@ -52,8 +52,8 @@ describe('report de plusieurs morceaux d’un même secteur sur un tronçon du g
     expect(GROUP.segments).toHaveLength(1)
   })
 
-  it('propriété : la valeur finale d’un morceau est celle du tronçon, ou un avis le dit', () => {
-    fc.assert(
+  it('propriété : la valeur finale d’un morceau est celle du tronçon, ou un avis le dit', async () => {
+    await fc.assert(
       fc.property(fc.array(setting, { maxLength: 12 }), (steps) => {
         const edits = steps.map((s) => SETTINGS[s.attribute][1](PIECES[s.piece], s.second))
         const moved = remapEdits([sector(edits)], GROUP)
@@ -73,8 +73,8 @@ describe('report de plusieurs morceaux d’un même secteur sur un tronçon du g
     )
   })
 
-  it('propriété : les modifications successives d’un seul morceau, coupé ou non, passent sans avis', () => {
-    fc.assert(
+  it('propriété : les modifications successives d’un seul morceau, coupé ou non, passent sans avis', async () => {
+    await fc.assert(
       fc.property(fc.nat(2), fc.array(fc.integer({ min: 1, max: 9 }), { maxLength: 4 }), fc.array(fc.record({ far: fc.boolean(), value: fc.integer({ min: 1, max: 9 }) }), { maxLength: 6 }), (piece, before, after) => {
         const segId = PIECES[piece]
         const middle = 0.3 + 0.2 * piece

@@ -3,7 +3,7 @@
 // same order.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 const wiki = import.meta.dirname
@@ -62,8 +62,8 @@ describe('libellesAbsents et libelle', () => {
   const sansCache = (citations: string[], texteCode: string) =>
     citations.filter((c) => !EXCEPTIONS.has(c) && !texteCode.includes(libelle(c)))
 
-  it('cherche chaque libellé distinct au plus une fois dans un même code', () => {
-    fc.assert(
+  it('cherche chaque libellé distinct au plus une fois dans un même code', async () => {
+    await fc.assert(
       fc.property(listes, texte(30), (suite, contenu) => {
         const cherches: string[] = []
         const compteur: Code = { includes: (l) => (cherches.push(l), contenu.includes(l)) }
@@ -73,8 +73,8 @@ describe('libellesAbsents et libelle', () => {
     )
   })
 
-  it("rend les mêmes citations qu'une version sans cache, dans l'ordre et avec les répétitions", () => {
-    fc.assert(
+  it("rend les mêmes citations qu'une version sans cache, dans l'ordre et avec les répétitions", async () => {
+    await fc.assert(
       fc.property(listes, texte(30), (suite, contenu) => {
         for (const citations of suite) {
           expect(libellesAbsents(citations, contenu)).toEqual(sansCache(citations, contenu))
@@ -83,8 +83,8 @@ describe('libellesAbsents et libelle', () => {
     )
   })
 
-  it('ne partage aucune réponse entre deux codes interrogés en alternance', () => {
-    fc.assert(
+  it('ne partage aucune réponse entre deux codes interrogés en alternance', async () => {
+    await fc.assert(
       fc.property(listes, texte(30), texte(30), (suite, un, autre) => {
         for (const citations of suite) {
           for (const contenu of [un, autre, un]) {
@@ -95,16 +95,16 @@ describe('libellesAbsents et libelle', () => {
     )
   })
 
-  it('ne signale jamais une exception', () => {
-    fc.assert(
+  it('ne signale jamais une exception', async () => {
+    await fc.assert(
       fc.property(fc.array(citation), texte(30), (citations, contenu) => {
         expect(libellesAbsents(citations, contenu).filter((c) => EXCEPTIONS.has(c))).toEqual([])
       }),
     )
   })
 
-  it('libelle retire au plus un point final', () => {
-    fc.assert(
+  it('libelle retire au plus un point final', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.string(), texte(8)), (x) => {
         expect(libelle(`${x}.`)).toBe(x)
         expect(libelle(x)).toBe(x.endsWith('.') ? x.slice(0, -1) : x)
@@ -202,9 +202,9 @@ describe("Prise en main : barres d'avancement de l'import", () => {
     expect(barresCitees(pages.en)).toEqual(barresCitees(pages.fr))
   })
 
-  it('toute permutation des barres insérée dans la page est rejetée sauf celle du code', () => {
+  it('toute permutation des barres insérée dans la page est rejetée sauf celle du code', async () => {
     const autres = pages.fr.filter((c) => barresCitees([c]).length === 0)
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.shuffledSubarray([0, 1, 2, 3], { minLength: 4, maxLength: 4 }),
         fc.array(fc.nat(), { minLength: 4, maxLength: 4 }),
@@ -217,9 +217,9 @@ describe("Prise en main : barres d'avancement de l'import", () => {
     )
   })
 
-  it('toute barre obligatoire retirée de la page est signalée', () => {
+  it('toute barre obligatoire retirée de la page est signalée', async () => {
     const autres = pages.fr.filter((c) => barresCitees([c]).length === 0)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.subarray([0, 1, 2, 3]), fc.array(fc.nat(), { minLength: 4, maxLength: 4 }), (gardees, places) => {
         const avec = inserer(autres, gardees.map((r) => CITATIONS_BARRES[r]), places)
         expect(dansLOrdre(barresCitees(avec))).toBe(true)

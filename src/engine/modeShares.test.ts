@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { modeShares } from './assign'
 import { DEFAULT_DEMAND } from './demand'
@@ -16,9 +16,9 @@ const shares = (modeConstants: DemandParams['modeConstants'], timeWeightPerMin: 
 const accepted = () => ({ constants: perMode(within(PARAM_LIMITS.modeConstants)), weight: within(PARAM_LIMITS.timeWeightPerMin) })
 
 describe('modeShares', () => {
-  it('propriété : chaque part est entre 0 et 1, un mode indisponible a 0 et la somme vaut 1 dès qu’un mode est disponible', () => {
+  it('propriété : chaque part est entre 0 et 1, un mode indisponible a 0 et la somme vaut 1 dès qu’un mode est disponible', async () => {
     const { constants, weight } = accepted()
-    fc.assert(
+    await fc.assert(
       fc.property(constants, weight, anyMinutes, (c, w, minutes) => {
         const p = shares(c, w, minutes)
         for (const m of modes) {
@@ -48,9 +48,9 @@ describe('modeShares', () => {
     expect(p.car + p.bike + p.transit).toBeCloseTo(1, 12)
   })
 
-  it('propriété : monter la constante d’un mode ne baisse pas sa part', () => {
+  it('propriété : monter la constante d’un mode ne baisse pas sa part', async () => {
     const { constants, weight } = accepted()
-    fc.assert(
+    await fc.assert(
       fc.property(constants, weight, anyMinutes, mode, within(PARAM_LIMITS.modeConstants), (c, w, minutes, m, other) => {
         const [low, high] = [Math.min(c[m], other), Math.max(c[m], other)]
         expect(shares({ ...c, [m]: high }, w, minutes)[m]).toBeGreaterThanOrEqual(shares({ ...c, [m]: low }, w, minutes)[m] - 1e-12)
@@ -59,9 +59,9 @@ describe('modeShares', () => {
     )
   })
 
-  it('propriété : allonger le trajet d’un mode ne monte pas sa part', () => {
+  it('propriété : allonger le trajet d’un mode ne monte pas sa part', async () => {
     const { constants, weight } = accepted()
-    fc.assert(
+    await fc.assert(
       fc.property(constants, weight, anyMinutes, mode, fc.double({ min: 0, noNaN: true }), (c, w, minutes, m, extra) => {
         const longer = { ...minutes, [m]: minutes[m] + extra }
         expect(shares(c, w, longer)[m]).toBeLessThanOrEqual(shares(c, w, minutes)[m] + 1e-12)
@@ -70,10 +70,10 @@ describe('modeShares', () => {
     )
   })
 
-  it('propriété : aux valeurs modérées, les parts sont celles de exp(constante - poids × minutes) normalisée', () => {
+  it('propriété : aux valeurs modérées, les parts sont celles de exp(constante - poids × minutes) normalisée', async () => {
     const constant = fc.double({ min: -10, max: 10, noNaN: true })
     const minute = fc.oneof(fc.constant(Infinity), fc.double({ min: 0, max: 120, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(perMode(constant), fc.double({ min: 0, max: 1, noNaN: true }), perMode(minute), (c, w, minutes) => {
         const u = modes.map((m) => (Number.isFinite(minutes[m]) ? Math.exp(c[m] - w * minutes[m]) : 0))
         const total = u[0] + u[1] + u[2]

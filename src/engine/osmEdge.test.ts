@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { LocalProjection, polylineLengthM } from './geo'
 import { buildNetwork, clipToBox, type OverpassResponse } from './osm'
@@ -72,12 +72,12 @@ describe('streets at the sector edge', () => {
     expect(lengthOf(net, 1)).toBeCloseTo(clippedLengthM(geometry.map((g) => [g.lon, g.lat])), 6)
   })
 
-  it('propriété bouts au bord : imports short pieces touching the edge at an OSM node at their clipped length', () => {
+  it('propriété bouts au bord : imports short pieces touching the edge at an OSM node at their clipped length', async () => {
     // Each bout goes from the south edge up by 0.1 to 0.45 m and back, with a trip outside between two bouts.
     const points = fc
       .array(fc.double({ min: 0.001, max: 0.004, noNaN: true }), { minLength: 2, maxLength: 5 })
       .map((hs) => hs.flatMap((h, i) => [...(i ? [-0.001] : []), 0, h, 0]).map((y) => ({ x: 0, y })))
-    fc.assert(
+    await fc.assert(
       fc.property(points, (drawn) => {
         const geometry = drawn.map((p) => at(p.x, p.y))
         const net = buildNetwork({ elements: [street(1, drawn.map((_, i) => i + 1), geometry)] }, bbox)
@@ -88,12 +88,12 @@ describe('streets at the sector edge', () => {
     )
   })
 
-  it('propriété segments : every segment has a length and two ends, however short', () => {
+  it('propriété segments : every segment has a length and two ends, however short', async () => {
     // Points a few decimetres on either side of the west edge, or far from it. The same position is the same OSM node,
     // so streets share nodes, loop and cross the edge.
     const point = fc.record({ x: fc.constantFrom(-1, -0.002, 0, 0.002, 0.004, 1), y: fc.constantFrom(5, 5.002, 5.004, 6) })
     const way = fc.array(point, { minLength: 2, maxLength: 8 })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(way, { minLength: 1, maxLength: 3 }), (ways) => {
         const ids = new Map<string, number>()
         const idOf = (key: string) => ids.get(key) ?? ids.set(key, ids.size + 1).get(key)!
@@ -139,13 +139,13 @@ describe('streets at the sector edge', () => {
     }
   })
 
-  it('propriété gateway : every gateway ends a car street and lies on the edge', () => {
+  it('propriété gateway : every gateway ends a car street and lies on the edge', async () => {
     // Points a few picodegrees on either side of the south-west corner, or far from it. The same position and copy is
     // the same OSM node, so streets share nodes; two copies are two nodes at one position.
     const coord = fc.constantFrom(-1, -7.105427357601003e-12, -3.5527136788005013e-12, 0, 3.5527136788005013e-12, 0.002, 1)
     const point = fc.record({ x: coord, y: coord, copy: fc.constantFrom(0, 1) })
     const way = fc.record({ highway: fc.constantFrom('residential', 'cycleway'), points: fc.array(point, { minLength: 2, maxLength: 5 }) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(way, { minLength: 1, maxLength: 4 }), (ways) => {
         const ids = new Map<string, number>()
         const idOf = (key: string) => ids.get(key) ?? ids.set(key, ids.size + 1).get(key)!
@@ -161,7 +161,7 @@ describe('streets at the sector edge', () => {
     )
   })
 
-  it('propriété références : segments, signals, stops and turn bans name the node they are at, crossings a car street', () => {
+  it('propriété références : segments, signals, stops and turn bans name the node they are at, crossings a car street', async () => {
     // A few positions less than 30 m apart at the south-west corner, so intersections form and signs snap to them.
     const coord = fc.constantFrom(-1, -3.5527136788005013e-12, 0, 0.002, 0.1, 0.2)
     const point = fc.record({ x: coord, y: coord, copy: fc.constantFrom(0, 1) })
@@ -169,7 +169,7 @@ describe('streets at the sector edge', () => {
     const sign = fc.record({ x: coord, y: coord, highway: fc.constantFrom('traffic_signals', 'stop', 'give_way', 'crossing') })
     const ban = fc.record({ from: fc.integer({ min: 1, max: 5 }), via: fc.nat({ max: 24 }), to: fc.integer({ min: 1, max: 5 }), restriction: fc.constantFrom('no_left_turn', 'only_straight_on') })
     const seen = { signals: 0, stops: 0, turnBans: 0, crossings: 0 }
-    fc.assert(
+    await fc.assert(
       fc.property(ways, fc.array(sign, { maxLength: 5 }), fc.array(ban, { maxLength: 6 }), (drawn, signs, bans) => {
         const ids = new Map<string, number>()
         const idOf = (key: string) => ids.get(key) ?? ids.set(key, ids.size + 1).get(key)!
@@ -220,9 +220,9 @@ describe('streets at the sector edge', () => {
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(0)
   })
 
-  it('propriété découpe : imports a street cut by the cell at its clipped length, with every gateway on the edge', () => {
+  it('propriété découpe : imports a street cut by the cell at its clipped length, with every gateway on the edge', async () => {
     const point = fc.record({ x: fc.double({ min: -4, max: 14, noNaN: true }), y: fc.double({ min: -4, max: 14, noNaN: true }) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(point, { minLength: 2, maxLength: 8 }), (points) => {
         const geometry = points.map((p) => at(p.x, p.y))
         const coords = geometry.map((g) => [g.lon, g.lat] as LngLat)

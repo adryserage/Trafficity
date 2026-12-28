@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import capabilityFile from '../../src-tauri/capabilities/default.json?raw'
@@ -45,8 +45,8 @@ describe('panneau des hypothèses', () => {
     expect(render({}).html).toContain(`Plus haut, les déplacements restent plus courts. ${decayDefaultNote()}.`)
   })
 
-  it('ne signale aucune clé manquante ou en double, quels que soient les poids', () => {
-    fc.assert(
+  it('ne signale aucune clé manquante ou en double, quels que soient les poids', async () => {
+    await fc.assert(
       fc.property(attraction, (weights) => {
         expect(render(weights).keyWarnings).toEqual([])
       }),
@@ -54,8 +54,8 @@ describe('panneau des hypothèses', () => {
     )
   })
 
-  it('affiche un champ par lieu, plus celui du commerce, avec son poids', () => {
-    fc.assert(
+  it('affiche un champ par lieu, plus celui du commerce, avec son poids', async () => {
+    await fc.assert(
       fc.property(attraction, (weights) => {
         const values = inputValues(attractionBlock(render(weights).html))
         expect(values).toEqual(ATTRACTION_KEYS.map((k) => String(weights[k])))

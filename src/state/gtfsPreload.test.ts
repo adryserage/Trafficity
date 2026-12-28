@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { GTFS_CELL_MAX_BYTES, GTFS_FORMAT_HEADER, type GtfsCell, type GtfsCellAgency } from '../engine/gtfsCell'
 import type { GtfsRoute } from '../engine/gtfs'
@@ -296,7 +296,7 @@ describe('retrait des horaires préchargés', () => {
     const routes = fc.uniqueArray(fc.record({ id: fc.constantFrom('44', '9', '1', '2'), ref: fc.constantFrom('', '44', '9'), stops: fc.array(point, { maxLength: 3 }) }), { selector: (r) => r.id, maxLength: 3 })
     const agencies = fc.uniqueArray(fc.record({ id: fc.constantFrom('stm', 'rtl', 'exo-mrclm'), routes }), { selector: (a) => a.id, maxLength: 3 })
     await fc.assert(
-      fc.asyncProperty(agencies, async (list) => {
+      fc.property(agencies, async (list) => {
         const cell: GtfsCell = { format: 1, cell: ID, agencies: list.map((a) => agency(a.id, a.routes.map((r) => route(r.id, r.ref, r.stops)))) }
         setGtfsSource(fakeSource(async () => structuredClone(cell)))
         useStore.setState({ sectors: [structuredClone(base)], runs: {} })
@@ -330,8 +330,8 @@ describe('mergeCells', () => {
   )
   const keyOf = (p: LngLat) => `${p[0]},${p[1]}`
 
-  it('propriété : une ligne par (société, ligne), aucun arrêt perdu ni répété, la date la plus récente nomme la société', () => {
-    fc.assert(
+  it('propriété : une ligne par (société, ligne), aucun arrêt perdu ni répété, la date la plus récente nomme la société', async () => {
+    await fc.assert(
       fc.property(cells, (list) => {
         const merged = mergeCells(list)
         expect(new Set(merged.map((a) => a.id)).size).toBe(merged.length)
@@ -350,8 +350,8 @@ describe('mergeCells', () => {
     )
   })
 
-  it('propriété : l’ordre des cases ne change rien, une case donnée deux fois non plus', () => {
-    fc.assert(
+  it('propriété : l’ordre des cases ne change rien, une case donnée deux fois non plus', async () => {
+    await fc.assert(
       fc.property(
         cells.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length, maxLength: list.length }))),
         ([list, shuffled]) => {

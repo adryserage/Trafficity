@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { Edit } from '../engine/types'
 import { inQuebec, tileAt } from '../state/tiles'
@@ -21,9 +21,9 @@ describe('action suivante du panneau', () => {
     expect(nextAction(picked, sector && { edits: [...sector.edits] })).toBe(expected)
   })
 
-  it('n’offre l’import que s’il est permis, et revient à « change » quand le dernier changement est annulé', () => {
+  it('n’offre l’import que s’il est permis, et revient à « change » quand le dernier changement est annulé', async () => {
     const tile = fc.record({ x: fc.integer({ min: -7000, max: -4000 }), y: fc.integer({ min: 4500, max: 7000 }) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.option(tile), fc.option(fc.nat(5)), (picked, count) => {
         const action = nextAction(picked, count === null ? null : { edits: Array.from({ length: count }, () => edit) })
         if (picked && inQuebec(picked)) return action === 'import'

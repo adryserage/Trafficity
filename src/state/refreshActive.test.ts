@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Sector, SectorGroup } from './store'
 
@@ -175,7 +175,7 @@ describe('refreshActive', () => {
     const change = fc.record({ speed: fc.constantFrom(0, 30, 50), calibrate: fc.boolean(), importedAt: fc.constantFrom(1, 2), activeId: fc.constantFrom(...UNITS) })
     const before = fc.record({ speed: fc.constantFrom(0, 30), ended: fc.nat(2) })
     await fc.assert(
-      fc.asyncProperty(before, change, async ({ speed, ended }, opened) => {
+      fc.property(before, change, async ({ speed, ended }, opened) => {
         await open()
         edit('a', speed)
         await wait()
@@ -611,7 +611,7 @@ function checkRunning() {
 describe('refreshActive, whatever happens during the calculations', () => {
   it('ends with the active unit computed or in error, one calculation at a time, each result under its own unit', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(step, { maxLength: 25, size: 'max' }), fc.array(fc.boolean(), { maxLength: 6 }), async (steps, outcomes) => {
+      fc.property(fc.array(step, { maxLength: 25, size: 'max' }), fc.array(fc.boolean(), { maxLength: 6 }), async (steps, outcomes) => {
         await open()
         // The furthest the calculation in progress of each unit went. The next calculation starts over.
         const reached = new Map<string, number>()
@@ -738,7 +738,7 @@ describe('removals and failed file actions around the simulation of all sectors'
 
   it('stays busy until the last calculation, then shows every message written during it, in order, and leaves the project as it was', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(started, { maxLength: 3 }), fc.array(step, { maxLength: 16 }), async (before, steps) => {
+      fc.property(fc.array(started, { maxLength: 3 }), fc.array(step, { maxLength: 16 }), async (before, steps) => {
         await open()
         state().set({ sectors: four.map(sector), groups: groupsOf(four), activeId: 'a', runs: {}, job: { kind: 'idle' } })
         await settle()
