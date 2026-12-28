@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { provenanceLabel } from '../engine/communityCounts'
@@ -80,8 +80,8 @@ describe('en-tête du rapport', () => {
     return names
   }
 
-  it('propriété : les enfants de la liste alternent libellé et valeur, quel que soit le nombre de comptages de la communauté', () => {
-    fc.assert(
+  it('propriété : les enfants de la liste alternent libellé et valeur, quel que soit le nombre de comptages de la communauté', async () => {
+    await fc.assert(
       fc.property(countSites, (sites) => {
         const names = children(metadata(render(sectors[0].id, sites)))
         expect(names).toEqual(Array.from({ length: names.length / 2 }, () => ['dt', 'dd']).flat())
@@ -89,8 +89,8 @@ describe('en-tête du rapport', () => {
     )
   })
 
-  it('propriété : une ligne par site avec provenance, dans l’ordre, et rien quand aucun n’en a', () => {
-    fc.assert(
+  it('propriété : une ligne par site avec provenance, dans l’ordre, et rien quand aucun n’en a', async () => {
+    await fc.assert(
       fc.property(countSites, (sites) => {
         const inner = metadata(render(sectors[0].id, sites))
         const lines = sites.flatMap((s) => (s.provenance ? [`${s.name}, ${provenanceLabel(s.provenance)}`] : []))
@@ -130,8 +130,8 @@ describe('en-tête du rapport', () => {
     expect(yearsShown(counts(2025, null, 2019, null))).toBe('2019, 2025, date inconnue')
   })
 
-  it('propriété : « Aucun comptage » seulement sans comptage, « date inconnue » seulement si un comptage n’a pas d’année', () => {
-    fc.assert(
+  it('propriété : « Aucun comptage » seulement sans comptage, « date inconnue » seulement si un comptage n’a pas d’année', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.option(fc.integer({ min: 1900, max: 2100 }), { nil: null }), { maxLength: 6 }), (years) => {
         const shown = yearsShown(counts(...years))
         expect(shown === 'Aucun comptage').toBe(years.length === 0)

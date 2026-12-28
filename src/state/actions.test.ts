@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchCell = vi.fn(async () => {
@@ -284,7 +284,7 @@ describe('notices written during a job: groups removed, saves and openings that 
     const job = await setup()
     const one = fc.record({ end: fc.constantFrom(...(Object.keys(ENDS) as End[])), happening: events })
     await fc.assert(
-      fc.asyncProperty(fc.array(one, { minLength: 1, maxLength: 4 }), async (jobs) => {
+      fc.property(fc.array(one, { minLength: 1, maxLength: 4 }), async (jobs) => {
         for (const { end, happening } of jobs) await job(end, happening)
       }),
       { numRuns: 100 },
@@ -410,7 +410,7 @@ describe('services read at import (Montréal signals, MTMD sections)', () => {
       { load: () => loadEdgeSections(montreal, timeoutMs), body: { features: [] }, loaded: (r: { sections?: unknown }) => Array.isArray(r.sections) },
     ]
     await fc.assert(
-      fc.asyncProperty(behaviours, fc.constantFrom(0, 1), async (behaviour, which) => {
+      fc.property(behaviours, fc.constantFrom(0, 1), async (behaviour, which) => {
         const { load, body, loaded } = loaders[which]
         vi.stubGlobal('fetch', vi.fn(fetchFor(behaviour, body)))
         const start = performance.now()
@@ -508,7 +508,7 @@ describe('counts downloaded on request (Montréal counts, MTMD volumes)', () => 
     const timeoutMs = 20
     const marginMs = 500
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom<Loader>('montreal', 'mtmd'), fc.array(behaviours, { minLength: 1, maxLength: 4 }), async (loader, steps) => {
+      fc.property(fc.constantFrom<Loader>('montreal', 'mtmd'), fc.array(behaviours, { minLength: 1, maxLength: 4 }), async (loader, steps) => {
         const { load, state } = await fresh()
         const fetchMock = vi.fn()
         vi.stubGlobal('fetch', fetchMock)
@@ -816,7 +816,7 @@ describe('one job at a time', () => {
   it('refuses a second job without any effect, stays busy until the first ends, then accepts a new one', async () => {
     const answers = fc.array(fc.record({ newest: fc.boolean(), ok: fc.boolean() }), { maxLength: 8 })
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...JOBS), fc.constantFrom(...JOBS), fc.constantFrom(...JOBS), answers, async (first, second, next, order) => {
+      fc.property(fc.constantFrom(...JOBS), fc.constantFrom(...JOBS), fc.constantFrom(...JOBS), answers, async (first, second, next, order) => {
         const { useStore, start, waiting, made } = await setup()
         const one = start(first)
         await settle()
@@ -1061,7 +1061,7 @@ describe('GTFS read while the project changes', () => {
     const load = fc.record({ id: fc.constantFrom(...SECTORS), from: moment, to: moment, ok: fc.boolean() }).filter((l) => l.from <= l.to)
     const switches = fc.array(fc.record({ at: fc.constantFrom(1, 2), id: fc.constantFrom(...UNITS) }), { maxLength: 4 })
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...UNITS), fc.uniqueArray(load, { selector: (l) => l.id }), switches, async (start, loads, changes) => {
+      fc.property(fc.constantFrom(...UNITS), fc.uniqueArray(load, { selector: (l) => l.id }), switches, async (start, loads, changes) => {
         reset(start)
         const ends: { to: number; end: () => Promise<void> }[] = []
         let gtfs: ReturnType<typeof read> | undefined
@@ -1222,7 +1222,7 @@ describe('a project opened while something started before it still runs', () => 
   it('never lets a job write in the project opened, however the opening falls around it', async () => {
     const answers = fc.array(fc.boolean(), { maxLength: 8 })
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...JOBS), fc.constantFrom('click', 'picker', 'confirm'), fc.nat(8), answers, async (name, moment, steps, oks) => {
+      fc.property(fc.constantFrom(...JOBS), fc.constantFrom('click', 'picker', 'confirm'), fc.nat(8), answers, async (name, moment, steps, oks) => {
         const { actions, files, useStore, project, start, release, finish, kept, expectOpened } = await setup()
         let k = 0
         const ok = () => oks[k++] ?? true
@@ -1410,7 +1410,7 @@ describe('signal plans read while the project changes', () => {
       { weight: 1, arbitrary: unit.map((id) => ({ kind: 'remove' as const, id })) },
     )
     await fc.assert(
-      fc.asyncProperty(unit, fc.array(change, { maxLength: 8 }), fc.subarray([...NODES], { minLength: 1 }), async (start, changes, nodes) => {
+      fc.property(unit, fc.array(change, { maxLength: 8 }), fc.subarray([...NODES], { minLength: 1 }), async (start, changes, nodes) => {
         reset(start)
         const end = read(csv(nodes))
         const find = (id: string) => units().find((u) => u.id === id)

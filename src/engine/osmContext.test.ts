@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { addContext, buildNetwork, contextQuery, mergeResponses, osmBusStops, streetsQuery, type OverpassResponse } from './osm'
 import { buildingKindIn, DEFAULT_DEMAND } from './demand'
@@ -146,8 +146,8 @@ describe('a node returned by several statements', () => {
     expect(buildNetwork({ elements: [crossing, crossing] }, bbox).crossings).toHaveLength(1)
   })
 
-  it('reads each node once, from its fullest copy', () => {
-    fc.assert(
+  it('reads each node once, from its fullest copy', async () => {
+    await fc.assert(
       fc.property(copiesArb, (copies) => {
         const net = sector({ elements: [...roads, ...copies] }, { elements: copies })
         expect(net).toEqual(sector({ elements: [...roads, ...once(copies)] }, { elements: once(copies) }))
@@ -159,8 +159,8 @@ describe('a node returned by several statements', () => {
     )
   })
 
-  it('gives a one-cell sector the same lists as the same content merged for a group', () => {
-    fc.assert(
+  it('gives a one-cell sector the same lists as the same content merged for a group', async () => {
+    await fc.assert(
       fc.property(nodesArb, (nodes) => {
         const streets = streetsAnswer(nodes)
         const context = contextAnswer(nodes)
@@ -169,9 +169,9 @@ describe('a node returned by several statements', () => {
     )
   })
 
-  it('does not depend on which copy of a node comes first', () => {
+  it('does not depend on which copy of a node comes first', async () => {
     const arb = copiesArb.chain((copies) => fc.tuple(fc.constant(copies), fc.shuffledSubarray(copies, { minLength: copies.length, maxLength: copies.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(arb, ([copies, shuffled]) => {
         // Each node keeps its places in the response; only which of its copies sits in which place changes.
         const queues = new Map<number, Node[]>()
@@ -182,9 +182,9 @@ describe('a node returned by several statements', () => {
     )
   })
 
-  it('is unchanged when a node already read comes back again', () => {
+  it('is unchanged when a node already read comes back again', async () => {
     const arb = fc.tuple(copiesArb, fc.nat(), fc.nat(), fc.boolean())
-    fc.assert(
+    await fc.assert(
       fc.property(arb, ([copies, which, where, stripped]) => {
         const i = which % copies.length
         const repeat = stripped ? bare(copies[i]) : copies[i]

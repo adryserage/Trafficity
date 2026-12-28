@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { isApproach } from './approach'
 import { LocalProjection } from './geo'
@@ -71,8 +71,8 @@ const sceneAndShuffle = scene.chain(({ ways, signs, city }) =>
 )
 
 describe('stops, yields and signals do not depend on the order of the answer', () => {
-  it('gives the same controls when ways, nodes and city points are shuffled', () => {
-    fc.assert(
+  it('gives the same controls when ways, nodes and city points are shuffled', async () => {
+    await fc.assert(
       fc.property(sceneAndShuffle, ({ ways, signs, city, elements, cityShuffled }) => {
         const received = controls(buildNetwork({ elements: [...ways, ...signs] }, bbox, city))
         expect(controls(buildNetwork({ elements }, bbox, cityShuffled))).toEqual(received)
@@ -81,8 +81,8 @@ describe('stops, yields and signals do not depend on the order of the answer', (
     )
   })
 
-  it('gives the same controls for one cell read through mergeResponses', () => {
-    fc.assert(
+  it('gives the same controls for one cell read through mergeResponses', async () => {
+    await fc.assert(
       fc.property(scene, ({ ways, signs, city }) => {
         const response = { elements: [...ways, ...signs] }
         expect(controls(buildNetwork(mergeResponses([response]), bbox, city))).toEqual(controls(buildNetwork(response, bbox, city)))
@@ -90,8 +90,8 @@ describe('stops, yields and signals do not depend on the order of the answer', (
     )
   })
 
-  it('gives a stop only to an approach that brings cars, signs on the junction and one-way streets included', () => {
-    fc.assert(
+  it('gives a stop only to an approach that brings cars, signs on the junction and one-way streets included', async () => {
+    await fc.assert(
       fc.property(scene, ({ ways, signs }) => {
         // The first vertex of a street ending at a junction, or the middle one of a through street, is the junction itself.
         const onJunctions = ways.flatMap((w, i) => (w.type === 'way' ? [w.geometry![w.geometry!.length === 3 ? 1 : 0]] : []).map((g) => sign(100 + i, [g.lon, g.lat], 'stop')))
@@ -101,8 +101,8 @@ describe('stops, yields and signals do not depend on the order of the answer', (
     )
   })
 
-  it('keeps one plan per intersection, and the OSM signals whatever the city adds', () => {
-    fc.assert(
+  it('keeps one plan per intersection, and the OSM signals whatever the city adds', async () => {
+    await fc.assert(
       fc.property(scene, ({ ways, signs, city }) => {
         const both = buildNetwork({ elements: [...ways, ...signs] }, bbox, city)
         const osmOnly = buildNetwork({ elements: [...ways, ...signs] }, bbox)
@@ -112,10 +112,10 @@ describe('stops, yields and signals do not depend on the order of the answer', (
     )
   })
 
-  it('keeps a control under its reach, never more than 1 mm beyond the nearest intersection or segment', () => {
+  it('keeps a control under its reach, never more than 1 mm beyond the nearest intersection or segment', async () => {
     // Offsets of 0.00001 degree around the junctions cover both reaches (30 m and 35 m).
     const fine = fc.tuple(fc.integer({ min: -80, max: 80 }), fc.integer({ min: -80, max: 80 })).map(([x, y]) => move(J, x * 0.00001, y * 0.00001))
-    fc.assert(
+    await fc.assert(
       fc.property(scene, fine, fc.constantFrom('stop', 'give_way', 'traffic_signals'), ({ ways }, p, highway) => {
         const net = buildNetwork({ elements: [...ways, sign(1, p, highway)] }, bbox)
         const at = (n: number): LngLat => [net.nodes[n].lon, net.nodes[n].lat]
@@ -155,8 +155,8 @@ function tee(at: LngLat, node: number, ids: number[], side: 1 | -1): Element[] {
 const controlled = (net: Network) => [...net.signals.map((s) => net.nodes[s.node]), ...net.stops.map((s) => net.nodes[s.node])]
 
 describe('equal distances', () => {
-  it('goes to the western of two intersections as near, in both orders', () => {
-    fc.assert(
+  it('goes to the western of two intersections as near, in both orders', async () => {
+    await fc.assert(
       fc.property(position, wayIds(6), fc.constantFrom(0.0001, 0.000125, 0.0002), fc.constantFrom(...HIGHWAYS), (mid, ids, dx, highway) => {
         const west = move(mid, -dx, 0)
         const ways = [...tee(west, 1, ids.slice(0, 3), -1), ...tee(move(mid, dx, 0), 2, ids.slice(3), 1)]
@@ -167,8 +167,8 @@ describe('equal distances', () => {
     )
   })
 
-  it('goes to the southern of two intersections as near on one meridian', () => {
-    fc.assert(
+  it('goes to the southern of two intersections as near on one meridian', async () => {
+    await fc.assert(
       fc.property(position, wayIds(6), fc.constantFrom(...HIGHWAYS), (mid, ids, highway) => {
         const south = move(mid, 0, -0.0001)
         const north = move(mid, 0, 0.0001)
@@ -181,8 +181,8 @@ describe('equal distances', () => {
     )
   })
 
-  it('separates two intersections at the same coordinates by their way ids', () => {
-    fc.assert(
+  it('separates two intersections at the same coordinates by their way ids', async () => {
+    await fc.assert(
       fc.property(position, wayIds(6), fc.constantFrom(...HIGHWAYS), (at, ids, highway) => {
         const ways = [...tee(at, 1, ids.slice(0, 3), -1), ...tee(at, 2, ids.slice(3), 1)]
         const first = Math.min(...ids)
@@ -197,8 +197,8 @@ describe('equal distances', () => {
     )
   })
 
-  it('gives a sign between two approaches as near to the smallest way id', () => {
-    fc.assert(
+  it('gives a sign between two approaches as near to the smallest way id', async () => {
+    await fc.assert(
       fc.property(position, wayIds(3), (at, ids) => {
         const p = move(at, 0, 0.0001)
         // Two streets bend 0.00002 degree west and east of the sign before reaching the junction.
@@ -214,8 +214,8 @@ describe('equal distances', () => {
     )
   })
 
-  it('gives a sign on the junction to the first piece of the smallest way id', () => {
-    fc.assert(
+  it('gives a sign on the junction to the first piece of the smallest way id', async () => {
+    await fc.assert(
       fc.property(position, fc.integer({ min: 1, max: 1000 }), fc.integer({ min: 1, max: 1000 }), (at, id, above) => {
         const start = move(at, -0.001, 0)
         const through = way(id, [start, at, move(at, 0.001, 0)], [undefined, 1])

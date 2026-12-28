@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DESKTOP_OSM_PROXY_URL, osmProxyUrl } from '../config'
 import { queryHash } from './queryHash'
@@ -234,7 +234,7 @@ describe('fetchCell : nouveaux essais', () => {
       fc.constant({ status: 0, retryAfter: null }),
     )
     await fc.assert(
-      fc.asyncProperty(fc.array(fc.array(echec, { minLength: sources, maxLength: sources }), { minLength: 1, maxLength: 6 }), async (tours) => {
+      fc.property(fc.array(fc.array(echec, { minLength: sources, maxLength: sources }), { minLength: 1, maxLength: 6 }), async (tours) => {
         fakeTimers()
         let calls = 0
         vi.stubGlobal('fetch', vi.fn(async () => {
@@ -268,8 +268,8 @@ describe('retryAfterMs', () => {
     expect(retryAfterMs(null)).toBe(0)
     expect(retryAfterMs('bientôt')).toBe(0)
   })
-  it('reste entre 0 et 5 minutes, quelle que soit la valeur', () => {
-    fc.assert(
+  it('reste entre 0 et 5 minutes, quelle que soit la valeur', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.string(), fc.nat().map(String), fc.date({ noInvalidDate: true }).map((d) => d.toUTCString())), (header) => {
         const ms = retryAfterMs(header, Date.UTC(2026, 11, 7))
         expect(ms).toBeGreaterThanOrEqual(0)
@@ -322,7 +322,7 @@ describe('fetchCell : une requête à la fois', () => {
 
   it('garde une seule requête en vol et sert les imports avant les voisines, dans leur ordre d’arrivée', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }), async (backgrounds) => {
+      fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }), async (backgrounds) => {
         let inFlight = 0
         let most = 0
         const order: number[] = []
@@ -355,7 +355,7 @@ describe('fetchCell : une requête à la fois', () => {
 describe('holdBackground', () => {
   it('une fois chaque retenue relâchée (succès, échec ou double appel), toutes les cases voisines en attente partent', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(fc.nat({ max: 2 }), { minLength: 1, maxLength: 4 }), fc.integer({ min: 1, max: 4 }), async (relaches, voisines) => {
+      fc.property(fc.array(fc.nat({ max: 2 }), { minLength: 1, maxLength: 4 }), fc.integer({ min: 1, max: 4 }), async (relaches, voisines) => {
         let calls = 0
         vi.stubGlobal('fetch', vi.fn(async () => {
           calls++

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { LngLat } from '../types'
 import { gpkgRings, sectorZone } from './geopackage'
@@ -79,11 +79,11 @@ describe('GeoPackage geometries', () => {
     }
   })
 
-  it('gives back the outer rings it was given, for any polygons', () => {
+  it('gives back the outer rings it was given, for any polygons', async () => {
     const point = fc.tuple(fc.double({ min: 0, max: 1e6, noNaN: true }), fc.double({ min: 4e6, max: 6e6, noNaN: true })) as fc.Arbitrary<LngLat>
     const ring = fc.array(point, { minLength: 3, maxLength: 12 }).map((p) => [...p, p[0]])
     const polygon = fc.array(ring, { minLength: 1, maxLength: 3 })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(polygon, { minLength: 1, maxLength: 4 }), fc.boolean(), fc.integer({ min: 0, max: 4 }), (polygons, little, envelope) => {
         expect(gpkgRings(gpkg(polygons, { little, envelope }))).toEqual(polygons.map((p) => p[0]))
       }),

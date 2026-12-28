@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { MapView } from '../state/store'
@@ -48,8 +48,8 @@ describe('légende de la carte', () => {
     expect(html).not.toContain('zoom 17')
   })
 
-  it('a une entrée par couche de points dessinée, et aucune pour une couche absente', () => {
-    fc.assert(
+  it('a une entrée par couche de points dessinée, et aucune pour une couche absente', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...VIEWS), fc.boolean(), (view, showCrossings) => {
         const html = render(view, showCrossings)
         const drawn = drawnLayers(showCrossings)

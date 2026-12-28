@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { Sector, SectorGroup } from '../state/store'
 import { tileBbox, tileKey, tilePolygon, type Tile } from '../state/tiles'
@@ -53,8 +53,8 @@ describe('carte d’un groupe', () => {
     expect(marked(null)).toEqual([false, false, false, false])
   })
 
-  it('propriété : le groupe masque une fois chaque case et marque autant de contours, quel que soit l’ordre', () => {
-    fc.assert(
+  it('propriété : le groupe masque une fois chaque case et marque autant de contours, quel que soit l’ordre', async () => {
+    await fc.assert(
       fc.property(fc.shuffledSubarray([...cells, other], { minLength: 2 }), (tiles) => {
         expect(maskCells(groupOf(tiles)).features).toHaveLength(tiles.length)
         expect(marked(groupOf(tiles)).filter(Boolean)).toHaveLength(tiles.length)

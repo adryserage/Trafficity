@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { haversineM } from '../geo'
 import { epsg32188ToWgs84 } from './mtm'
@@ -20,8 +20,8 @@ describe('EPSG:32188 to WGS84', () => {
     expect(haversineM(epsg32188ToWgs84(304914.162, 5056320.276), [-73.498535, 45.646777])).toBeLessThan(1)
   })
 
-  it('keeps a step of 100 m about 100 m long anywhere in the Montréal region', () => {
-    fc.assert(
+  it('keeps a step of 100 m about 100 m long anywhere in the Montréal region', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 250_000, max: 360_000, noNaN: true }), fc.double({ min: 4_980_000, max: 5_120_000, noNaN: true }), fc.boolean(), (x, y, east) => {
         const step = haversineM(epsg32188ToWgs84(x, y), epsg32188ToWgs84(east ? x + 100 : x, east ? y : y + 100))
         // The scale of the projection stays within 1 part in 10 000 of 1 inside the zone; the sphere of haversineM adds up to 0.5 %.

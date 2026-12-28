@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { nextTab, TABS } from './sidebarTabs'
 
@@ -12,8 +12,8 @@ describe('navigation au clavier entre les onglets', () => {
     for (const id of ids) expect([nextTab(id, 'Home'), nextTab(id, 'End')]).toEqual(['secteur', 'donnees'])
   })
 
-  it('propriété : toute suite de touches laisse un onglet valide, et gauche défait droite', () => {
-    fc.assert(
+  it('propriété : toute suite de touches laisse un onglet valide, et gauche défait droite', async () => {
+    await fc.assert(
       fc.property(tab, fc.array(fc.constantFrom('ArrowLeft', 'ArrowRight', 'Home', 'End')), (start, keys) => {
         const end = keys.reduce((at, key) => nextTab(at, key)!, start)
         expect(ids).toContain(end)
@@ -22,8 +22,8 @@ describe('navigation au clavier entre les onglets', () => {
     )
   })
 
-  it('propriété : une autre touche ne change pas d’onglet', () => {
-    fc.assert(
+  it('propriété : une autre touche ne change pas d’onglet', async () => {
+    await fc.assert(
       fc.property(tab, fc.oneof(fc.string(), fc.constantFrom('Tab', 'Enter', ' ', 'ArrowUp', 'ArrowDown', ...Object.getOwnPropertyNames(Object.prototype))), (at, key) => {
         fc.pre(!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key))
         expect(nextTab(at, key)).toBeNull()

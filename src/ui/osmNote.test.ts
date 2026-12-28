@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { polylineMidpoint } from '../engine/geo'
 import { applyEdits, nextRef } from '../engine/graph'
@@ -129,12 +129,12 @@ describe('noteText', () => {
     expect(text.length).toBeLessThanOrEqual(NOTE_MAX)
   })
 
-  it('propriété : au plus 2 000 caractères, tous les liens, la description tant qu’elle tient', () => {
+  it('propriété : au plus 2 000 caractères, tous les liens, la description tant qu’elle tient', async () => {
     const size = fc.oneof(fc.nat({ max: 30 }), fc.nat({ max: 3000 }))
     const words = size.chain((n) => fc.string({ unit: 'grapheme', minLength: n, maxLength: n }))
     const names = fc.array(fc.string({ maxLength: 400 }), { maxLength: 12 })
     const links = fc.uniqueArray(fc.integer({ min: 1, max: 1e12 }), { minLength: 1, maxLength: 30 }).map((ids) => ids.map(link))
-    fc.assert(
+    await fc.assert(
       fc.property(words, names, links, (description, names, links) => {
         const text = noteText(description, { at, names, links })
         expect(text.length).toBeLessThanOrEqual(NOTE_MAX)

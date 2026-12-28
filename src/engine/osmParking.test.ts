@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { addContext, buildGroupNetwork, buildNetwork, contextQuery, mergeResponses, PARKING_M2_PER_SPACE, type OverpassResponse } from './osm'
 
@@ -116,8 +116,8 @@ describe('tags d’un stationnement', () => {
     for (const parking of KINDS) expect(parkingNet({ parking }).parkingLots![0].kind).toBe(parking)
   })
 
-  it('propriété : tout parking donne un des quatre types', () => {
-    fc.assert(
+  it('propriété : tout parking donne un des quatre types', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.constantFrom(...KINDS, ...INHERITED), fc.string()), (parking) => {
         expect([...KINDS, 'other']).toContain(parkingNet({ parking }).parkingLots![0].kind)
       }),
@@ -136,8 +136,8 @@ describe('tags d’un stationnement', () => {
     .map((drawn) => drawn as Record<string, string>)
   const lotOf = (drawn: Record<string, string>) => parkingNet(drawn).parkingLots![0]
 
-  it('propriété : la capacité est un entier fini, positif ou nul', () => {
-    fc.assert(
+  it('propriété : la capacité est un entier fini, positif ou nul', async () => {
+    await fc.assert(
       fc.property(tags, (drawn) => {
         const { capacity } = lotOf(drawn)
         expect(Number.isInteger(capacity)).toBe(true)
@@ -151,8 +151,8 @@ describe('tags d’un stationnement', () => {
     expect(lotOf({ parking: 'multi-storey', 'parking:levels': '1e308' })).toEqual(lotOf({ parking: 'multi-storey' }))
   })
 
-  it('propriété : la capacité est estimée sauf si le tag capacity est un nombre fini et positif', () => {
-    fc.assert(
+  it('propriété : la capacité est estimée sauf si le tag capacity est un nombre fini et positif', async () => {
+    await fc.assert(
       fc.property(tags, (drawn) => {
         const mapped = Number(drawn.capacity)
         expect(lotOf(drawn).capacityEstimated).toBe(!(Number.isFinite(mapped) && mapped > 0))
@@ -160,19 +160,19 @@ describe('tags d’un stationnement', () => {
     )
   })
 
-  it('propriété : hors stationnement étagé, parking:levels ne change pas la capacité', () => {
-    fc.assert(
+  it('propriété : hors stationnement étagé, parking:levels ne change pas la capacité', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom('surface', 'underground', 'other'), tag, (parking, levels) => {
         expect(lotOf({ parking, 'parking:levels': levels }).capacity).toBe(lotOf({ parking }).capacity)
       }),
     )
   })
 
-  it('propriété : à aire égale, plus d’étages ne donne jamais moins de places', () => {
+  it('propriété : à aire égale, plus d’étages ne donne jamais moins de places', async () => {
     // Up to 1e300 levels the estimate of this square stays finite.
     const levels = fc.double({ min: Number.MIN_VALUE, max: 1e300, noNaN: true })
     const places = (n: number) => lotOf({ parking: 'multi-storey', 'parking:levels': String(n) }).capacity
-    fc.assert(
+    await fc.assert(
       fc.property(levels, levels, (a, b) => {
         expect(places(Math.min(a, b))).toBeLessThanOrEqual(places(Math.max(a, b)))
       }),
@@ -212,7 +212,7 @@ describe('type OSM d’un stationnement', () => {
     }
   }
 
-  it('propriété : le type, l’id et le center désignent un seul stationnement d’un réseau importé', () => {
+  it('propriété : le type, l’id et le center désignent un seul stationnement d’un réseau importé', async () => {
     const tags = fc.record(
       {
         amenity: fc.constantFrom('parking', 'cafe', 'bicycle_rental'),
@@ -229,7 +229,7 @@ describe('type OSM d’un stationnement', () => {
     const elements = fc.uniqueArray(fc.record({ type: fc.constantFrom('node' as const, 'way' as const), id: fc.integer({ min: 1, max: 3 }), tags }), { selector: (e) => `${e.type}:${e.id}`, maxLength: 6 })
     const ring = square(LAT0 + 0.0005, LON0 + 0.0005)
     const mean = (k: 0 | 1) => ring.reduce((a, p) => a + p[k], 0) / ring.length
-    fc.assert(
+    await fc.assert(
       fc.property(elements, (drawn) => {
         const osm = drawn.map((e): Element => {
           const own = e.tags as Record<string, string>

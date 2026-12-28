@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_DEMAND } from './demand'
 import { applyEdits, buildGraph } from './graph'
@@ -44,8 +44,8 @@ function network(tags: Record<string, string>) {
 const importedSpeed = (value: string, highway = 'residential') => network({ highway, maxspeed: value }).segments[0].speedKmh
 
 describe('maxspeed from OSM', () => {
-  it('gives null or a finite number inside the bounds', () => {
-    fc.assert(
+  it('gives null or a finite number inside the bounds', async () => {
+    await fc.assert(
       fc.property(maxspeed, (value) => {
         const speed = parseMaxspeed(value)
         if (speed === null) return
@@ -57,8 +57,8 @@ describe('maxspeed from OSM', () => {
     )
   })
 
-  it('imports every segment with a finite positive speed', () => {
-    fc.assert(
+  it('imports every segment with a finite positive speed', async () => {
+    await fc.assert(
       fc.property(maxspeed, (value) => {
         const speed = importedSpeed(value)
         expect(Number.isFinite(speed)).toBe(true)
@@ -77,8 +77,8 @@ describe('maxspeed from OSM', () => {
     }
   })
 
-  it('keeps a number inside the bounds and drops one outside, after the mph conversion', () => {
-    fc.assert(
+  it('keeps a number inside the bounds and drops one outside, after the mph conversion', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 300 }), fc.constantFrom(...UNITS), (n, unit) => {
         const kmh = unit === ' mph' ? Math.round(n * 1.609) : n
         expect(parseMaxspeed(`${n}${unit}`)).toBe(kmh >= MIN_MAXSPEED_KMH && kmh <= MAX_MAXSPEED_KMH ? kmh : null)
@@ -97,10 +97,10 @@ describe('maxspeed from OSM', () => {
     expect(ZONES.map(parseMaxspeed)).toEqual([50, 80, 50, 90, 10])
   })
 
-  it('gives every car arc a finite positive free time, with and without the default slowing', () => {
+  it('gives every car arc a finite positive free time, with and without the default slowing', async () => {
     const highway = fc.constantFrom('motorway', 'motorway_link', 'residential', 'living_street')
     const extra = fc.record({ traffic_calming: fc.constantFrom('bump', 'table', 'no') }, { requiredKeys: [] })
-    fc.assert(
+    await fc.assert(
       fc.property(maxspeed, highway, extra, (value, kind, tags) => {
         const scenario = applyEdits(network({ ...tags, highway: kind, maxspeed: value }), [])
         for (const slowing of [undefined, DEFAULT_DEMAND]) {

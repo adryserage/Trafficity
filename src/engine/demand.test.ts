@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { tileAt, tileBbox, tileKey, type Tile } from '../state/tiles'
 import { haversineM, LocalProjection, polylineMidpoint } from './geo'
@@ -30,8 +30,8 @@ function streets(): OverpassResponse['elements'] {
 const building = fc.record({ u: fc.double({ min: 0, max: 1, noNaN: true }), v: fc.double({ min: 0, max: 1, noNaN: true }), size: fc.double({ min: 0.002, max: 0.02, noNaN: true }), shop: fc.boolean() })
 
 describe('zones de demande d’un groupe', () => {
-  it('groupe : aucune zone de demande ne tombe dans le coin vide d’un L, quelle que soit la taille des zones, et seuls les immeubles du groupe comptent', () => {
-    fc.assert(
+  it('groupe : aucune zone de demande ne tombe dans le coin vide d’un L, quelle que soit la taille des zones, et seuls les immeubles du groupe comptent', async () => {
+    await fc.assert(
       fc.property(fc.array(building, { minLength: 1, maxLength: 40 }), fc.integer({ min: 100, max: 900 }), (placed, zoneSizeM) => {
         const buildings = placed.map(({ u, v, size, shop }, k) => {
           const ring = [at(u, v), at(u + size, v), at(u + size, v + size), at(u, v + size), at(u, v)]
@@ -131,8 +131,8 @@ describe('zones de demande par case', () => {
     for (const z of zones) expect(inStudyArea(cells, ...z.center), `zone ${z.center}`).toBe(true)
   })
 
-  it('groupe de 1 à 4 cases : aucune zone n’a son centre hors des cases, quelle que soit la taille des zones', () => {
-    fc.assert(
+  it('groupe de 1 à 4 cases : aucune zone n’a son centre hors des cases, quelle que soit la taille des zones', async () => {
+    await fc.assert(
       fc.property(group, fc.array(fc.record({ cell: fc.nat(), u: fc.double({ min: 0, max: 1, noNaN: true }), v: fc.double({ min: 0, max: 1, noNaN: true }) }), { minLength: 1, maxLength: 40 }), fc.integer({ min: 100, max: 900 }), (cells, at, zoneSizeM) => {
         const net = zoneNet(boxAround(cells), cells, at.map((p, k) => home(k + 1, placed(cells, p))))
         for (const z of zonesOf(net, zoneSizeM)) expect(inStudyArea(studyCells(net), ...z.center), `zone ${z.center}`).toBe(true)
@@ -141,8 +141,8 @@ describe('zones de demande par case', () => {
     )
   })
 
-  it('conservation : les zones internes gardent tous les logements et toute l’activité', () => {
-    fc.assert(
+  it('conservation : les zones internes gardent tous les logements et toute l’activité', async () => {
+    await fc.assert(
       fc.property(groupCase, (c) => {
         const net = groupNet(c)
         const zones = zonesOf(net, c.zoneSizeM)
@@ -158,8 +158,8 @@ describe('zones de demande par case', () => {
     )
   })
 
-  it('partition : chaque zone interne est dans une seule case et ne réunit que les immeubles de cette case', () => {
-    fc.assert(
+  it('partition : chaque zone interne est dans une seule case et ne réunit que les immeubles de cette case', async () => {
+    await fc.assert(
       fc.property(groupCase, (c) => {
         const net = groupNet(c)
         const area = studyCells(net)
@@ -180,9 +180,9 @@ describe('zones de demande par case', () => {
     )
   })
 
-  it('secteur seul : mêmes zones avec ou sans `cells` (mêmes centres, mêmes poids, même ordre)', () => {
+  it('secteur seul : mêmes zones avec ou sans `cells` (mêmes centres, mêmes poids, même ordre)', async () => {
     const cell = tileBbox({ x: -5738, y: 5085 })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.record({ cell: fc.constant(0), u: fc.double({ min: 0, max: 1, noNaN: true }), v: fc.double({ min: 0, max: 1, noNaN: true }) }), { minLength: 1, maxLength: 40 }), fc.integer({ min: 100, max: 900 }), (at, zoneSizeM) => {
         const buildings = at.map((p, k) => home(k + 1, placed([cell], p), 100 + k))
         expect(zonesOf(zoneNet(cell, [cell], buildings), zoneSizeM)).toEqual(zonesOf(zoneNet(cell, undefined, buildings), zoneSizeM))
@@ -193,13 +193,13 @@ describe('zones de demande par case', () => {
 })
 
 describe('zones hors du cœur', () => {
-  it('propriété : un immeuble sort du cœur seulement quand un nœud hors du cœur est strictement plus près que tous ceux du cœur', () => {
+  it('propriété : un immeuble sort du cœur seulement quand un nœud hors du cœur est strictement plus près que tous ceux du cœur', async () => {
     const cell = tileBbox({ x: -5738, y: 5085 })
     // A few spots only, so that a core node and an outside node often lie at the same distance.
     const spot = fc.record({ cell: fc.constant(0), u: fc.constantFrom(0.2, 0.4, 0.6, 0.8), v: fc.constantFrom(0.3, 0.7) })
     let outsideWins = 0
     let ties = 0
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(spot, { minLength: 1, maxLength: 5 }), fc.array(spot, { minLength: 1, maxLength: 5 }), fc.array(spot, { minLength: 1, maxLength: 12 }), (core, cut, places) => {
         const points = [...core, ...cut].map((p) => placed([cell], p))
         const net = zoneNet(cell, undefined, places.map((p, k) => home(k + 1, placed([cell], p), 100 + k)))
@@ -253,10 +253,10 @@ describe('type d’un immeuble selon sa zone landuse', () => {
     for (const [landuse, kind] of Object.entries(landuseKinds)) expect(buildingKindIn(untyped(landuse), { ...DEFAULT_DEMAND, landuseKinds }), landuse).toBe(kind)
   })
 
-  it('propriété : avec une table valide, le type est toujours une clé propre de BUILDING_KIND_LABELS', () => {
+  it('propriété : avec une table valide, le type est toujours une clé propre de BUILDING_KIND_LABELS', async () => {
     const name = fc.oneof(fc.constantFrom('residential', 'retail', ...INHERITED), fc.string())
     const table = fc.array(fc.tuple(name, fc.constantFrom(...KINDS))).map((rows) => Object.fromEntries(rows))
-    fc.assert(
+    await fc.assert(
       fc.property(name, fc.oneof(fc.constant(DEFAULT_DEMAND.landuseKinds), table), (landuse, landuseKinds) => {
         const kind = buildingKindIn(untyped(landuse), { ...DEFAULT_DEMAND, landuseKinds })
         expect(Object.hasOwn(BUILDING_KIND_LABELS, kind)).toBe(true)
@@ -278,8 +278,8 @@ describe('part de chaque heure', () => {
     expect(shares(ZEROS)).toEqual(ZEROS)
   })
 
-  it('propriété : chaque part est finie, entre 0 et 1, et leur somme vaut 1 dès qu’un poids est positif, 0 sinon', () => {
-    fc.assert(
+  it('propriété : chaque part est finie, entre 0 et 1, et leur somme vaut 1 dès qu’un poids est positif, 0 sinon', async () => {
+    await fc.assert(
       fc.property(profile, (weights) => {
         const parts = shares(weights)
         for (const part of parts) {
@@ -293,11 +293,11 @@ describe('part de chaque heure', () => {
     )
   })
 
-  it('propriété : multiplier tous les poids par un même facteur ne change pas les parts', () => {
+  it('propriété : multiplier tous les poids par un même facteur ne change pas les parts', async () => {
     // 2^-1022 est le plus petit nombre normalisé.
     const normal = (v: number) => v === 0 || (Number.isFinite(v) && v >= 2 ** -1022)
     const factor = fc.oneof(fc.double({ min: 1e-3, max: 1e3, noNaN: true }), fc.double({ min: Number.MIN_VALUE, max: Number.MAX_VALUE, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(profile, factor, (weights, f) => {
         const scaled = weights.map((w) => w * f)
         fc.pre(scaled.every((v, h) => normal(v) && (v > 0) === weights[h] > 0))
@@ -328,9 +328,9 @@ describe('facteurs horaires et débits d’une zone', () => {
   }
   const profiles = (value: fc.Arbitrary<number>) => fc.record({ school: series(value), college: series(value), university: series(value), hospital: series(value) })
 
-  it('propriété : aucun facteur n’est négatif, quel que soit l’arrondi des poids de plusieurs lieux', () => {
+  it('propriété : aucun facteur n’est négatif, quel que soit l’arrondi des poids de plusieurs lieux', async () => {
     const attraction = fc.double({ min: 0.01, max: 100, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(kinds, fc.tuple(attraction, attraction, attraction, attraction), (poles, weights) => {
         const poleProfiles = Object.fromEntries(POLES.map((k) => [k, HOURS.map((h) => (h === 8 ? 1 : 0))])) as typeof DEFAULT_DEMAND.poleProfiles
         const params = { ...DEFAULT_DEMAND, poleProfiles, attraction: { ...DEFAULT_DEMAND.attraction, ...Object.fromEntries(POLES.map((k, i) => [k, weights[i]])) } }
@@ -341,11 +341,11 @@ describe('facteurs horaires et débits d’une zone', () => {
     )
   })
 
-  it('propriété : multiplier les poids d’un profil de lieu par un même facteur ne change pas les facteurs horaires', () => {
+  it('propriété : multiplier les poids d’un profil de lieu par un même facteur ne change pas les facteurs horaires', async () => {
     // 2^-1022 est le plus petit nombre normalisé.
     const normal = (v: number) => v === 0 || (Number.isFinite(v) && v >= 2 ** -1022)
     const factor = fc.oneof(fc.double({ min: 1e-3, max: 1e3, noNaN: true }), fc.double({ min: 1e-300, max: 1e306, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(kinds, profiles(weight), fc.constantFrom(...POLES), factor, (poles, poleProfiles, scaledKind, f) => {
         const scaled = poleProfiles[scaledKind].map((w) => w * f)
         fc.pre(scaled.every(normal))
@@ -357,9 +357,9 @@ describe('facteurs horaires et débits d’une zone', () => {
     )
   })
 
-  it('propriété : dans chaque direction, la moyenne des facteurs pondérée par les déplacements de l’heure vaut 1', () => {
+  it('propriété : dans chaque direction, la moyenne des facteurs pondérée par les déplacements de l’heure vaut 1', async () => {
     const share = fc.oneof(fc.constantFrom(0, 1), fc.double({ min: 0.01, max: 0.99, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(kinds, profiles(weight), series(weight), series(share), (poles, poleProfiles, hourlyProfile, outboundShare) => {
         const params = { ...DEFAULT_DEMAND, poleProfiles, hourlyProfile, outboundShare }
         const { hourly } = zoneAt(poles, params)
@@ -375,14 +375,14 @@ describe('facteurs horaires et débits d’une zone', () => {
     )
   })
 
-  it('propriété : la part de l’heure et le sens fois le facteur restent finis, entre 0 et 24, pour toute valeur que le chargeur accepte', () => {
+  it('propriété : la part de l’heure et le sens fois le facteur restent finis, entre 0 et 24, pour toute valeur que le chargeur accepte', async () => {
     // Quelques heures posées sur un fond de 0 : c’est ce qui donne les très grands facteurs.
     const sparse = (value: fc.Arbitrary<number>) =>
       fc.oneof(series(value), fc.array(fc.tuple(fc.nat({ max: 23 }), value), { minLength: 1, maxLength: 4 }).map((set) => HOURS.map((h) => new Map(set).get(h) ?? 0)))
     const any = fc.oneof(fc.constantFrom(0, 1, 1e-307, 1e-320, Number.MIN_VALUE, Number.MAX_VALUE), fc.double({ min: 0, max: Number.MAX_VALUE, noNaN: true }))
     const share = fc.oneof(fc.constantFrom(0, 0.5, 1), fc.double({ min: 0, max: 1, noNaN: true }))
     const attraction = fc.oneof(fc.constantFrom(0, Number.MIN_VALUE, 3, 1e6), fc.double({ min: 0, max: 1e6, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(kinds, fc.tuple(attraction, attraction, attraction, attraction), profiles(any), sparse(any), sparse(share), (poles, weights, poleProfiles, hourlyProfile, outboundShare) => {
         const params = { ...DEFAULT_DEMAND, poleProfiles, hourlyProfile, outboundShare, attraction: { ...DEFAULT_DEMAND.attraction, ...Object.fromEntries(POLES.map((k, i) => [k, weights[i]])) } }
         // Sans zone quand aucun lieu ne pèse, sans facteurs quand l’activité est nulle.
@@ -452,8 +452,8 @@ describe('répartition des déplacements selon la distance', () => {
     }
   })
 
-  it('propriété : chaque ligne de `outbound` et de `inbound` somme à ce que produit la zone dès qu’une destination existe, 0 sinon, avec des cases finies et positives ou nulles', () => {
-    fc.assert(
+  it('propriété : chaque ligne de `outbound` et de `inbound` somme à ce que produit la zone dès qu’une destination existe, 0 sinon, avec des cases finies et positives ou nulles', async () => {
+    await fc.assert(
       fc.property(zonesAt, anyDecay, (zones, decay) => {
         for (const { name, m, produced, weight } of matrices(zones, decay)) {
           for (const value of m) expect(Number.isFinite(value) && value >= 0, `${name} ${value}`).toBe(true)
@@ -467,8 +467,8 @@ describe('répartition des déplacements selon la distance', () => {
     )
   })
 
-  it('propriété : rien sur la diagonale ni vers une destination de poids nul, porte et zone avec `entries` comprises', () => {
-    fc.assert(
+  it('propriété : rien sur la diagonale ni vers une destination de poids nul, porte et zone avec `entries` comprises', async () => {
+    await fc.assert(
       fc.property(zonesAt, anyDecay, (zones, decay) => {
         for (const { m, weight } of matrices(zones, decay)) {
           zones.forEach((_, i) => zones.forEach((other, j) => {
@@ -480,8 +480,8 @@ describe('répartition des déplacements selon la distance', () => {
     )
   })
 
-  it('propriété : aux décroissances de 0 à 5, chaque case suit poids × exp(-décroissance × km), normalisé par ligne', () => {
-    fc.assert(
+  it('propriété : aux décroissances de 0 à 5, chaque case suit poids × exp(-décroissance × km), normalisé par ligne', async () => {
+    await fc.assert(
       fc.property(zonesAt, moderate, (zones, decay) => {
         for (const { m, produced, weight } of matrices(zones, decay)) {
           zones.forEach((z, i) => {
@@ -495,10 +495,10 @@ describe('répartition des déplacements selon la distance', () => {
     )
   })
 
-  it('propriété : à très grande décroissance, les déplacements vont aux destinations les plus proches, partagés selon leur poids', () => {
+  it('propriété : à très grande décroissance, les déplacements vont aux destinations les plus proches, partagés selon leur poids', async () => {
     // From 1e30 per km, a difference of one rounding step between two distances is already enough to leave nothing to the farther one.
     const huge = fc.double({ min: 1e30, max, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(zonesAt, huge, (zones, decay) => {
         for (const { m, produced, weight } of matrices(zones, decay)) {
           zones.forEach((z, i) => {
@@ -567,8 +567,8 @@ describe('zones desservies par le transport en commun', () => {
     return { net, zones }
   }
 
-  it('propriété : une zone reçoit une ligne si et seulement si un tronçon où ses autobus roulent est à distance de marche', () => {
-    fc.assert(
+  it('propriété : une zone reçoit une ligne si et seulement si un tronçon où ses autobus roulent est à distance de marche', async () => {
+    await fc.assert(
       fc.property(transitCase, (c) => {
         const { net, zones } = served(c)
         const buses = busLines(net)
@@ -583,8 +583,8 @@ describe('zones desservies par le transport en commun', () => {
     )
   })
 
-  it('propriété : une ligne tracée seulement sur des pistes ne dessert aucune zone', () => {
-    fc.assert(
+  it('propriété : une ligne tracée seulement sur des pistes ne dessert aucune zone', async () => {
+    await fc.assert(
       fc.property(transitCase, (c) => {
         const { zones } = served({ ...c, ways: c.ways.map((w) => ({ ...w, path: true })) })
         for (const z of zones) expect([z.lines, z.servedByTransit]).toEqual([[], false])
@@ -593,8 +593,8 @@ describe('zones desservies par le transport en commun', () => {
     )
   })
 
-  it('propriété : ajouter des pistes à une ligne ne change les lignes d’aucune zone', () => {
-    fc.assert(
+  it('propriété : ajouter des pistes à une ligne ne change les lignes d’aucune zone', async () => {
+    await fc.assert(
       fc.property(transitCase, (c) => {
         const { net, zones } = served(c)
         // A line left without a way keeps its place in the list.
@@ -640,8 +640,8 @@ describe('tronçons où roulent les autobus d’une ligne', () => {
   )
   const scenario = fc.tuple(anyNetwork, fc.array(anyEdit, { maxLength: 10 })).map(([network, edits]) => applyEdits(network, edits))
 
-  it('propriété : `net.segments[i].id` vaut `i` après les modifications d’un scénario', () => {
-    fc.assert(
+  it('propriété : `net.segments[i].id` vaut `i` après les modifications d’un scénario', async () => {
+    await fc.assert(
       fc.property(scenario, (net) => {
         expect(net.segments.map((sg) => sg.id)).toEqual([...net.segments.keys()])
       }),
@@ -649,8 +649,8 @@ describe('tronçons où roulent les autobus d’une ligne', () => {
     )
   })
 
-  it('propriété : les tronçons d’une ligne sont les tronçons ouverts, d’une voie de la ligne, avec au moins une voie d’auto', () => {
-    fc.assert(
+  it('propriété : les tronçons d’une ligne sont les tronçons ouverts, d’une voie de la ligne, avec au moins une voie d’auto', async () => {
+    await fc.assert(
       fc.property(scenario, (net) => {
         const found = busSegments(net)
         expect(found).toHaveLength(net.transitLines.length)
@@ -663,8 +663,8 @@ describe('tronçons où roulent les autobus d’une ligne', () => {
     )
   })
 
-  it('propriété : les slots d’une ligne sont uniques, sur des sens avec une voie d’auto, dans l’ordre des voies, des tronçons, puis des sens', () => {
-    fc.assert(
+  it('propriété : les slots d’une ligne sont uniques, sur des sens avec une voie d’auto, dans l’ordre des voies, des tronçons, puis des sens', async () => {
+    await fc.assert(
       fc.property(scenario, (net) => {
         busLines(net).forEach(({ slots }, i) => {
           const { wayIds } = net.transitLines[i]

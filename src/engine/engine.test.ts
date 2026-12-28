@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vitest'
 import { assignDay, assignDaySteps, controlDelay, leftGapCapacity, modeShares, movementCode, movementDelay, stopCapacity, stopDelay, STOP_MAX_DELAY_S, STOP_MIN_CAPACITY, TRUCK_ROUTE_FACTOR, truckLinkCosts } from './assign'
 import { calibrationFactors, compassOf, fitSites, fitTurns, geh, keepRingSites, matchSites, parseMontrealCounts } from './counts'
@@ -204,8 +204,8 @@ describe('animation : autobus et modes de l’affectation', () => {
     expect(sampleTrips(sim, params, 8, 400).trips.every((t) => t.mode === 'bus')).toBe(true)
   })
 
-  it('propriété : un mode n’est animé que si l’affectation lui donne des déplacements ou des passages', () => {
-    fc.assert(
+  it('propriété : un mode n’est animé que si l’affectation lui donne des déplacements ou des passages', async () => {
+    await fc.assert(
       fc.property(
         hours,
         fc.oneof(fc.constantFrom(0, 1e-4), fc.double({ min: 0, max: 10, noNaN: true })),
@@ -223,9 +223,9 @@ describe('animation : autobus et modes de l’affectation', () => {
     )
   })
 
-  it('propriété : une heure de poids 0 garde les passages d’autobus et les lignes animées', () => {
+  it('propriété : une heure de poids 0 garde les passages d’autobus et les lignes animées', async () => {
     const normal = run(params)
-    fc.assert(
+    await fc.assert(
       fc.property(hours, (hour) => {
         const p = hourWeight(params, hour, 0)
         const zeroed = run(p)
@@ -253,8 +253,8 @@ describe('animation : autobus et modes de l’affectation', () => {
   const streets = fc.shuffledSubarray(streetWays, { minLength: 1, maxLength: 4 })
   const paths = fc.shuffledSubarray(pathWays, { minLength: 1 })
 
-  it('propriété : des pistes ajoutées à une ligne ne changent pas ses autobus animés', () => {
-    fc.assert(
+  it('propriété : des pistes ajoutées à une ligne ne changent pas ses autobus animés', async () => {
+    await fc.assert(
       fc.property(streets, paths, fc.nat(4), (ways, added, at) => {
         const without = buses(run(params, onWays(ways)), params, 8)
         const withAdded = onWays([...ways.slice(0, at), ...added, ...ways.slice(at)])
@@ -266,9 +266,9 @@ describe('animation : autobus et modes de l’affectation', () => {
     expect(buses(run(params, onWays([1003, 3000])), params, 8).length).toBeGreaterThan(0)
   })
 
-  it('propriété : un autobus animé ne roule que sur un sens avec une voie d’auto d’un tronçon ouvert', () => {
+  it('propriété : un autobus animé ne roule que sur un sens avec une voie d’auto d’un tronçon ouvert', async () => {
     const edit = fc.record({ seg: fc.nat(pathNet.segments.length - 1), kind: fc.constantFrom('close' as const, 'delete' as const, 'forward' as const, 'backward' as const) })
-    fc.assert(
+    await fc.assert(
       fc.property(streets, paths, fc.array(edit, { maxLength: 12 }), (ways, added, drawn) => {
         const edits = drawn.map(({ seg, kind }): Edit =>
           kind === 'close' || kind === 'delete' ? { kind, segId: seg } : { kind: 'direction', segId: seg, direction: kind },
@@ -299,9 +299,9 @@ describe('animation : autobus et modes de l’affectation', () => {
     direction: fc.constantFrom('both' as const, 'forward' as const, 'backward' as const),
   })
 
-  it('propriété : « sens » sur une piste ne change ni le réseau, ni les autobus, ni le graphe des vélos', () => {
+  it('propriété : « sens » sur une piste ne change ni le réseau, ni les autobus, ni le graphe des vélos', async () => {
     const closing = fc.record({ kind: fc.constantFrom('close' as const, 'delete' as const), segId: fc.nat(pathNet.segments.length - 1) })
-    fc.assert(
+    await fc.assert(
       fc.property(streets, paths, fc.array(closing, { maxLength: 4 }), fc.array(onPath, { minLength: 1, maxLength: 8 }), (ways, added, closed, directions) => {
         const network = onWays([...ways, ...added])
         const before = simulate(input([...created, ...closed], { network }))
@@ -320,7 +320,7 @@ describe('animation : autobus et modes de l’affectation', () => {
     )
   })
 
-  it('propriété : un tronçon fermé aux autos par sa classe n’a aucune voie d’auto ni de virage, quelles que soient les modifications', () => {
+  it('propriété : un tronçon fermé aux autos par sa classe n’a aucune voie d’auto ni de virage, quelles que soient les modifications', async () => {
     const tags = fc.record(
       {
         lanes: fc.constantFrom('1', '2', '4'),
@@ -340,7 +340,7 @@ describe('animation : autobus et modes de l’affectation', () => {
       fc.record({ kind: fc.constant('bike' as const), segId: refs, bike: fc.constantFrom('none' as const, 'lane' as const, 'track' as const) }),
       fc.record({ kind: fc.constantFrom('close' as const, 'delete' as const), segId: refs }),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(tags, fc.constantFrom('importée', 'coupée', 'ajoutée'), fc.array(change, { maxLength: 16 }), (drawn, form, changes) => {
         const response = gridResponse()
         response.elements.push({ type: 'way', id: 3000, nodes: [404, 9001], geometry: [{ lat: LAT0 + 3 * STEP, lon: LON0 + 3 * STEP }, { lat: LAT0 + 6.4 * STEP, lon: LON0 + 6.4 * STEP }], tags: { ...drawn, highway: 'cycleway' } })
@@ -410,8 +410,8 @@ describe('animation : autobus et modes de l’affectation', () => {
       [-73.601, 45.499, -73.595, 45.511],
     )
 
-  it('propriété : une ligne que l’affectation compte a de 1 à 12 trajets d’un seul tenant sur des sens d’auto, une autre n’en a aucun', () => {
-    fc.assert(
+  it('propriété : une ligne que l’affectation compte a de 1 à 12 trajets d’un seul tenant sur des sens d’auto, une autre n’en a aucun', async () => {
+    await fc.assert(
       fc.property(fc.array(drawnWay, { minLength: 1, maxLength: 7 }), fc.constantFrom(0, 1, 6, 1000), fc.option(fc.nat(127)), fc.boolean(), (ways, perHour, second, osm) => {
         // Sans ligne ou sans rue pour les autos, il n'y a rien à simuler.
         fc.pre(ways.some((w) => w.onLine) && ways.some((w) => w.highway === 'residential'))
@@ -470,8 +470,8 @@ describe('animation : autobus et modes de l’affectation', () => {
   const someWays = fc.shuffledSubarray(wayIds, { minLength: 1 })
   const frequency = fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 200 }))
 
-  it('propriété : une deuxième relation identique au même horaire ne change pas le nombre d’autobus montrés', () => {
-    fc.assert(
+  it('propriété : une deuxième relation identique au même horaire ne change pas le nombre d’autobus montrés', async () => {
+    await fc.assert(
       fc.property(someWays, frequency, (ways, perHour) => {
         const gtfs = timetable('R', perHour, '24')
         expect(shown([line(ways, gtfs), line([...ways].reverse(), gtfs, 2)])).toHaveLength(shown([line(ways, gtfs)]).length)
@@ -480,9 +480,9 @@ describe('animation : autobus et modes de l’affectation', () => {
     )
   })
 
-  it('propriété : l’ordre des rues d’une ligne ne change pas ses trajets', () => {
+  it('propriété : l’ordre des rues d’une ligne ne change pas ses trajets', async () => {
     const reordered = someWays.chain((ways) => fc.tuple(fc.constant(ways), fc.shuffledSubarray(ways, { minLength: ways.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(reordered, frequency, ([ways, other], perHour) => {
         const gtfs = timetable('R', perHour, '24')
         expect(shown([line(other, gtfs)])).toEqual(shown([line(ways, gtfs)]))
@@ -491,8 +491,8 @@ describe('animation : autobus et modes de l’affectation', () => {
     )
   })
 
-  it('propriété : des jumelles sur les mêmes rues montrent les autobus d’une ligne à leur moyenne, de 1 à 12, aucun si elle est nulle', () => {
-    fc.assert(
+  it('propriété : des jumelles sur les mêmes rues montrent les autobus d’une ligne à leur moyenne, de 1 à 12, aucun si elle est nulle', async () => {
+    await fc.assert(
       fc.property(someWays, frequency, frequency, (ways, a, b) => {
         const twins = shown([line(ways, timetable('A', a, '24')), line(ways, timetable('B', b, '24'), 2)])
         expect(drawnTrips(twins)).toEqual(drawnTrips(shown([line(ways, timetable('M', (a + b) / 2, '24'))])))
@@ -506,9 +506,9 @@ describe('animation : autobus et modes de l’affectation', () => {
     )
   })
 
-  it('propriété : 34E et 34O d’un même réseau montrent les autobus de jumelles, ceux de deux réseaux leur somme', () => {
+  it('propriété : 34E et 34O d’un même réseau montrent les autobus de jumelles, ceux de deux réseaux leur somme', async () => {
     const lettered = (ways: number[], ref: string, network: string, perHour: number, id: number): Line => ({ ...line(ways, timetable(ref, perHour, ref), id), ref, network })
-    fc.assert(
+    await fc.assert(
       fc.property(someWays, frequency, frequency, (ways, a, b) => {
         const paired = shown([lettered(ways, '34E', 'STM', a, 1), lettered(ways, '34O', 'STM', b, 2)])
         expect(drawnTrips(paired)).toEqual(drawnTrips(shown([line(ways, timetable('34E', a, '24')), line(ways, timetable('34O', b, '24'), 2)])))
@@ -519,9 +519,9 @@ describe('animation : autobus et modes de l’affectation', () => {
     )
   })
 
-  it('propriété : deux horaires préchargés de sociétés différentes montrent leurs autobus à la somme, ceux d’une société à la moyenne', () => {
+  it('propriété : deux horaires préchargés de sociétés différentes montrent leurs autobus à la somme, ceux d’une société à la moyenne', async () => {
     const preloaded = (ways: number[], agency: string, perHour: number, id: number): Line => ({ ...line(ways, timetable(`${agency}:44`, perHour, '44'), id), ref: '44' })
-    fc.assert(
+    await fc.assert(
       fc.property(someWays, frequency, frequency, (ways, a, b) => {
         const apart = [preloaded(ways, 'stm', a, 1), preloaded(ways, 'rtl', b, 2)]
         expect(shown(apart)).toEqual([...shown([apart[0]]), ...shown([apart[1]])])
@@ -574,7 +574,7 @@ describe('animation : autobus et modes de l’affectation', () => {
     expect(both.trips.length).toBeLessThan(2 * trips([[100, 101]]).trips.length)
   })
 
-  it('propriété : l’ordre des lignes du réseau ne change pas les autobus montrés', () => {
+  it('propriété : l’ordre des lignes du réseau ne change pas les autobus montrés', async () => {
     // Un horaire a les mêmes passages et le même numéro sur toutes ses relations, comme à l'import.
     const horaires = [timetable('A', 40, '24'), timetable('B', 7, '24'), timetable('C', 0, '24'), timetable('D', 15, '80'), undefined]
     const anyLine = fc.record({ ways: someWays, gtfs: fc.constantFrom(...horaires) })
@@ -582,7 +582,7 @@ describe('animation : autobus et modes de l’affectation', () => {
       const lines = drawn.map((l, i) => line(l.ways, l.gtfs, i + 1))
       return fc.tuple(fc.constant(lines), fc.shuffledSubarray(lines, { minLength: lines.length }))
     })
-    fc.assert(
+    await fc.assert(
       fc.property(orders, ([lines, shuffled]) => {
         expect(shown(shuffled)).toHaveLength(shown(lines).length)
       }),
@@ -630,8 +630,8 @@ describe('animation : transit passerelle à passerelle et facteurs de recalage',
     expect(Math.round(drawn)).toBe(1937)
   })
 
-  it('propriété : chaque paire pèse ses résidents et externes au facteur local, plus son transit au facteur de transit', () => {
-    fc.assert(
+  it('propriété : chaque paire pèse ses résidents et externes au facteur local, plus son transit au facteur de transit', async () => {
+    await fc.assert(
       fc.property(hours, profile, factor, factor, (hour, weight, local, through) => {
         const p = withWeight(hour, weight)
         const weights = pairWeights(p, hour, local, through)
@@ -645,8 +645,8 @@ describe('animation : transit passerelle à passerelle et facteurs de recalage',
     )
   })
 
-  it('propriété : une paire qui a des véhicules dans l’affectation a un poids positif, et à une heure de part 0 tous les poids sont nuls', () => {
-    fc.assert(
+  it('propriété : une paire qui a des véhicules dans l’affectation a un poids positif, et à une heure de part 0 tous les poids sont nuls', async () => {
+    await fc.assert(
       fc.property(hours, profile, factor, factor, (hour, weight, local, through) => {
         const p = withWeight(hour, weight)
         const weights = pairWeights(p, hour, local, through)
@@ -696,8 +696,8 @@ describe('animation : transit passerelle à passerelle et facteurs de recalage',
     for (const x of lost) expect(x.vehicles).toBeLessThan(Number.EPSILON * x.total)
   })
 
-  it('propriété de précision : une paire d’au moins 4 × Number.EPSILON × total a un poids positif', () => {
-    fc.assert(
+  it('propriété de précision : une paire d’au moins 4 × Number.EPSILON × total a un poids positif', async () => {
+    await fc.assert(
       fc.property(...drawCase, (matrix, hour, weight, local, through) => {
         for (const x of pairs(matrix ? covered : base.demand, withWeight(hour, weight), hour, local, through)) {
           if (x.vehicles > 0 && x.vehicles >= 4 * Number.EPSILON * x.total && !(x.weight > 0)) expect.fail(`paire ${x.k} : ${x.vehicles} véhicules sur ${x.total}, poids ${x.weight}`)
@@ -707,8 +707,8 @@ describe('animation : transit passerelle à passerelle et facteurs de recalage',
     )
   })
 
-  it('propriété de précision : une paire sans véhicule a un poids exactement nul', () => {
-    fc.assert(
+  it('propriété de précision : une paire sans véhicule a un poids exactement nul', async () => {
+    await fc.assert(
       fc.property(...drawCase, (matrix, hour, weight, local, through) => {
         for (const x of pairs(matrix ? covered : base.demand, withWeight(hour, weight), hour, local, through)) {
           if (x.vehicles === 0 && x.weight !== 0) expect.fail(`paire ${x.k} : aucun véhicule, poids ${x.weight}`)
@@ -718,8 +718,8 @@ describe('animation : transit passerelle à passerelle et facteurs de recalage',
     )
   })
 
-  it('propriété de précision : les cumuls sont finis et ne décroissent jamais', () => {
-    fc.assert(
+  it('propriété de précision : les cumuls sont finis et ne décroissent jamais', async () => {
+    await fc.assert(
       fc.property(...drawCase, (matrix, hour, weight, local, through) => {
         let previous = 0
         for (const total of cumulativeOf(matrix ? covered : base.demand, withWeight(hour, weight), hour, local, through)) {
@@ -731,9 +731,9 @@ describe('animation : transit passerelle à passerelle et facteurs de recalage',
     )
   })
 
-  it('propriété : sans déplacements locaux, le tirage n’anime que des trajets de passerelle à passerelle, à toute heure', () => {
+  it('propriété : sans déplacements locaux, le tirage n’anime que des trajets de passerelle à passerelle, à toute heure', async () => {
     const through = fc.double({ min: 0.1, max: 10, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.boolean(), hours, anyWeight, through, (matrix, hour, weight, factorThrough) => {
         const p = withWeight(hour, weight)
         const sim = simulate(input([], { params: p, od: matrix ? od : undefined, factors: recalibrated(0, factorThrough) }))
@@ -1749,9 +1749,9 @@ describe('groupe de cases', () => {
     expect(daily(run.result.carThrough, frontier)).toBe(0)
   })
 
-  it('propriété une case : un groupe d’une seule case donne les mêmes charges que le secteur seul', () => {
+  it('propriété une case : un groupe d’une seule case donne les mêmes charges que le secteur seul', async () => {
     const cut = fc.double({ min: 0, max: 1.5, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(cut, cut, (west, north) => {
         const cell: Bbox = [bbox[0] + west * STEP, bbox[1], bbox[2], bbox[3] - north * STEP]
         const one = simulate(input([], { network: buildGroupNetwork([gridResponse()], [cell]) }))
@@ -1790,9 +1790,9 @@ describe('right turn on red territory', () => {
     for (const [lon, lat] of neighbours) expect(onIslandOfMontreal(lon, lat), `${lon}, ${lat}`).toBe(false)
   })
 
-  it('keeps every point within 50 m of a counted intersection in the territory', () => {
+  it('keeps every point within 50 m of a counted intersection in the territory', async () => {
     const metresPerDegree = 111320
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...COUNTED), fc.double({ min: 0, max: 50, noNaN: true }), fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }), ([lon, lat], metres, angle) => {
         const x = lon + (metres * Math.cos(angle)) / (metresPerDegree * Math.cos((lat * Math.PI) / 180))
         const y = lat + (metres * Math.sin(angle)) / metresPerDegree
@@ -1816,17 +1816,17 @@ describe('right turn on red territory', () => {
       }
   })
 
-  it('allows the turn by default exactly outside the territory', () => {
-    fc.assert(
+  it('allows the turn by default exactly outside the territory', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: -74.2, max: -73.3, noNaN: true }), fc.double({ min: 45.3, max: 45.8, noNaN: true }), (lon, lat) => {
         expect(rightOnRedDefault(lon, lat)).toBe(!onIslandOfMontreal(lon, lat))
       }),
     )
   })
 
-  it('lets a rule on the intersection win over the default, inside the territory and outside it', () => {
+  it('lets a rule on the intersection win over the default, inside the territory and outside it', async () => {
     const node = network.signals[0].node
-    fc.assert(
+    await fc.assert(
       fc.property(fc.boolean(), fc.boolean(), (outside, allowed) => {
         const net = outside ? { ...network, nodes: network.nodes.map((n) => ({ ...n, lon: n.lon + 1 })) } : network
         expect(onIslandOfMontreal(net.nodes[node].lon, net.nodes[node].lat)).toBe(!outside)
@@ -1894,8 +1894,8 @@ describe('codes de mouvement : la grille de rues de Montréal', () => {
     expect(Object.fromEntries(straight)).toEqual({ 303: 'NBT', 33: 'EBT', 123: 'SBT', 213: 'WBT' })
   })
 
-  it('propriété : dans l’agglomération, la direction du code est celle que matchSites donne à l’approche', () => {
-    fc.assert(
+  it('propriété : dans l’agglomération, la direction du code est celle que matchSites donne à l’approche', async () => {
+    await fc.assert(
       fc.property(fc.record({ centre: inside, headings, allWayStop: fc.boolean() }), (streets) => {
         const { net, node, turns, headIn } = junction(streets)
         const site: CountSite = { id: 'montreal:1', source: 'montreal', name: 'C1', lon: net.nodes[node].lon, lat: net.nodes[node].lat, target: 'node', hourly: {}, daily: null, year: null }
@@ -1910,8 +1910,8 @@ describe('codes de mouvement : la grille de rues de Montréal', () => {
     )
   })
 
-  it('propriété : hors de l’agglomération, le code reste géographique', () => {
-    fc.assert(
+  it('propriété : hors de l’agglomération, le code reste géographique', async () => {
+    await fc.assert(
       fc.property(fc.record({ centre: outside, headings }), (streets) => {
         const { turns, headIn } = junction(streets)
         expect(turns.length).toBeGreaterThan(0)
@@ -1920,8 +1920,8 @@ describe('codes de mouvement : la grille de rues de Montréal', () => {
     )
   })
 
-  it('propriété : le code est l’un des 12 codes de comptage et son suffixe suit le virage, partout', () => {
-    fc.assert(
+  it('propriété : le code est l’un des 12 codes de comptage et son suffixe suit le virage, partout', async () => {
+    await fc.assert(
       fc.property(fc.record({ centre: anywhere, headings }), (streets) => {
         for (const t of junction(streets).turns) {
           expect(CODES).toContain(t.code)
@@ -1929,7 +1929,7 @@ describe('codes de mouvement : la grille de rues de Montréal', () => {
         }
       }),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(bearingArb, fc.constantFrom(0, 57), fc.constantFrom(0 as const, 1 as const, 2 as const), (heading, rotation, kind) => {
         const code = movementCode(heading + rotation, kind)
         expect(CODES).toContain(code)
@@ -1939,12 +1939,12 @@ describe('codes de mouvement : la grille de rues de Montréal', () => {
     )
   })
 
-  it('propriété : la grille ne change que le code, pas les voitures, les délais, les virages ni les approches', () => {
+  it('propriété : la grille ne change que le code, pas les voitures, les délais, les virages ni les approches', async () => {
     // Whole degrees off the 35° limit of a straight movement, which a move in longitude could otherwise cross by rounding.
     const whole = fc.array(fc.integer({ min: 0, max: 359 }), { minLength: 3, maxLength: 4 }).filter((list) =>
       list.every((a, i) => list.every((b, j) => i === j || (apart(a, b) >= 40 && Math.abs(apart(a, b + 180) - 35) > 0.5))),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(whole, (list) => {
         const streets: Streets = { centre: [-73.58, 45.53], headings: list }
         const [island, east] = [junction(streets), junction(streets, 1)]
@@ -1997,9 +1997,9 @@ describe('voies du graphe auto', () => {
     expect(values.filter((v) => !Number.isFinite(v))).toEqual([])
   })
 
-  it('propriété : un sens a un lien auto exactement quand le réseau lui donne plus de 0 voie, et le réseau garde sa valeur', () => {
+  it('propriété : un sens a un lien auto exactement quand le réseau lui donne plus de 0 voie, et le réseau garde sa valeur', async () => {
     const some = fc.oneof(fc.constant(0), count)
-    fc.assert(
+    await fc.assert(
       fc.property(street, some, some, (kind, forward, backward) => {
         const net: Network = { ...network, segments: network.segments.map((sg) => ({ ...sg, ...kind, lanesForward: forward, lanesBackward: backward })) }
         const scenario = applyEdits(net, [])
@@ -2011,9 +2011,9 @@ describe('voies du graphe auto', () => {
     )
   })
 
-  it('propriété : jusqu’à 1000 voies par sens, voies et capacité d’un lien sans feu ni arrêt telles quelles', () => {
+  it('propriété : jusqu’à 1000 voies par sens, voies et capacité d’un lien sans feu ni arrêt telles quelles', async () => {
     const bare: Network = { ...network, signals: [], stops: [] }
-    fc.assert(
+    await fc.assert(
       fc.property(street, fc.oneof(fc.double({ min: 1e-3, max: 1000, noNaN: true }), fc.constantFrom(0, 1e-3, 1000)), ({ roadClass, ramp }, n) => {
         const graph = graphOf({ roadClass, ramp, lanesForward: n, lanesBackward: n }, bare)
         expect(graph.nLinks).toBe(n > 0 ? bare.segments.length * 2 : 0)
@@ -2023,8 +2023,8 @@ describe('voies du graphe auto', () => {
     )
   })
 
-  it('propriété : avec feu, arrêts et stationnement, la capacité ne baisse jamais quand le nombre de voies monte', () => {
-    fc.assert(
+  it('propriété : avec feu, arrêts et stationnement, la capacité ne baisse jamais quand le nombre de voies monte', async () => {
+    await fc.assert(
       fc.property(street, count, count, fc.boolean(), (kind, a, b, parked) => {
         const [low, high] = [Math.min(a, b), Math.max(a, b)].map((n) => graphOf({ ...kind, lanesForward: n, lanesBackward: n, parking: parked ? parking : undefined }, controlled))
         expect([...high.capacity, ...high.lanes, ...high.leftLanes].filter((v) => !Number.isFinite(v))).toEqual([])
@@ -2091,8 +2091,8 @@ describe('autobus sans horaire : relations d’une même ligne', () => {
   const someWays = fc.shuffledSubarray([1001, 1003, 1005, 2002, 2004], { minLength: 1, maxLength: 3 })
   const perHour = fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 200 }), fc.double({ min: 0, max: 60, noNaN: true }))
 
-  it('propriété : ajouter la relation du retour sur les mêmes rues ne change pas les autobus par tronçon', () => {
-    fc.assert(
+  it('propriété : ajouter la relation du retour sur les mêmes rues ne change pas les autobus par tronçon', async () => {
+    await fc.assert(
       fc.property(perHour, someWays, fc.constantFrom(...writings), (frequency, ways, [there, back]) => {
         const p = every(frequency)
         const one = run([line(1, ways, stm(there))], p)
@@ -2116,8 +2116,8 @@ describe('autobus sans horaire : relations d’une même ligne', () => {
   const drawn = fc.array(fc.record({ tags: fc.constantFrom(...tagged), ways: someWays }), { minLength: 1, maxLength: 6 })
   const linesOf = (list: { tags: [Tags, string | null]; ways: number[] }[]) => list.map((l, i) => line(i + 1, l.ways, l.tags[0]))
 
-  it('propriété : un sens de rue reçoit la fréquence par défaut fois le nombre de lignes distinctes qui y passent', () => {
-    fc.assert(
+  it('propriété : un sens de rue reçoit la fréquence par défaut fois le nombre de lignes distinctes qui y passent', async () => {
+    await fc.assert(
       fc.property(drawn, perHour, (list, frequency) => {
         const sim = run(linesOf(list), every(frequency))
         for (const way of [1001, 1003, 1005, 2002, 2004]) {
@@ -2129,9 +2129,9 @@ describe('autobus sans horaire : relations d’une même ligne', () => {
     )
   })
 
-  it('propriété : l’ordre des relations ne change ni les autobus par tronçon ni le nombre d’autobus montrés', () => {
+  it('propriété : l’ordre des relations ne change ni les autobus par tronçon ni le nombre d’autobus montrés', async () => {
     const shuffled = drawn.map(linesOf).chain((lines) => fc.tuple(fc.constant(lines), fc.shuffledSubarray(lines, { minLength: lines.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, ([lines, other]) => {
         const first = run(lines)
         const second = run(other)
@@ -2142,9 +2142,9 @@ describe('autobus sans horaire : relations d’une même ligne', () => {
     )
   })
 
-  it('propriété : sans deux relations d’une même ligne, les autobus et les trajets montrés sont ceux de relations sans réseau', () => {
+  it('propriété : sans deux relations d’une même ligne, les autobus et les trajets montrés sont ceux de relations sans réseau', async () => {
     const distinct = fc.uniqueArray(fc.record({ tags: fc.constantFrom(...tagged), ways: someWays }), { minLength: 1, maxLength: 4, selector: (l) => l.tags[1] ?? l })
-    fc.assert(
+    await fc.assert(
       fc.property(distinct, (list) => {
         const lines = linesOf(list)
         const sim = run(lines)
@@ -2156,7 +2156,7 @@ describe('autobus sans horaire : relations d’une même ligne', () => {
     )
   })
 
-  it('propriété : la meilleure ligne d’une origine et son attente restent les mêmes', () => {
+  it('propriété : la meilleure ligne d’une origine et son attente restent les mêmes', async () => {
     // L'affectation s'arrête à sa première étape, l'heure 0 : la même fréquence à toutes les heures y met des autobus.
     const p = every(6)
     const transitAt0 = (transitLines: Line[]) => {
@@ -2167,7 +2167,7 @@ describe('autobus sans horaire : relations d’une même ligne', () => {
       if (step.done) throw new Error('aucune étape')
       return [...step.value.hour.transit]
     }
-    fc.assert(
+    await fc.assert(
       fc.property(drawn, (list) => {
         const lines = linesOf(list)
         expect(transitAt0(lines)).toEqual(transitAt0(lines.map(({ id, name, wayIds, ref }) => ({ id, name, wayIds, ref }))))

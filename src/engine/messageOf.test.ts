@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { messageOf } from './messageOf'
 
@@ -46,8 +46,8 @@ function convertible(value: unknown): boolean {
 }
 
 describe('messageOf', () => {
-  it('gives exactly the message of any Error, empty included', () => {
-    fc.assert(
+  it('gives exactly the message of any Error, empty included', async () => {
+    await fc.assert(
       fc.property(errorClass, text, (Class, message) => {
         expect(messageOf(new Class(message))).toBe(message)
       }),
@@ -55,33 +55,33 @@ describe('messageOf', () => {
     )
   })
 
-  it('converts with String any other value that String accepts', () => {
+  it('converts with String any other value that String accepts', async () => {
     const value = fc.oneof(anything, text.map((s) => Symbol(s))).filter(convertible)
-    fc.assert(
+    await fc.assert(
       fc.property(value, (v) => {
         expect(messageOf(v)).toBe(String(v))
       }),
     )
   })
 
-  it('returns a thrown string unchanged', () => {
-    fc.assert(
+  it('returns a thrown string unchanged', async () => {
+    await fc.assert(
       fc.property(text, (s) => {
         expect(messageOf(s)).toBe(s)
       }),
     )
   })
 
-  it('gives a string for any value, without throwing', () => {
-    fc.assert(
+  it('gives a string for any value, without throwing', async () => {
+    await fc.assert(
       fc.property(thrown, (make) => {
         expect(typeof messageOf(make())).toBe('string')
       }),
     )
   })
 
-  it('gives the same text when applied twice', () => {
-    fc.assert(
+  it('gives the same text when applied twice', async () => {
+    await fc.assert(
       fc.property(thrown, (make) => {
         const once = messageOf(make())
         expect(messageOf(once)).toBe(once)

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import { localDate, localDateOf } from './localDate'
 
@@ -19,8 +19,8 @@ const clockChange = fc
 const instant = fc.oneof(anyInstant, quebecEvening, clockChange)
 
 describe('localDateOf', () => {
-  it('shows an import made in the Quebec evening on that same day, not the UTC day', () => {
-    fc.assert(
+  it('shows an import made in the Quebec evening on that same day, not the UTC day', async () => {
+    await fc.assert(
       fc.property(quebecEvening, (d) => {
         expect(localDateOf(d.toISOString())).toBe(ymd(d))
         expect(localDateOf(d.toISOString())).not.toBe(d.toISOString().slice(0, 10))
@@ -28,8 +28,8 @@ describe('localDateOf', () => {
     )
   })
 
-  it('is the local date of the import instant, for any instant', () => {
-    fc.assert(
+  it('is the local date of the import instant, for any instant', async () => {
+    await fc.assert(
       fc.property(instant, (d) => {
         expect(localDateOf(d.toISOString())).toBe(ymd(d))
         expect(localDateOf(d.toISOString())).toBe(localDate(d))
@@ -37,8 +37,8 @@ describe('localDateOf', () => {
     )
   })
 
-  it('reads any stored toISOString value and keeps the YYYY-MM-DD format', () => {
-    fc.assert(
+  it('reads any stored toISOString value and keeps the YYYY-MM-DD format', async () => {
+    await fc.assert(
       fc.property(anyInstant, (d) => {
         const stored = d.toISOString()
         expect(new Date(stored).toISOString()).toBe(stored)
@@ -58,9 +58,9 @@ describe('localDateOf', () => {
 })
 
 describe('localDateOf, any text', () => {
-  it('returns a text without throwing', () => {
+  it('returns a text without throwing', async () => {
     const text = fc.oneof(fc.string(), fc.string({ unit: 'binary' }), fc.date({ noInvalidDate: true }).map((d) => d.toISOString()))
-    fc.assert(
+    await fc.assert(
       fc.property(text, (t) => {
         expect(typeof localDateOf(t)).toBe('string')
       }),

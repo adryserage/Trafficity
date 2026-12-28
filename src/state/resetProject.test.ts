@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const saved = { sectors: [{ id: 's1', name: 'S', tile: { x: 0, y: 0 }, network: { bbox: [0, 0, 1, 1], contextLoaded: true, activityPoints: [] }, edits: [], sites: [] }], activeId: 's1' }
@@ -56,7 +56,7 @@ describe('resetProject', () => {
   it('ne change rien quand la confirmation est refusée', async () => {
     confirmReset.mockResolvedValue(false)
     await fc.assert(
-      fc.asyncProperty(dirty, async (p) => {
+      fc.property(dirty, async (p) => {
         fill(p)
         const before = useStore.getState()
         await resetProject()
@@ -70,7 +70,7 @@ describe('resetProject', () => {
     confirmReset.mockResolvedValue(true)
     const initial = useStore.getInitialState()
     await fc.assert(
-      fc.asyncProperty(dirty, async (p) => {
+      fc.property(dirty, async (p) => {
         fill(p)
         await resetProject()
         const s = useStore.getState()

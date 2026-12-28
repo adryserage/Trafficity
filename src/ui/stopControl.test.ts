@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { applyEdits, buildGraph } from '../engine/graph'
 import { buildNetwork, type OverpassResponse } from '../engine/osm'
@@ -54,12 +54,12 @@ describe('intersection fiche: sign per approach', () => {
     expect(removeLabel({ node: 0, segIds: [1, 2], yieldSegIds: [2] })).toBe('les arrêts et cédez')
   })
 
-  it('propriété : the fiche reads the same sign per approach as the engine', () => {
+  it('propriété : the fiche reads the same sign per approach as the engine', async () => {
     const base = buildNetwork(crossing([undefined, undefined, undefined, undefined]), bbox)
     const ids = arms.map((a) => base.segments.find((sg) => sg.name === a.name)!.id)
     const centre = base.segments[ids[0]].to
     const subset = fc.subarray(ids)
-    fc.assert(
+    await fc.assert(
       fc.property(subset, fc.option(fc.boolean(), { nil: undefined }), fc.option(subset, { nil: undefined }), (segIds, yieldAll, yieldSegIds) => {
         const st: StopControl = { node: centre, segIds, ...(yieldAll !== undefined ? { yield: yieldAll } : {}), ...(yieldSegIds ? { yieldSegIds } : {}) }
         const g = buildGraph(applyEdits({ ...base, stops: [st] }, []), 'car')
@@ -89,9 +89,9 @@ describe('fiche: first sign on one approach', () => {
     expect(stopControlKind({ ...st, yield: true }, ids)).toBe('yield')
   })
 
-  it('propriété : picks one approach of the lowest class', () => {
+  it('propriété : picks one approach of the lowest class', async () => {
     const classes = ['primary', 'secondary', 'tertiary', 'residential', 'living_street'] as const
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.constantFrom(...classes), { minLength: 1, maxLength: 6 }), (cls) => {
         const arriving = cls.map((roadClass, id) => ({ id, roadClass }))
         const first = firstSignedApproach(arriving)!

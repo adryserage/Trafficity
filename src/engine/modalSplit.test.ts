@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { parseProject, serializeProject } from '../state/projectFile'
 import type { Project } from '../state/store'
@@ -63,7 +63,7 @@ describe('calibrateModeConstants', () => {
     const network = { nodes: [], signals: [], stops: [], turnBans: [], segments: [], buildings: [], activityPoints: [], transitLines: [], bbox: [0, 0, 1, 1], importedAt: '2026-01-01', contextLoaded: true }
     const sector = { id: '1:2', name: 'Rue A', tile: { x: 1, y: 2 }, edits: [], sites: [], network }
     await fc.assert(
-      fc.asyncProperty(fc.record({ car: constant, bike: constant, transit: constant }), share, fc.array(share, { minLength: 9, maxLength: 9 }), async (start, target, answers) => {
+      fc.property(fc.record({ car: constant, bike: constant, transit: constant }), share, fc.array(share, { minLength: 9, maxLength: 9 }), async (start, target, answers) => {
         let call = 0
         const tried: number[] = []
         const { constants } = await calibrateModeConstants(target, start, async (c) => {

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import type { Edit, LngLat } from '../engine/types'
 import { sameTarget } from './sameTarget'
@@ -48,8 +48,8 @@ const units = () => [...state().sectors, ...state().groups]
 const editsOf = (id: string) => units().find((u) => u.id === id)!.edits
 
 describe('addEdit', () => {
-  it('donne le même état qu’un lot d’une modification sur l’unité active', () => {
-    fc.assert(
+  it('donne le même état qu’un lot d’une modification sur l’unité active', async () => {
+    await fc.assert(
       fc.property(project, fc.option(activeId), anyEdit, (p, active, edit) => {
         useStore.setState({ ...p, activeId: active })
         state().addEdit(edit)
@@ -63,8 +63,8 @@ describe('addEdit', () => {
     )
   })
 
-  it('met la modification en fin de liste, retire celles de même cible et garde l’ordre des autres', () => {
-    fc.assert(
+  it('met la modification en fin de liste, retire celles de même cible et garde l’ordre des autres', async () => {
+    await fc.assert(
       fc.property(project, activeId, anyEdit, (p, active, edit) => {
         useStore.setState({ ...p, activeId: active })
         const before = editsOf(active)
@@ -78,8 +78,8 @@ describe('addEdit', () => {
     )
   })
 
-  it('ne change que l’unité visée', () => {
-    fc.assert(
+  it('ne change que l’unité visée', async () => {
+    await fc.assert(
       fc.property(project, activeId, anyEdit, (p, active, edit) => {
         useStore.setState({ ...p, activeId: active })
         const before = units()
@@ -95,8 +95,8 @@ const hasTarget = (e: Edit) => e.kind !== 'add' && e.kind !== 'node'
 const targets = (batch: Edit[], e: Edit) => batch.some((b) => sameTarget(e, b))
 
 describe('addEdits', () => {
-  it('donne le même état qu’addEdit appelé pour chaque modification du lot', () => {
-    fc.assert(
+  it('donne le même état qu’addEdit appelé pour chaque modification du lot', async () => {
+    await fc.assert(
       fc.property(project, activeId, editList, (p, active, batch) => {
         useStore.setState({ ...p, activeId: active })
         for (const edit of batch) state().addEdit(edit)
@@ -109,8 +109,8 @@ describe('addEdits', () => {
     )
   })
 
-  it('ne garde d’une cible du lot que sa dernière modification', () => {
-    fc.assert(
+  it('ne garde d’une cible du lot que sa dernière modification', async () => {
+    await fc.assert(
       fc.property(project, activeId, editList, (p, id, batch) => {
         useStore.setState(p)
         state().addEdits(id, batch)
@@ -123,8 +123,8 @@ describe('addEdits', () => {
     )
   })
 
-  it('garde l’ordre : les anciennes d’abord, puis le lot à la place de chaque dernière occurrence, avec toutes les add et node', () => {
-    fc.assert(
+  it('garde l’ordre : les anciennes d’abord, puis le lot à la place de chaque dernière occurrence, avec toutes les add et node', async () => {
+    await fc.assert(
       fc.property(project, activeId, editList, (p, id, batch) => {
         useStore.setState(p)
         const before = editsOf(id)
@@ -140,8 +140,8 @@ describe('addEdits', () => {
     )
   })
 
-  it('est idempotent pour un lot sans add ni node', () => {
-    fc.assert(
+  it('est idempotent pour un lot sans add ni node', async () => {
+    await fc.assert(
       fc.property(project, activeId, editList.map((l) => l.filter(hasTarget)), (p, id, batch) => {
         useStore.setState(p)
         state().addEdits(id, batch)
@@ -153,8 +153,8 @@ describe('addEdits', () => {
     )
   })
 
-  it('ne change que l’unité visée, même inactive, et un lot vide ne change rien', () => {
-    fc.assert(
+  it('ne change que l’unité visée, même inactive, et un lot vide ne change rien', async () => {
+    await fc.assert(
       fc.property(project, fc.option(activeId), activeId, editList, (p, active, id, batch) => {
         useStore.setState({ ...p, activeId: active })
         const before = units()
@@ -173,8 +173,8 @@ describe('addEdits', () => {
 })
 
 describe('sameTarget', () => {
-  it('est réflexive, symétrique et transitive hors add et node', () => {
-    fc.assert(
+  it('est réflexive, symétrique et transitive hors add et node', async () => {
+    await fc.assert(
       fc.property(fc.array(anyEdit.filter(hasTarget), { minLength: 3, maxLength: 12 }), (list) => {
         for (const a of list) {
           expect(sameTarget(a, { ...a })).toBe(true)

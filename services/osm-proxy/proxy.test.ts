@@ -3,7 +3,7 @@ import { createServer, request, type IncomingMessage, type Server, type ServerRe
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GtfsRoute } from '../../src/engine/gtfs'
 import { parseGtfsCell } from '../../src/engine/gtfsCell'
@@ -233,8 +233,8 @@ describe('IP du visiteur derrière le relais Cloudflare', () => {
     expect(configFromEnv({}).relaisSecret).toBe('')
     expect(configFromEnv({ RELAIS_SECRET: 's3cret' }).relaisSecret).toBe('s3cret')
   })
-  it('fromRelay : vrai seulement pour le secret exact, jamais avec un secret vide', () => {
-    fc.assert(
+  it('fromRelay : vrai seulement pour le secret exact, jamais avec un secret vide', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.string(), (header, secret) => {
         expect(fromRelay(header, secret)).toBe(secret !== '' && header === secret)
         expect(fromRelay(secret, secret)).toBe(secret !== '')
@@ -285,7 +285,7 @@ describe('rate limit properties', () => {
   it('lets through exactly the first floor(limit) requests of a window, on every route', async () => {
     const inWindow = fc.array(fc.record({ offset: fc.nat({ max: window - 1 }), route }), { minLength: 1, maxLength: 12 })
     await fc.assert(
-      fc.asyncProperty(limit, inWindow, async (rateLimit, sent) => {
+      fc.property(limit, inWindow, async (rateLimit, sent) => {
         const first = Math.min(...sent.map((r) => r.offset))
         const offsets = sent.map((r) => r.offset - first).sort((a, b) => a - b)
         const requests = sent.map((r, i) => ({ at: 1_000_000 + offsets[i], ip: '203.0.113.1', route: r.route }))
@@ -296,7 +296,7 @@ describe('rate limit properties', () => {
 
   it('answers one IP the same with or without the requests of other IPs', async () => {
     await fc.assert(
-      fc.asyncProperty(limit, traffic, async (rateLimit, sent) => {
+      fc.property(limit, traffic, async (rateLimit, sent) => {
         const requests = timed(sent)
         const together = await passed(rateLimit, requests)
         for (const ip of new Set(requests.map((r) => r.ip))) {
@@ -309,7 +309,7 @@ describe('rate limit properties', () => {
 
   it('starts a new quota one window after the first request of the previous one, refused requests and pruning aside', async () => {
     await fc.assert(
-      fc.asyncProperty(limit, traffic, async (rateLimit, sent) => {
+      fc.property(limit, traffic, async (rateLimit, sent) => {
         const requests = timed(sent)
         /** Per IP, the times of the requests since its window opened; nothing is ever pruned here. */
         const windows = new Map<string, number[]>()
@@ -326,7 +326,7 @@ describe('rate limit properties', () => {
 
   it('starts a new count, with the same quota, when the window starts after now', async () => {
     await fc.assert(
-      fc.asyncProperty(limit, fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 12 }), back, async (rateLimit, before, after, delta) => {
+      fc.property(limit, fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 12 }), back, async (rateLimit, before, after, delta) => {
         const at = (time: number) => ({ at: time, ip: '203.0.113.1', route: '/api/cell' })
         const requests = [...Array.from({ length: before }, () => at(1_000_000)), ...Array.from({ length: after }, () => at(1_000_000 - delta))]
         const quota = (n: number) => Array.from({ length: n }, (_, i) => i < Math.floor(rateLimit))
@@ -339,7 +339,7 @@ describe('rate limit properties', () => {
     const moves = fc.array(fc.record({ move: fc.oneof(delay, back.map((d) => -d)), ip: fc.constantFrom('203.0.113.1', '203.0.113.2') }), { maxLength: 30 })
     const atLeastOne = fc.oneof(fc.constantFrom(1, 2.5), fc.double({ min: 1, max: 6, noNaN: true }))
     await fc.assert(
-      fc.asyncProperty(atLeastOne, moves, fc.boolean(), back, async (rateLimit, sent, movesBack, delta) => {
+      fc.property(atLeastOne, moves, fc.boolean(), back, async (rateLimit, sent, movesBack, delta) => {
         let clock = 1_000_000
         let earliest = clock
         const send = limiter(rateLimit, () => clock)
@@ -364,7 +364,7 @@ describe('rate limit properties', () => {
     try {
       const wallMove = fc.oneof(fc.constantFrom(-1, -window / 2, -3_600_000, 3_600_000), fc.integer({ min: -1_000_000_000, max: 1_000_000_000 }))
       await fc.assert(
-        fc.asyncProperty(fc.nat({ max: window - 1 }), wallMove, wallMove, async (wait, first, second) => {
+        fc.property(fc.nat({ max: window - 1 }), wallMove, wallMove, async (wait, first, second) => {
           elapsed = 5_000
           wall = 1_800_000_000_000
           const send = limiter(1)
@@ -426,12 +426,12 @@ describe('configFromEnv', () => {
     fc.constantFrom('', ' ', '0', '-0', '2.01', '95.0001', '2147483.647', '2147483.648', '2147484', '1e7', '1e308', '5e-324', 'Infinity', 'NaN'),
   )
 
-  it('gives finite, non-negative numbers whatever the variables hold', () => {
+  it('gives finite, non-negative numbers whatever the variables hold', async () => {
     const env = fc.record(
       { RATE_LIMIT_PER_MIN: written, MAX_QUEUE: written, CACHE_HOURS: written, CACHE_MAX_MB: written, UPSTREAM_TIMEOUT_S: written },
       { requiredKeys: [] },
     )
-    fc.assert(
+    await fc.assert(
       fc.property(env, (vars) => {
         for (const [field, value] of Object.entries(configFromEnv(vars))) {
           if (typeof value === 'number') expect(Number.isFinite(value) && value >= 0, `${field} = ${value}`).toBe(true)
@@ -441,8 +441,8 @@ describe('configFromEnv', () => {
     )
   })
 
-  it('gives a timeout AbortSignal.timeout accepts, zero only for a written zero', () => {
-    fc.assert(
+  it('gives a timeout AbortSignal.timeout accepts, zero only for a written zero', async () => {
+    await fc.assert(
       fc.property(written, (value) => {
         const ms = configFromEnv({ UPSTREAM_TIMEOUT_S: value }).upstreamTimeoutMs
         expect(Number.isInteger(ms) && ms >= 0 && ms <= 2_147_483_647, `${ms}`).toBe(true)
@@ -452,11 +452,11 @@ describe('configFromEnv', () => {
     )
   })
 
-  it('converts a value within bounds and keeps the defaults', () => {
+  it('converts a value within bounds and keeps the defaults', async () => {
     const defaults = { cacheTtlMs: 21_600_000, cacheMaxBytes: 268_435_456, upstreamTimeoutMs: 95_000, rateLimit: 30, maxQueue: 20 }
     expect(configFromEnv({})).toMatchObject(defaults)
     const inBounds = fc.double({ min: 0, max: 2_147_483.647, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(inBounds, (v) => {
         const read = configFromEnv({ CACHE_HOURS: String(v), CACHE_MAX_MB: String(v), UPSTREAM_TIMEOUT_S: String(v) })
         expect(read.cacheTtlMs).toBe(v * 3_600_000)
@@ -502,32 +502,32 @@ describe('configFromEnv', () => {
   const number = fc.oneof(fc.constantFrom('0', '-0', '0.0', '0x0', '5'), fc.nat().map(String), fc.double({ min: 0, noNaN: true }).map(String))
   const anything = fc.oneof(fc.string(), fc.string({ unit: 'binary' }), blanks, number, fc.double().map(String))
 
-  it('takes the default for a number that is missing, empty, negative or not numeric', () => {
-    fc.assert(
+  it('takes the default for a number that is missing, empty, negative or not numeric', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...nombres), fc.oneof(fc.constant(undefined), fc.constant(''), negatif, nonNumerique), ([nom, champ], valeur) => {
         expect(configFromEnv({ [nom]: valeur })[champ]).toBe(configFromEnv({})[champ])
       }),
     )
   })
 
-  it('gives the default for an empty or blank value', () => {
-    fc.assert(
+  it('gives the default for an empty or blank value', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...nombres), blanks, ([nom, champ], valeur) => {
         expect(configFromEnv({ [nom]: valeur })[champ]).toBe(configFromEnv({})[champ])
       }),
     )
   })
 
-  it('ignores blanks around a number, zero included', () => {
-    fc.assert(
+  it('ignores blanks around a number, zero included', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...nombres), blanks, number, blanks, ([nom, champ], before, value, after) => {
         expect(configFromEnv({ [nom]: before + value + after })[champ]).toBe(configFromEnv({ [nom]: value })[champ])
       }),
     )
   })
 
-  it('sets a field to 0 only for a written value that Number() reads as zero', () => {
-    fc.assert(
+  it('sets a field to 0 only for a written value that Number() reads as zero', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...nombres), anything, ([nom, champ], value) => {
         if (configFromEnv({ [nom]: value })[champ] !== 0) return
         expect(value.trim()).not.toBe('')
@@ -536,24 +536,24 @@ describe('configFromEnv', () => {
     )
   })
 
-  it('never gives a negative or NaN field', () => {
-    fc.assert(
+  it('never gives a negative or NaN field', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...nombres), anything, ([nom, champ], value) => {
         expect(configFromEnv({ [nom]: value })[champ]).toBeGreaterThanOrEqual(0)
       }),
     )
   })
 
-  it('accepts 0 and any other number from 0 up', () => {
-    fc.assert(
+  it('accepts 0 and any other number from 0 up', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...nombres), fc.nat({ max: 1_000_000 }), ([nom, champ, facteur], n) => {
         expect(configFromEnv({ [nom]: String(n) })[champ]).toBe(n * facteur)
       }),
     )
   })
 
-  it('gives MAX_CONCURRENT as a whole number of at least 1, or throws', () => {
-    fc.assert(
+  it('gives MAX_CONCURRENT as a whole number of at least 1, or throws', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.constant(undefined), fc.string(), fc.integer({ min: -5, max: 50 }).map(String), fc.double().map(String)), (valeur) => {
         let maxConcurrent: number
         try {
@@ -619,7 +619,7 @@ describe('cache age properties', () => {
     const back = fc.oneof(fc.constantFrom(1, 24 * 3_600_000), fc.integer({ min: 1, max: 1_000_000_000 }))
     const ttl = lifetime.filter((t) => t > 0)
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(cells[0], '/api/timestamp'), ttl, back, async (url, cacheTtlMs, delta) => {
+      fc.property(fc.constantFrom(cells[0], '/api/timestamp'), ttl, back, async (url, cacheTtlMs, delta) => {
         const { state, get } = bench({ cacheTtlMs })
         await get(url)
         state.clock -= delta
@@ -636,7 +636,7 @@ describe('cache age properties', () => {
     const steps = (ttl: number) => fc.array(fc.record({ move: move(ttl), url: fc.constantFrom(...cells), padding: fc.nat({ max: 200 }), down: fc.boolean() }), { maxLength: 30 })
     const maxBytes = fc.oneof(fc.constantFrom(0, 10_000_000, Infinity), fc.integer({ min: 50, max: 700 }))
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         lifetime.chain((ttl) => fc.tuple(fc.constant(ttl), steps(ttl))),
         maxBytes,
         async ([cacheTtlMs, sequence], cacheMaxBytes) => {
@@ -678,7 +678,7 @@ describe('cache age properties', () => {
     })
     const maxBytes = fc.oneof(fc.constantFrom(0, 10_000_000), fc.integer({ min: 50, max: 700 }))
     await fc.assert(
-      fc.asyncProperty(fc.array(batch, { maxLength: 8 }), maxBytes, fc.integer({ min: 1, max: cells.length }), fc.nat({ max: cells.length }), async (batches, cacheMaxBytes, maxConcurrent, maxQueue) => {
+      fc.property(fc.array(batch, { maxLength: 8 }), maxBytes, fc.integer({ min: 1, max: cells.length }), fc.nat({ max: cells.length }), async (batches, cacheMaxBytes, maxConcurrent, maxQueue) => {
         const { state, get } = bench({ cacheMaxBytes, maxConcurrent, maxQueue })
         const held: { query: string; open: () => void }[] = []
         state.hold = (query) => new Promise<void>((open) => held.push({ query, open }))
@@ -742,7 +742,7 @@ describe('cache age properties', () => {
       { maxLength: 6 },
     )
     await fc.assert(
-      fc.asyncProperty(rounds, fc.integer({ min: 1, max: 3 }), fc.nat({ max: 3 }), async (sequence, maxConcurrent, maxQueue) => {
+      fc.property(rounds, fc.integer({ min: 1, max: 3 }), fc.nat({ max: 3 }), async (sequence, maxConcurrent, maxQueue) => {
         const { state, get } = bench({ cacheTtlMs: 0, maxConcurrent, maxQueue })
         const held: (() => void)[] = []
         state.hold = () => new Promise<void>((open) => held.push(open))
@@ -784,7 +784,7 @@ describe('cache age properties', () => {
   it('serves the data date exactly while 0 <= age < STATUS_TTL_MS', async () => {
     const steps = fc.array(fc.record({ move: move(STATUS_TTL_MS), down: fc.boolean() }), { maxLength: 30 })
     await fc.assert(
-      fc.asyncProperty(steps, async (sequence) => {
+      fc.property(steps, async (sequence) => {
         const { state, get } = bench()
         let entry: { value: string; savedAt: number } | undefined
         for (const { move, down } of sequence) {
@@ -844,7 +844,7 @@ describe('cache age properties', () => {
     }
     const round = fc.record({ routes: dateRoutes, outcome: fc.constantFrom('ok', 'busy', ...Object.keys(failures)), waits: fc.boolean() })
     await fc.assert(
-      fc.asyncProperty(fc.array(round, { maxLength: 10 }), turns, places, async (sequence, maxConcurrent, maxQueue) => {
+      fc.property(fc.array(round, { maxLength: 10 }), turns, places, async (sequence, maxConcurrent, maxQueue) => {
         const { state, get, date, occupy } = crowded(maxConcurrent, maxQueue)
         // The last round asks with a free queue and Overpass back, whatever came before.
         for (const { routes, outcome, waits } of [...sequence, { routes: ['/api/status', '/api/timestamp'], outcome: 'ok', waits: false }]) {
@@ -873,7 +873,7 @@ describe('cache age properties', () => {
   it('serves a fresh data date while the queue is full, and refuses a missing or stale one without asking Overpass', async () => {
     const age = fc.option(fc.oneof(fc.constantFrom(-1, 0, STATUS_TTL_MS - 1, STATUS_TTL_MS), fc.integer({ min: -STATUS_TTL_MS, max: 2 * STATUS_TTL_MS })), { nil: undefined })
     await fc.assert(
-      fc.asyncProperty(age, dateRoutes, turns, places, async (elapsed, routes, maxConcurrent, maxQueue) => {
+      fc.property(age, dateRoutes, turns, places, async (elapsed, routes, maxConcurrent, maxQueue) => {
         const { state, get, date, occupy } = crowded(maxConcurrent, maxQueue)
         let value = ''
         if (elapsed !== undefined) {

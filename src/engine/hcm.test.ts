@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { controlDelay, moveExtras, routeTimes, stopCapacity, stopDelay, STOP_CRITICAL_GAP_S, STOP_FOLLOW_UP_S } from './assign'
 import { DEFAULT_DEMAND } from './demand'
@@ -137,11 +137,11 @@ describe('lane width from a project file', () => {
     }
   })
 
-  it('property: a wider lane never lowers the capacity of a link', () => {
+  it('property: a wider lane never lowers the capacity of a link', async () => {
     const width = fc.double({ min: 2.4, max: 4.8, noNaN: true })
     const reference = fc.double({ min: 2.4, max: 4.8, noNaN: true })
     const capacities = (laneWidth: number, hcm: HcmParams) => graph({ ...net, segments: net.segments.map((sg) => ({ ...sg, laneWidthM: laneWidth })) }, [signal(net)], hcm).capacity
-    fc.assert(
+    await fc.assert(
       fc.property(width, width, reference, fc.constantFrom(0, 1), (a, b, referenceLaneWidthM, adjust) => {
         const hcm = { ...OFF, adjust, referenceLaneWidthM }
         const wide = capacities(Math.max(a, b), hcm)

@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -77,10 +77,10 @@ describe('note du panneau « Stationnement hors rue »', () => {
     )
   })
 
-  it('affiche les deux constantes du moteur, sans arrondi', () => {
+  it('affiche les deux constantes du moteur, sans arrondi', async () => {
     const value = fc.oneof(fc.integer({ min: 1, max: 999 }), fc.double({ min: 0.01, max: 999, noNaN: true }))
     const estimated = lots(lot.map((l) => ({ ...l, capacityEstimated: true })))
-    fc.assert(
+    await fc.assert(
       fc.property(value, value, estimated, (m2, levels, list) => {
         Object.assign(constants, { m2, levels })
         expect(note(list)).toContain(`÷ ${decimalComma(m2)} m² par place, ${decimalComma(levels)} étages par défaut`)
@@ -88,10 +88,10 @@ describe('note du panneau « Stationnement hors rue »', () => {
     )
   })
 
-  it('montre la parenthèse si et seulement si une capacité est estimée, avec le bon nombre', () => {
+  it('montre la parenthèse si et seulement si une capacité est estimée, avec le bon nombre', async () => {
     // `constant(false)` makes sectors without any estimate as common as the others.
     const list = fc.oneof(lots(), lots(lot.map((l) => ({ ...l, capacityEstimated: false }))))
-    fc.assert(
+    await fc.assert(
       fc.property(list, (all) => {
         const text = note(all)
         const estimated = all.filter((l) => l.capacityEstimated).length
@@ -105,10 +105,10 @@ describe('note du panneau « Stationnement hors rue »', () => {
     )
   })
 
-  it('affiche la somme des capacités quand elle est finie', () => {
+  it('affiche la somme des capacités quand elle est finie', async () => {
     // 80 capacities of at most `MAX_VALUE / 80` keep long lists finite; the other lists reach `MAX_VALUE`.
     const finite = fc.oneof(upTo80(capacity), upTo80(fc.oneof(small, upTo(Number.MAX_VALUE / 80))))
-    fc.assert(
+    await fc.assert(
       fc.property(finite, (values) => {
         fc.pre(Number.isFinite(sum(values)))
         expect(totalText(values)).toBe(compact(fmt(sum(values))))
@@ -116,11 +116,11 @@ describe('note du panneau « Stationnement hors rue »', () => {
     )
   })
 
-  it('accorde chaque nom avec son propre nombre', () => {
+  it('accorde chaque nom avec son propre nombre', async () => {
     // Capacities of 0, 1 and 2 in short lists: one car park and totals of 0, 1 and 2 come up often.
     const small = lots(lot.chain((l) => fc.constantFrom(0, 1, 2, 40).map((capacity) => ({ ...l, capacity }))))
     const few = fc.oneof(small.map((all) => all.slice(0, 1)), small.map((all) => all.slice(0, 2)), small)
-    fc.assert(
+    await fc.assert(
       fc.property(few, (all) => {
         const total = all.reduce((sum, l) => sum + l.capacity, 0)
         const [count, lotWord, shown, placeWord] = words(all)
@@ -131,10 +131,10 @@ describe('note du panneau « Stationnement hors rue »', () => {
     )
   })
 
-  it('accorde « place » avec le total affiché, arrondi, pas avec la somme brute', () => {
+  it('accorde « place » avec le total affiché, arrondi, pas avec la somme brute', async () => {
     const capacity = fc.oneof(fc.constantFrom(0.4, 0.5, 0.7, 1.4, 1.5), fc.double({ min: 0, max: 3, noNaN: true }))
     const list = lots(fc.record({ capacity, capacityEstimated: fc.boolean() }), 3)
-    fc.assert(
+    await fc.assert(
       fc.property(list, (all) => {
         const [, , shown, placeWord] = words(all)
         expect(Number(shown)).toBe(Math.round(all.reduce((sum, l) => sum + l.capacity, 0)))
@@ -144,9 +144,9 @@ describe('note du panneau « Stationnement hors rue »', () => {
     )
   })
 
-  it('garde un total fini quand la somme dépasse le plus grand nombre', () => {
+  it('garde un total fini quand la somme dépasse le plus grand nombre', async () => {
     const huge = fc.double({ min: Number.MAX_VALUE / 2, max: Number.MAX_VALUE, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(upTo80(capacity), upTo80(huge)), (values) => {
         const [, , shown, placeWord] = words(lotsOf(values))
         expect(shown).not.toContain('∞')
@@ -164,26 +164,26 @@ describe('note du panneau « Stationnement hors rue »', () => {
     expect(totalText(values)).not.toContain('∞')
   })
 
-  it('ne diminue jamais quand on ajoute un stationnement', () => {
-    fc.assert(
+  it('ne diminue jamais quand on ajoute un stationnement', async () => {
+    await fc.assert(
       fc.property(capacities, capacity, (values, added) => {
         expect(total([...values, added])).toBeGreaterThanOrEqual(total(values))
       }),
     )
   })
 
-  it('ne dépend pas de l’ordre tant qu’il reste un entier sûr', () => {
+  it('ne dépend pas de l’ordre tant qu’il reste un entier sûr', async () => {
     const exact = fc.array(fc.integer({ min: 0, max: Math.floor(Number.MAX_SAFE_INTEGER / 40) }), { minLength: 1, maxLength: 40, size: 'max' })
     const shuffled = exact.chain((values) => fc.tuple(fc.constant(values), fc.shuffledSubarray(values, { minLength: values.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, ([values, other]) => {
         expect(totalText(other)).toBe(totalText(values))
       }),
     )
   })
 
-  it('le champ n’enregistre qu’un entier fini, positif ou nul', () => {
-    fc.assert(
+  it('le champ n’enregistre qu’un entier fini, positif ou nul', async () => {
+    await fc.assert(
       fc.property(fc.double(), (typed) => {
         show(lotsOf([10]))
         const saved: number[] = []
@@ -230,8 +230,8 @@ describe('correction d’une capacité dans le panneau', () => {
     return findRows(panel).map((row) => ({ key: row.key, access: text(row).match(/\(accès : (a\d+)\)/)![1], onChange: findInput(row)!.onChange }))
   }
 
-  it('ne change que le stationnement de la ligne saisie, et garde le reste du réseau', () => {
-    fc.assert(
+  it('ne change que le stationnement de la ligne saisie, et garde le reste du réseau', async () => {
+    await fc.assert(
       fc.property(repeated, fc.nat(), fc.nat({ max: 100 }), (all, at, typed) => {
         const network = { importedAt: '2026-01-01', segments: [], parkingLots: all }
         const before = structuredClone(network)
@@ -247,8 +247,8 @@ describe('correction d’une capacité dans le panneau', () => {
     )
   })
 
-  it('affiche les 50 plus grands, chacun sur une seule ligne', () => {
-    fc.assert(
+  it('affiche les 50 plus grands, chacun sur une seule ligne', async () => {
+    await fc.assert(
       fc.property(repeated, (all) => {
         const shown = rows({ parkingLots: all }).map((r) => r.access)
         const largest = [...all].sort((a, b) => b.capacity - a.capacity).slice(0, 50)
@@ -257,8 +257,8 @@ describe('correction d’une capacité dans le panneau', () => {
     )
   })
 
-  it('donne à chaque ligne une clé différente, qui suit son stationnement quand le tri change', () => {
-    fc.assert(
+  it('donne à chaque ligne une clé différente, qui suit son stationnement quand le tri change', async () => {
+    await fc.assert(
       fc.property(repeated, fc.nat(), fc.nat({ max: 100 }), (all, at, typed) => {
         const saved: { network?: object }[] = []
         const before = rows({ parkingLots: all }, saved)
@@ -304,12 +304,12 @@ describe('stationnements d’un fichier ouvert', () => {
     return parseProject(serializeProject(project)).sectors[0]
   }
 
-  it('propriété : un projet ouvert passe dans le report vers un groupe et dans le panneau sans erreur', () => {
+  it('propriété : un projet ouvert passe dans le report vers un groupe et dans le panneau sans erreur', async () => {
     // `id` and `center` are readable, or the file is refused: the other fields take any JSON value, or are absent.
     const any = fc.oneof(fc.jsonValue(), fc.constant({ toString: 1 }), fc.constant(0), fc.constant('x'))
     const lot = fc.record({ id: fc.nat(3), center: fc.constant([-73.6, 45.5]), kind: any, access: any, capacity: any, capacityEstimated: any, edited: fc.oneof(fc.constant(true), any) }, { requiredKeys: ['id', 'center'] })
     const hostile = { id: 1, center: [-73.6, 45.5], kind: { toString: 1 }, access: { toString: 1 }, edited: true }
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(lot, { minLength: 1, maxLength: 5 }), (list) => {
         const sector = open(list)
         for (const parkingLots of [[], sector.network.parkingLots]) carryParking([sector], { ...sector.network, parkingLots })

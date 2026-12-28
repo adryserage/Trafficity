@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { communitySites } from '../state/communityData'
 import { siteQuality } from '../ui/siteQuality'
@@ -64,8 +64,8 @@ const broken = fc.tuple(entry, fc.nat()).map(([valid, k]) => {
 })
 
 describe('comptages de la communauté', () => {
-  it('refus : an entry missing a field fails with the file and the field, never skipped', () => {
-    fc.assert(
+  it('refus : an entry missing a field fails with the file and the field, never skipped', async () => {
+    await fc.assert(
       fc.property(broken, ({ json, field }) => {
         expect(() => parseCommunityEntry('lieu.json', json)).toThrow(`lieu.json : champ « ${field} »`)
         expect(() => parseCommunityFiles({ '/data/communaute/comptages/lieu.json': json })).toThrow('lieu.json')
@@ -75,14 +75,14 @@ describe('comptages de la communauté', () => {
     expect(() => parseCommunityEntry('lieu.json', '{ pas du json')).toThrow('lieu.json : JSON illisible.')
   })
 
-  it('provenance : every site read has a non-empty source, licence, date and method', () => {
+  it('provenance : every site read has a non-empty source, licence, date and method', async () => {
     const check = (site: CountSite) => {
       expect(site.source).toBe('communaute')
       const p = site.provenance!
       for (const value of [p.reference, p.licence, p.date, p.method, p.author]) expect(value.trim()).not.toBe('')
       expect(site.year).toBe(Number(p.date.slice(0, 4)))
     }
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(entry, { maxLength: 5 }), (entries) => {
         const files = Object.fromEntries(entries.map((e, i) => [`comptages/site-${i}.json`, JSON.stringify(e)]))
         const sites = parseCommunityFiles(files)
@@ -106,7 +106,7 @@ describe('comptages de la communauté', () => {
     else expect(read).toThrow(`lieu.json : champ « debits.auto » doit contenir des nombres de 0 à ${Number.MAX_SAFE_INTEGER}, ou null.`)
   })
 
-  it('propriété : une entrée est refusée au-delà de la borne, sinon chacun de ses GEH est null ou fini, positif ou nul', () => {
+  it('propriété : une entrée est refusée au-delà de la borne, sinon chacun de ses GEH est null ou fini, positif ou nul', async () => {
     const drawn = fc.oneof(
       { weight: 20, arbitrary: fc.option(value, { nil: null }) },
       { weight: 1, arbitrary: fc.constantFrom(Number.MAX_SAFE_INTEGER + 1, 1e300, 1e308) },
@@ -114,7 +114,7 @@ describe('comptages de la communauté', () => {
     const day = fc.array(drawn, { minLength: 24, maxLength: 24 })
     const volume = fc.oneof(fc.constant(0), fc.float({ min: 0, max: 100_000, noNaN: true })).map((v) => Array.from({ length: 24 }, () => Float32Array.of(v)))
     const volumes = fc.record({ car: volume, bike: volume, transit: volume, truck: volume, through: volume })
-    fc.assert(
+    await fc.assert(
       fc.property(entry, day, day, volumes, (e, auto, camion, modelled) => {
         const read = () => parseCommunityEntry('lieu.json', JSON.stringify({ ...e, debits: { auto, camion } }))
         const over = (list: (number | null)[]) => list.some((v) => v !== null && v > Number.MAX_SAFE_INTEGER)
@@ -131,8 +131,8 @@ describe('comptages de la communauté', () => {
     )
   })
 
-  it('aller-retour : an entry read then written back is unchanged, and so is the site', () => {
-    fc.assert(
+  it('aller-retour : an entry read then written back is unchanged, and so is the site', async () => {
+    await fc.assert(
       fc.property(entry, (e) => {
         const site = parseCommunityEntry('lieu.json', JSON.stringify(e))
         expect(communityEntry(site)).toEqual(e)
@@ -142,9 +142,9 @@ describe('comptages de la communauté', () => {
     )
   })
 
-  it('secteur : a site enters the sectors whose box holds it, and only those', () => {
+  it('secteur : a site enters the sectors whose box holds it, and only those', async () => {
     const box = fc.tuple(coord(180), coord(90), coord(180), coord(90)).map(([a, b, c, d]) => [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)] as [number, number, number, number])
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(entry, { maxLength: 8 }), box, (entries, bbox) => {
         const sites = entries.map((e, i) => parseCommunityEntry(`s${i}.json`, JSON.stringify(e)))
         const inside = communitySitesIn(sites, bbox)
@@ -159,11 +159,11 @@ describe('comptages de la communauté', () => {
     expect(communitySites().some((s) => s.id.startsWith('communaute:_'))).toBe(false)
   })
 
-  it('non-régression : merging one source never removes nor changes the sites of another', () => {
+  it('non-régression : merging one source never removes nor changes the sites of another', async () => {
     const site = (source: CountSite['source'], i: number): CountSite => ({ id: `${source}:${i}`, source, name: `${i}`, lon: 0, lat: 0, target: 'segment', hourly: { car: [i] }, daily: null, year: null })
     const sources: CountSite['source'][] = ['montreal', 'mtmd', 'csv', 'communaute']
     const sites = fc.array(fc.tuple(fc.constantFrom(...sources), fc.nat(99)).map(([s, i]) => site(s, i)), { maxLength: 12 })
-    fc.assert(
+    await fc.assert(
       fc.property(sites, fc.constantFrom(...sources), fc.array(fc.nat(99), { maxLength: 12 }), (current, source, incoming) => {
         const merged = replaceSourceSites(current, source, incoming.map((i) => site(source, i)))
         expect(merged.filter((x) => x.source !== source)).toEqual(current.filter((x) => x.source !== source))
@@ -172,7 +172,7 @@ describe('comptages de la communauté', () => {
     )
   })
 
-  it('non-régression : merging through keepRingSites, as mergeSites does, keeps other sources and every count of the cell', () => {
+  it('non-régression : merging through keepRingSites, as mergeSites does, keeps other sources and every count of the cell', async () => {
     // Three streets each way, running one block past a 2-block cell: ring counts on them are kept, others dropped.
     const STEP = 0.0015
     const [LON0, LAT0] = [-73.6, 45.5]
@@ -197,7 +197,7 @@ describe('comptages de la communauté', () => {
     const position = fc.oneof(fc.tuple(lon, lat), onStreet)
     const sites = (source: fc.Arbitrary<CountSite['source']>) => fc.array(fc.tuple(source, fc.nat(99), position).map(([s, i, [x, y]]) => at(s, i, x, y)), { maxLength: 10 })
 
-    fc.assert(
+    await fc.assert(
       fc.property(sites(fc.constantFrom(...sources)), sites(fc.constant('communaute')), (current, incoming) => {
         const kept = keepRingSites(net, incoming)
         const merged = replaceSourceSites(current, 'communaute', kept)
@@ -215,7 +215,7 @@ describe('comptages de la communauté', () => {
     expect(ring.map((x) => x.id)).toEqual(['communaute:1'])
   })
 
-  it('propriété : les id des comptages de la communauté restent uniques, de la lecture des fichiers aux rechargements dans le secteur', () => {
+  it('propriété : les id des comptages de la communauté restent uniques, de la lecture des fichiers aux rechargements dans le secteur', async () => {
     const bbox: [number, number, number, number] = [-73.6, 45.5, -73.5, 45.6]
     const net = applyEdits(buildNetwork({ elements: [] }, bbox), [])
     // The app bundles the files of one folder, so their names are distinct. Some sites fall outside the sector.
@@ -223,7 +223,7 @@ describe('comptages de la communauté', () => {
     const file = fc.record({ stem, lon: fc.constantFrom(-73.55, -73.4) })
     const files = fc.uniqueArray(file, { selector: (x) => x.stem, maxLength: 8 })
     const text = (lon: number) => JSON.stringify({ nom: 'n', lat: 45.55, lon, type: 'segment', source: 's', licence: 'l', date: '2025-05-14', methode: 'manuel', auteur: 'a', debits: { auto: Array(24).fill(1) } })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(files, { maxLength: 4 }), (loads) => {
         let sites: CountSite[] = []
         for (const load of loads) {
@@ -266,10 +266,10 @@ describe('comptages de la communauté : modes de debits', () => {
     }
   })
 
-  it('propriété : un site accepté n’a que des modes connus et au moins un comptage, et s’écrit avec les mêmes debits', () => {
+  it('propriété : un site accepté n’a que des modes connus et au moins un comptage, et s’écrit avec les mêmes debits', async () => {
     const key = fc.oneof({ weight: 6, arbitrary: fc.constantFrom(...Object.keys(MODES_BY_KEY)) }, { weight: 1, arbitrary: fc.constantFrom(...INHERITED) }, { weight: 1, arbitrary: fc.string() })
     const pairs = fc.uniqueArray(fc.tuple(key, series), { selector: ([k]) => k, maxLength: 4 })
-    fc.assert(
+    await fc.assert(
       fc.property(pairs, (drawn) => {
         const read = () => parseCommunityEntry('lieu.json', written(drawn))
         const known = drawn.every(([k]) => Object.hasOwn(MODES_BY_KEY, k))

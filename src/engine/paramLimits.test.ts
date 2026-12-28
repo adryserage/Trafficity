@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { parseProject, serializeProject } from '../state/projectFile'
 import type { Project } from '../state/store'
@@ -55,11 +55,11 @@ describe('parameter limits', () => {
     }
   })
 
-  it('propriété : avec un créneau et un temps de suite dans les bornes, la capacité à un arrêt est finie et positive', () => {
+  it('propriété : avec un créneau et un temps de suite dans les bornes, la capacité à un arrêt est finie et positive', async () => {
     const flow = fc.oneof(fc.constantFrom(0, 1, Number.MAX_VALUE, Infinity), fc.double({ min: 0, max: 1e5, noNaN: true }), fc.double({ min: 0, noNaN: true }))
     const gap = within(PARAM_LIMITS['hcm.stopGaps.through.criticalGapS'])
     const followUp = within(PARAM_LIMITS['hcm.stopGaps.through.followUpS'])
-    fc.assert(
+    await fc.assert(
       fc.property(flow, gap, followUp, (conflicting, criticalGapS, followUpS) => {
         const capacity = stopCapacity(conflicting, criticalGapS, followUpS)
         expect(Number.isFinite(capacity) && capacity > 0).toBe(true)
@@ -68,7 +68,7 @@ describe('parameter limits', () => {
     )
   })
 
-  it('propriété : avec des hypothèses de demande dans les bornes, les débits et les facteurs horaires sont finis et positifs ou nuls', () => {
+  it('propriété : avec des hypothèses de demande dans les bornes, les débits et les facteurs horaires sont finis et positifs ou nuls', async () => {
     const hours = (limits: Limits) => fc.array(drawn(limits), { minLength: 24, maxLength: 24 })
     const table = <K extends string>(defaults: Record<K, unknown>, value: fc.Arbitrary<unknown>) =>
       fc.record(Object.fromEntries(Object.keys(defaults).map((key) => [key, value])))
@@ -103,7 +103,7 @@ describe('parameter limits', () => {
       ],
     ]
     const daily = { entering: new Map([[2, 100], [3, 50]]), leaving: new Map([[2, 80], [3, 60]]) }
-    fc.assert(
+    await fc.assert(
       fc.property(demand, (patch) => {
         expect(unusable(flows(net, { ...DEFAULT_DEMAND, ...patch } as DemandParams, daily))).toEqual([])
       }),
@@ -111,8 +111,8 @@ describe('parameter limits', () => {
     )
   })
 
-  it('propriété : avec un facteur de bretelle et un trafic de bord dans les bornes, les volumes de bord et les débits sont finis et positifs ou nuls', () => {
-    fc.assert(
+  it('propriété : avec un facteur de bretelle et un trafic de bord dans les bornes, les volumes de bord et les débits sont finis et positifs ou nuls', async () => {
+    await fc.assert(
       fc.property(drawn(PARAM_LIMITS.rampEdgeFactor), drawn(PARAM_LIMITS.edgeTrafficFactor), drawn(PARAM_LIMITS.tripsPer100m2Home), (rampEdgeFactor, edgeTrafficFactor, tripsPer100m2Home) => {
         const values = rampFlows({ ...DEFAULT_DEMAND, rampEdgeFactor, edgeTrafficFactor, tripsPer100m2Home })
         expect(values.length).toBeGreaterThan(0)
@@ -122,13 +122,13 @@ describe('parameter limits', () => {
     )
   })
 
-  it('propriété : pour tout nombre fini, le fichier est refusé avec le nom du champ ou les débits sont finis et positifs ou nuls', () => {
+  it('propriété : pour tout nombre fini, le fichier est refusé avec le nom du champ ou les débits sont finis et positifs ou nuls', async () => {
     const network = { nodes: [], signals: [], stops: [], turnBans: [], segments: [], buildings: [], activityPoints: [], transitLines: [], bbox: [0, 0, 1, 1], importedAt: '2026-01-01', contextLoaded: true }
     const sector = { id: '1:2', name: 'Rue A', tile: { x: 1, y: 2 }, edits: [], sites: [], network }
     const project = { sectors: [sector], groups: [], activeId: '1:2', params: DEFAULT_DEMAND, calibrate: false } as unknown as Project
     const keys = ['tripsPer100m2Home', 'edgeTrafficFactor', 'rampEdgeFactor'] as const
     const typed = fc.oneof(fc.constantFrom(-1, 0, 1e6, 1e300, Number.MAX_VALUE), fc.double({ noNaN: true, noDefaultInfinity: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...keys), typed, (key, value) => {
         let params: DemandParams
         try {
@@ -180,7 +180,7 @@ describe('limits of the mode choice and truck assumptions', () => {
     return values.filter((v) => !(v >= 0 && v < Infinity))
   }
 
-  it('propriété : pour tout nombre fini, le fichier est refusé avec le nom du champ, ou les charges et les parts sont finies, positives ou nulles, sans personne laissée de côté', () => {
+  it('propriété : pour tout nombre fini, le fichier est refusé avec le nom du champ, ou les charges et les parts sont finies, positives ou nulles, sans personne laissée de côté', async () => {
     const empty = { nodes: [], signals: [], stops: [], turnBans: [], segments: [], buildings: [], activityPoints: [], transitLines: [], bbox: [0, 0, 1, 1], importedAt: '2026-01-01', contextLoaded: true }
     const sector = { id: '1:2', name: 'Rue A', tile: { x: 1, y: 2 }, edits: [], sites: [], network: empty }
     const project = { sectors: [sector], groups: [], activeId: '1:2', params, calibrate: false } as unknown as Project
@@ -200,7 +200,7 @@ describe('limits of the mode choice and truck assumptions', () => {
       ['walkAccessM', Number.MAX_VALUE],
     ]
     expect(unusable(params)).toEqual([])
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...paths), typed, (path, value) => {
         let read: DemandParams
         try {
@@ -217,8 +217,8 @@ describe('limits of the mode choice and truck assumptions', () => {
     )
   }, 30_000)
 
-  it('propriété : à toute vitesse à vélo acceptée, le coût de chaque lien vélo est fini et positif', () => {
-    fc.assert(
+  it('propriété : à toute vitesse à vélo acceptée, le coût de chaque lien vélo est fini et positif', async () => {
+    await fc.assert(
       fc.property(within(PARAM_LIMITS.bikeSpeedKmh), (speed) => {
         const { freeTime } = buildGraph(net, 'bike', speed)
         expect(freeTime.length).toBeGreaterThan(0)
@@ -227,14 +227,14 @@ describe('limits of the mode choice and truck assumptions', () => {
     )
   })
 
-  it('propriété : augmenter la marche jusqu’à l’arrêt ne retire aucune ligne d’autobus à une zone', () => {
+  it('propriété : augmenter la marche jusqu’à l’arrêt ne retire aucune ligne d’autobus à une zone', async () => {
     const routable = new Uint8Array(net.nodes.length).fill(1)
     const none = new Uint8Array(net.nodes.length)
     const lines = (walkAccessM: number) =>
       buildZones(net, routable, { entry: none, exit: none }, { ...params, walkAccessM }, { entering: new Map(), leaving: new Map() }).map((zone) => zone.lines)
     const walk = fc.oneof(fc.double({ min: 0, max: 1500, noNaN: true }), fc.double({ min: 0, noNaN: true, noDefaultInfinity: true }))
     expect(lines(Number.MAX_VALUE).flat()).toContain(1)
-    fc.assert(
+    await fc.assert(
       fc.property(walk, walk, (a, b) => {
         const wider = lines(Math.max(a, b))
         lines(Math.min(a, b)).forEach((near, zone) => expect(wider[zone]).toEqual(expect.arrayContaining(near)))
@@ -242,10 +242,10 @@ describe('limits of the mode choice and truck assumptions', () => {
     )
   })
 
-  it('propriété : à tout équivalent voiture accepté et toute part de camions, la capacité en véhicules est finie et positive', () => {
+  it('propriété : à tout équivalent voiture accepté et toute part de camions, la capacité en véhicules est finie et positive', async () => {
     const share = fc.oneof(fc.constantFrom(0, 1), fc.double({ min: 0, max: 1, noNaN: true }))
     const flow = fc.double({ min: 1, max: 1e6, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(flow, share, within(PARAM_LIMITS.truckPce), (pcu, truckShare, truckPce) => {
         const capacity = vehicleCapacity(pcu, truckShare, truckPce)
         expect(capacity > 0 && capacity < Infinity).toBe(true)

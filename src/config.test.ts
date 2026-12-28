@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** `src/config.ts` read again with the given build variables. */
@@ -13,7 +13,7 @@ afterEach(() => vi.unstubAllEnvs())
 describe('config', () => {
   it('never leaves the list of Overpass servers empty, and never keeps an empty address', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.oneof(fc.string(), fc.array(fc.string()).map((a) => a.join(','))), async (valeur) => {
+      fc.property(fc.oneof(fc.string(), fc.array(fc.string()).map((a) => a.join(','))), async (valeur) => {
         const { OVERPASS_URLS } = await charger({ VITE_OVERPASS_URLS: valeur })
         expect(OVERPASS_URLS.length).toBeGreaterThan(0)
         for (const adresse of OVERPASS_URLS) expect(adresse).not.toBe('')
@@ -25,7 +25,7 @@ describe('config', () => {
   it('keeps the Overpass cache duration positive for any value of the variable', async () => {
     const valeur = fc.oneof(fc.string(), fc.double().map(String))
     await fc.assert(
-      fc.asyncProperty(valeur, async (texte) => {
+      fc.property(valeur, async (texte) => {
         const { OVERPASS_CACHE_DAYS } = await charger({ VITE_OVERPASS_CACHE_DAYS: texte })
         expect(OVERPASS_CACHE_DAYS).toBeGreaterThan(0)
       }),
@@ -36,7 +36,7 @@ describe('config', () => {
   it('gives 30 days for a negative Overpass cache duration', async () => {
     const negatif = fc.double({ max: -Number.MIN_VALUE, noNaN: true })
     await fc.assert(
-      fc.asyncProperty(negatif, async (jours) => {
+      fc.property(negatif, async (jours) => {
         const { OVERPASS_CACHE_DAYS } = await charger({ VITE_OVERPASS_CACHE_DAYS: String(jours) })
         expect(OVERPASS_CACHE_DAYS).toBe(30)
       }),
@@ -47,7 +47,7 @@ describe('config', () => {
   it('keeps a strictly positive Overpass cache duration as it is', async () => {
     const positif = fc.double({ min: Number.MIN_VALUE, noNaN: true })
     await fc.assert(
-      fc.asyncProperty(positif, async (jours) => {
+      fc.property(positif, async (jours) => {
         const { OVERPASS_CACHE_DAYS } = await charger({ VITE_OVERPASS_CACHE_DAYS: String(jours) })
         expect(OVERPASS_CACHE_DAYS).toBe(jours)
       }),

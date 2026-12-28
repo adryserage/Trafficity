@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { LANE_M } from '../engine/geo'
 import type { Crossing, LngLat } from '../engine/types'
@@ -16,9 +16,9 @@ describe('passages piétons', () => {
     expect(crossingKindLabel(kind)).toBe(kind)
     expect(crossingTip(c({ kind }), [])).toContain(`Type : ${kind}<`)
   })
-  it('propriété : tout texte comme type donne un libellé texte et une bulle', () => {
+  it('propriété : tout texte comme type donne un libellé texte et une bulle', async () => {
     const inherited = fc.constantFrom(...Object.getOwnPropertyNames(Object.prototype))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(inherited, fc.string()), (kind) => {
         expect(typeof crossingKindLabel(kind)).toBe('string')
         expect(() => crossingTip(c({ kind }), [])).not.toThrow()
@@ -70,8 +70,8 @@ describe('bandes d’un passage piéton', () => {
     expect(Math.max(...across) + STRIPE_M / 2).toBeLessThanOrEqual(LANE_M + 1e-6)
   })
 
-  it('propriété : quel que soit l’angle et le nombre de voies, les bandes restent parallèles à la rue et sur la chaussée', () => {
-    fc.assert(
+  it('propriété : quel que soit l’angle et le nombre de voies, les bandes restent parallèles à la rue et sur la chaussée', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 359 }), fc.integer({ min: 0, max: 4 }), fc.integer({ min: 0, max: 4 }), (deg, fw, bw) => {
         const sg = street(deg, fw, bw)
         const width = Math.max(1, fw + bw) * LANE_M

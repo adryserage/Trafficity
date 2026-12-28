@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { buildingKindIn, DEFAULT_DEMAND } from '../engine/demand'
 import type { Building, BuildingKind, DemandParams } from '../engine/types'
@@ -134,8 +134,8 @@ describe('renameLanduse', () => {
     for (const to of ['012', '-1', '1.5', '4294967295']) expect(Object.keys(renameLanduse(start, 'retail', to)), to).toEqual(['residential', 'commercial', to, 'industrial'])
   })
 
-  it('property: refuses only an empty name, an array index or the name of another row, and then returns the same table', () => {
-    fc.assert(
+  it('property: refuses only an empty name, an array index or the name of another row, and then returns the same table', async () => {
+    await fc.assert(
       fc.property(renaming, ([t, from, to]) => {
         expect(renameLanduse(t, from, to) === t).toBe(refused(t, from, to.trim()))
       }),
@@ -143,8 +143,8 @@ describe('renameLanduse', () => {
     )
   })
 
-  it('property: an accepted rename keeps every row and kind and overwrites no other row', () => {
-    fc.assert(
+  it('property: an accepted rename keeps every row and kind and overwrites no other row', async () => {
+    await fc.assert(
       fc.property(renaming, ([t, from, to]) => {
         const key = to.trim()
         fc.pre(!refused(t, from, key))
@@ -156,8 +156,8 @@ describe('renameLanduse', () => {
     )
   })
 
-  it('property: a text row stays in its place, whatever the name typed and the other rows', () => {
-    fc.assert(
+  it('property: a text row stays in its place, whatever the name typed and the other rows', async () => {
+    await fc.assert(
       fc.property(renaming, ([t, from, to]) => {
         fc.pre(!isArrayIndex(from))
         const next = renameLanduse(t, from, to)
@@ -168,8 +168,8 @@ describe('renameLanduse', () => {
     )
   })
 
-  it('property: never changes the table it receives', () => {
-    fc.assert(
+  it('property: never changes the table it receives', async () => {
+    await fc.assert(
       fc.property(renaming, ([t, from, to]) => {
         const before = Object.entries(t)
         renameLanduse(t, from, to)

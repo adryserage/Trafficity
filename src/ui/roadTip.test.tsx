@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_DEMAND } from '../engine/demand'
@@ -63,9 +63,9 @@ describe('taux d’utilisation de la capacité', () => {
   it.each([
     ['avec camions', fc.double({ min: 0.001, max: 500, noNaN: true })],
     ['sans camions', fc.constant(0)],
-  ])('propriété : la fiche et l’infobulle donnent le même pourcentage, %s', (_, truck) => {
+  ])('propriété : la fiche et l’infobulle donnent le même pourcentage, %s', async (_, truck) => {
     let thousands = 0
-    fc.assert(
+    await fc.assert(
       fc.property(street(truck), fc.nat({ max: 23 }), fc.constantFrom(0, 1), fc.double({ min: 1, max: 100, noNaN: true }), (traffic, hour, slot, truckPce) => {
         const run = runOf(hour, slot, traffic)
         const use = (run.car[hour][slot] + 2 * run.bus[hour][slot] + truckPce * run.truck[hour][slot]) / run.carCapacity[slot]

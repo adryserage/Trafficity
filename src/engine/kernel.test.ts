@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { delayOnMovements, moveExtras, newSums, OriginLoader, truckLinkCosts, type HourContext, type OriginContext, type OriginSums } from './assign'
 import { DEFAULT_DEMAND, type Zone } from './demand'
@@ -203,7 +203,7 @@ function prepare(kernel: AssignKernel, c: Case) {
 const RUNS = { numRuns: 30 }
 
 /** One fixed draw, for the tests that are not properties. */
-const sample = <T>(arb: fc.Arbitrary<T>, seed: number): T => fc.sample(arb, { seed, numRuns: 1 })[0]
+const sample = async <T>(arb: fc.Arbitrary<T>, seed: number): Promise<T> => (await fc.sample(arb, { seed, numRuns: 1 }))[0]
 const LOADS = ['aux', 'throughAux', 'truckAux', 'moveAux'] as const
 
 /** Runs every origin of a case through both kernels. */
@@ -225,21 +225,21 @@ describe('assignment kernel', () => {
     vi.restoreAllMocks()
   })
 
-  it('loads the WebAssembly module', () => {
-    const { g } = sample(caseArb, 7)
+  it('loads the WebAssembly module', async () => {
+    const { g } = await sample(caseArb, 7)
     expect(createKernel(g)).toBeInstanceOf(WasmKernel)
     expect(createKernel(g, false)).toBeInstanceOf(TsKernel)
   })
 
-  it('falls back on TypeScript when the module does not load', () => {
-    const { g } = sample(caseArb, 7)
+  it('falls back on TypeScript when the module does not load', async () => {
+    const { g } = await sample(caseArb, 7)
     vi.spyOn(WebAssembly, 'Instance').mockImplementation(() => {
       throw new WebAssembly.CompileError('WebAssembly interdit')
     })
     expect(createKernel(g)).toBeInstanceOf(TsKernel)
   })
 
-  it('gives the loads of the TypeScript path with WebAssembly, minor stops with a gap per movement included', () => {
+  it('gives the loads of the TypeScript path with WebAssembly, minor stops with a gap per movement included', async () => {
     const all = (): Record<string, string> => ({ highway: 'residential' })
     const net = grid({ rows: 6, cols: 6, rowTags: (r) => ({ highway: r === 2 ? 'primary' : 'residential', ...(r === 4 ? { oneway: 'yes' } : {}) }), colTags: all })
     const at = segmentsAt(net)
@@ -247,7 +247,7 @@ describe('assignment kernel', () => {
       .filter(([, sgs]) => sgs.length === 4)
       .map(([node, sgs]) => ({ kind: 'stops', node, segIds: sgs.filter((s) => s.name.startsWith('C')).map((s) => s.id) }))
     const g = buildGraph(applyEdits(net, edits), 'car', undefined, undefined, ADJUSTED)
-    const c: Case = { g, targets: [...Array(g.nNodes).keys()].filter((n) => n % 3 === 0), ...sample(costsArb(g), 11) }
+    const c: Case = { g, targets: [...Array(g.nNodes).keys()].filter((n) => n % 3 === 0), ...(await sample(costsArb(g), 11)) }
     // With a gap per movement, a minor stop puts its delay on the movements.
     const stopLinks = [...Array(g.nLinks).keys()].filter((l) => g.stop[l] === 1 && delayOnMovements(g, l))
     expect(stopLinks.length).toBeGreaterThan(0)
@@ -332,8 +332,8 @@ describe('assignment kernel, grands graphes', () => {
 })
 
 describe('assignment kernel, propriétés sur des graphes générés', () => {
-  it('propriété : le noyau WebAssembly donne les charges de TsKernel, lien par lien (donc slot par slot)', () => {
-    fc.assert(
+  it('propriété : le noyau WebAssembly donne les charges de TsKernel, lien par lien (donc slot par slot)', async () => {
+    await fc.assert(
       fc.property(caseArb, (c) => {
         for (const { origin, sums } of origins(c)) {
           for (const key of LOADS) {
@@ -347,14 +347,14 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
     )
   })
 
-  it('propriété : les flux qui quittent une origine égalent la demande vers les destinations atteintes', () => {
+  it('propriété : les flux qui quittent une origine égalent la demande vers les destinations atteintes', async () => {
     // Each trip enters its route on exactly one first link: a link the tree reaches with no predecessor.
     const leaving = (tree: ShortestPathTree, load: Float64Array) => {
       let sum = 0
       for (let k = 0; k < tree.settled; k++) if (tree.linkPred[tree.order[k]] === -1) sum += load[tree.order[k]]
       return sum
     }
-    fc.assert(
+    await fc.assert(
       fc.property(caseArb, (c) => {
         for (const { origin, sums, run } of origins(c)) {
           for (const kernel of ['ts', 'wasm'] as const) {
@@ -370,9 +370,9 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
     )
   })
 
-  it('propriété : aucun camion sur un lien interdit, aucun flux sur un demi-tour ou un virage interdit', () => {
+  it('propriété : aucun camion sur un lien interdit, aucun flux sur un demi-tour ou un virage interdit', async () => {
     let checked = 0
-    fc.assert(
+    await fc.assert(
       fc.property(caseArb, (c) => {
         const { g } = c
         for (const { sums } of origins(c)) {
@@ -394,9 +394,9 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
     expect(checked).toBeGreaterThan(0)
   })
 
-  it('propriété : les distances respectent chaque virage permis et sont les mêmes dans les deux noyaux', () => {
+  it('propriété : les distances respectent chaque virage permis et sont les mêmes dans les deux noyaux', async () => {
     let checked = 0
-    fc.assert(
+    await fc.assert(
       fc.property(caseArb, (c) => {
         const { g } = c
         for (const { origin, run } of origins(c)) {
@@ -425,8 +425,8 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
     expect(checked).toBeGreaterThan(0)
   })
 
-  it('propriété : rejouer la même origine deux fois de suite donne le même arbre et les mêmes charges', () => {
-    fc.assert(
+  it('propriété : rejouer la même origine deux fois de suite donne le même arbre et les mêmes charges', async () => {
+    await fc.assert(
       fc.property(caseArb, (c) => {
         const ctx = { car: c.g, zones: c.targets.map((node) => ({ node })) } as unknown as OriginContext
         for (const kernel of [new TsKernel(c.g), wasmWith(c.g, c.targets)]) {
@@ -448,11 +448,11 @@ describe('assignment kernel, propriétés sur des graphes générés', () => {
     )
   })
 
-  it('propriété : le coût de chaque cible ne dépend pas de l\'ordre des cibles passées à WasmKernel', () => {
+  it('propriété : le coût de chaque cible ne dépend pas de l\'ordre des cibles passées à WasmKernel', async () => {
     const permuted = caseArb.chain((c) =>
       fc.shuffledSubarray(c.targets, { minLength: c.targets.length, maxLength: c.targets.length }).map((order) => ({ c, order })),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(permuted, ({ c, order }) => {
         const ctx = { car: c.g, zones: c.targets.map((node) => ({ node })) } as unknown as OriginContext
         const sorted = wasmWith(c.g, c.targets)
@@ -496,10 +496,10 @@ describe('assignment kernel, cibles par origine', () => {
     vi.restoreAllMocks()
   })
 
-  it("propriété : l'arbre borné donne à chaque cible le coût et le chemin de l'arbre complet", () => {
+  it("propriété : l'arbre borné donne à chaque cible le coût et le chemin de l'arbre complet", async () => {
     let unreached = 0
     let stopped = 0
-    fc.assert(
+    await fc.assert(
       fc.property(routedArb, ({ g, costs, steps }) => {
         const full = new TsKernel(g)
         const bounded = new WasmKernel(g)
@@ -524,8 +524,8 @@ describe('assignment kernel, cibles par origine', () => {
     expect(unreached).toBeGreaterThan(0)
   })
 
-  it("propriété : le résultat d'une origine ne dépend pas des arbres calculés avant sur le même noyau", () => {
-    fc.assert(
+  it("propriété : le résultat d'une origine ne dépend pas des arbres calculés avant sur le même noyau", async () => {
+    await fc.assert(
       fc.property(routedArb, ({ g, costs, steps }) => {
         const ctx = { car: g, zones: [] } as unknown as OriginContext
         for (const make of [() => new TsKernel(g), () => new WasmKernel(g)]) {
@@ -547,8 +547,8 @@ describe('assignment kernel, cibles par origine', () => {
     )
   })
 
-  it('propriété : WasmKernel et TsKernel donnent les mêmes charges avec des cibles par origine', () => {
-    fc.assert(
+  it('propriété : WasmKernel et TsKernel donnent les mêmes charges avec des cibles par origine', async () => {
+    await fc.assert(
       fc.property(routedArb, ({ g, costs, steps }) => {
         const ctx = { car: g, zones: [] } as unknown as OriginContext
         const kernels = [new TsKernel(g), new WasmKernel(g)]
@@ -568,7 +568,7 @@ describe('assignment kernel, cibles par origine', () => {
   })
 
   // `OriginLoader` chooses the targets: a node that receives trips and is not one would lose them without an error.
-  it("propriété : les cibles choisies par origine donnent les sommes des arbres complets, trajets non desservis compris", () => {
+  it("propriété : les cibles choisies par origine donnent les sommes des arbres complets, trajets non desservis compris", async () => {
     const HOUR = 8
     const loadedArb = graphArb.chain((g) =>
       fc.integer({ min: 2, max: 7 }).chain((n) => {
@@ -587,7 +587,7 @@ describe('assignment kernel, cibles par origine', () => {
     )
     let loaded = 0
     let unserved = 0
-    fc.assert(
+    await fc.assert(
       fc.property(loadedArb, ({ g, costs, nodes, demand, od, truckShare, carCostPerKm }) => {
         const n = nodes.length
         const zones = nodes.map((node) => ({ node, truckShare, hourly: null }) as unknown as Zone)
@@ -621,8 +621,8 @@ describe('assignment kernel, cibles par origine', () => {
     expect(unserved).toBeGreaterThan(0)
   })
 
-  it("la mémoire du noyau WebAssembly ne grandit plus après une première passe sur toutes les origines", () => {
-    const c = sample(caseArb, 7)
+  it("la mémoire du noyau WebAssembly ne grandit plus après une première passe sur toutes les origines", async () => {
+    const c = await sample(caseArb, 7)
     const kernel = new WasmKernel(c.g)
     prepare(kernel, c)
     const { memory } = (kernel as unknown as { x: { memory: WebAssembly.Memory } }).x

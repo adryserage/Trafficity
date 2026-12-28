@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { GtfsFeed, GtfsRoute } from './gtfs'
 import { cutFeed, GTFS_FORMAT, GTFS_MAX_ROUTES, GTFS_MAX_STOPS, parseGtfsCell, type GtfsCell } from './gtfsCell'
@@ -49,8 +49,8 @@ const feed = fc.record({ serviceDate: fc.constant('2026-01-06'), routes: fc.arra
 const cellOf = ([lon, lat]: LngLat) => `${Math.floor(lon / 0.01)}:${Math.floor(lat / 0.01)}`
 
 describe('cutFeed', () => {
-  it('puts a line in a cell iff it has a stop there, each stop in one cell, all its stops kept in order, other fields unchanged', () => {
-    fc.assert(
+  it('puts a line in a cell iff it has a stop there, each stop in one cell, all its stops kept in order, other fields unchanged', async () => {
+    await fc.assert(
       fc.property(feed, (f: GtfsFeed) => {
         const cut = cutFeed(f, cellOf)
         // The first line of each route_id: a repeated route_id keeps its first line only.
@@ -82,8 +82,8 @@ describe('cutFeed', () => {
     )
   })
 
-  it('gives the same cut when the same feed is cut again, without changing the feed', () => {
-    fc.assert(
+  it('gives the same cut when the same feed is cut again, without changing the feed', async () => {
+    await fc.assert(
       fc.property(feed, (f) => {
         const before = structuredClone(f)
         const once = cutFeed(f, cellOf)
@@ -146,7 +146,7 @@ describe('parseGtfsCell', () => {
     expect(parseGtfsCell(value)).toMatch(/^Horaires GTFS illisibles : /)
   })
 
-  it('accepts a line iff its 24 passages are finite numbers of 0 or more, and its pace is one or null', () => {
+  it('accepts a line iff its 24 passages are finite numbers of 0 or more, and its pace is one or null', async () => {
     const good = fc.oneof(fc.constantFrom(0, -0, Number.MIN_VALUE, Number.MAX_VALUE), fc.double({ min: 0, noNaN: true, noDefaultInfinity: true }))
     const bad = fc.oneof(fc.double({ max: -Number.MIN_VALUE, noNaN: true }), fc.constantFrom<unknown>(Infinity, -Infinity, NaN, null, undefined, '', '3', true, [], [3], {}), fc.jsonValue())
     const any = fc.oneof(good, bad)
@@ -155,7 +155,7 @@ describe('parseGtfsCell', () => {
       .tuple(fc.array(good, { minLength: 24, maxLength: 24 }), fc.array(fc.tuple(fc.nat(23), any), { maxLength: 2 }))
       .map(([list, changes]) => changes.reduce<unknown[]>((out, [h, v]) => out.with(h, v), list))
     const isGood = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0
-    fc.assert(
+    await fc.assert(
       fc.property(hours, any, (passagesByHour, minPerKm) => {
         const route = { ...line('1'), passagesByHour, minPerKm }
         const parsed = parseGtfsCell({ ...valid, agencies: [{ ...valid.agencies[0], routes: [route] }] })
@@ -167,9 +167,9 @@ describe('parseGtfsCell', () => {
     )
   })
 
-  it('accepts any cell assembled from cuts of feeds, where each (agency, route_id) pair appears once', () => {
+  it('accepts any cell assembled from cuts of feeds, where each (agency, route_id) pair appears once', async () => {
     const agencies = fc.uniqueArray(fc.record({ id: fc.constantFrom('stm', 'rtl', 'exo-citla'), feed }), { selector: (a) => a.id, maxLength: 3 })
-    fc.assert(
+    await fc.assert(
       fc.property(agencies, (list) => {
         const cuts = list.map(({ id, feed: f }) => ({ id, cut: cutFeed(f, cellOf) }))
         for (const cell of new Set(cuts.flatMap(({ cut }) => [...cut.keys()]))) {

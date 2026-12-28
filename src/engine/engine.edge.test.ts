@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vitest'
 import { buildDemand, DEFAULT_DEMAND, type Zone } from './demand'
 import { applyEdits, buildGraph, connectivity } from './graph'
@@ -123,8 +123,8 @@ describe('closed edge street next to an autoroute without an interchange', () =>
     expectSameMotorway(run(net, []), run(net, closeGates(net, [gate])))
   })
 
-  it('propriété rue de bord fermée : the autoroute gateways keep their entering and leaving volumes', () => {
-    fc.assert(
+  it('propriété rue de bord fermée : the autoroute gateways keep their entering and leaving volumes', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.nat(), (x, pick) => {
         const net = buildNetwork(gridWithMotorway(x), bbox)
         const gates = localGates(net)
@@ -134,8 +134,8 @@ describe('closed edge street next to an autoroute without an interchange', () =>
     )
   })
 
-  it('propriété conservation du volume de bord : closing edge streets keeps the total entering and leaving volumes', () => {
-    fc.assert(
+  it('propriété conservation du volume de bord : closing edge streets keeps the total entering and leaving volumes', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.array(fc.nat(), { minLength: 1, maxLength: 4 }), (x, picks) => {
         const net = buildNetwork(gridWithMotorway(x), bbox)
         const gates = localGates(net)
@@ -148,8 +148,8 @@ describe('closed edge street next to an autoroute without an interchange', () =>
     )
   })
 
-  it('propriété scénario vide : with no edit, every gateway keeps the volume of the imported network', () => {
-    fc.assert(
+  it('propriété scénario vide : with no edit, every gateway keeps the volume of the imported network', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.integer({ min: 1, max: 3 }), fc.integer({ min: 2, max: 9 }), (x, past, points) => {
         const net = buildNetwork(gridWithMotorway(x, past, points), bbox)
         const { sim } = run(net, [])
@@ -194,8 +194,8 @@ describe('edge volume of a ramp and of a gateway with turn lanes', () => {
 })
 
 describe('edge demand properties', () => {
-  it('propriété autoroute : an autoroute crossing the grid without a common node carries cars over the day', () => {
-    fc.assert(
+  it('propriété autoroute : an autoroute crossing the grid without a common node carries cars over the day', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.integer({ min: 1, max: 3 }), fc.integer({ min: 2, max: 9 }), (x, past, points) => {
         const net = buildNetwork(gridWithMotorway(x, past, points), bbox)
         expect(motorwayCars(net, simulate(input([], { network: net })).result.car)).toBeGreaterThan(0)
@@ -204,9 +204,9 @@ describe('edge demand properties', () => {
     )
   })
 
-  it('propriété transit atteignable : every through trip goes to a gateway a car can drive to from where it enters', () => {
+  it('propriété transit atteignable : every through trip goes to a gateway a car can drive to from where it enters', async () => {
     const closable = network.segments.map((sg) => sg.id)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.double({ min: 0.2, max: SIZE - 1.2, noNaN: true }), fc.subarray(closable, { maxLength: 12 }), (x, closed) => {
         const net = buildNetwork(gridWithMotorway(x), bbox)
         const sim = simulate(input(closed.map((segId) => ({ kind: 'close', segId })), { network: net }))
@@ -236,8 +236,8 @@ describe('edge demand properties', () => {
     return buildNetwork(response, bbox)
   }
 
-  it('propriété volumes de bord : finite, never negative, growing with the DJMA, the edge factor and the ramp coefficient', () => {
-    fc.assert(
+  it('propriété volumes de bord : finite, never negative, growing with the DJMA, the edge factor and the ramp coefficient', async () => {
+    await fc.assert(
       fc.property(
         roadsOf,
         fc.integer({ min: 100, max: 120000 }),
@@ -270,8 +270,8 @@ describe('edge demand properties', () => {
     )
   }, 60000)
 
-  it('propriété volumes de bord : the ramp coefficient scales only the class volume of a bretelle', () => {
-    fc.assert(
+  it('propriété volumes de bord : the ramp coefficient scales only the class volume of a bretelle', async () => {
+    await fc.assert(
       fc.property(roadsOf, fc.integer({ min: 100, max: 120000 }), fc.double({ min: 0, max: 1e6, noNaN: true }), (roads, djma, factor) => {
         const lines = [[[LON0 - 3 * STEP, LAT0] as [number, number], [LON0 + (SIZE + 3) * STEP, LAT0] as [number, number]]]
         const net = applyEdits({ ...roadNetwork(roads), edgeSections: [{ id: 'mtmd:1', name: 'Route 0', daily: djma, year: 2025, lines }] }, [])
@@ -289,8 +289,8 @@ describe('edge demand properties', () => {
     )
   })
 
-  it('propriété bords fermés : with an edge factor of 0, no flow enters, leaves or crosses by a gateway', () => {
-    fc.assert(
+  it('propriété bords fermés : with an edge factor of 0, no flow enters, leaves or crosses by a gateway', async () => {
+    await fc.assert(
       fc.property(roadsOf, fc.double({ min: 0, max: 1e6, noNaN: true }), (roads, rampEdgeFactor) => {
         const { zones, external, through } = simulate(input([], { network: roadNetwork(roads), params: { ...params, edgeTrafficFactor: 0, rampEdgeFactor } })).demand
         const flows = [...zones.flatMap((z) => (z.kind === 'gateway' ? [z.throughDaily, z.exitDaily] : [])), ...external, ...through]
@@ -300,8 +300,8 @@ describe('edge demand properties', () => {
     )
   }, 60000)
 
-  it('propriété volumes de bord : without DJMA, a ramp coefficient of 1 and lanes within the class default, the volumes are the ones before', () => {
-    fc.assert(
+  it('propriété volumes de bord : without DJMA, a ramp coefficient of 1 and lanes within the class default, the volumes are the ones before', async () => {
+    await fc.assert(
       fc.property(roadsOf, (roads) => {
         const net = applyEdits(roadNetwork(roads.map((r) => ({ ...r, lanes: Math.min(r.lanes, r.ramp ? 1 : ROAD_CLASSES[r.cls].lanesPerDirection) }))), [])
         const before = new Map<number, number>()
@@ -318,7 +318,7 @@ describe('edge demand properties', () => {
     )
   })
 
-  it('propriété conservation du transit : a gateway hands out exactly its through share when it reaches an exit', () => {
+  it('propriété conservation du transit : a gateway hands out exactly its through share when it reaches an exit', async () => {
     const gateway = fc.record({
       lon: fc.integer({ min: -20, max: 20 }).map((k) => -73.6 + k * 0.001),
       throughDaily: fc.double({ min: 0, max: 50000, noNaN: true }),
@@ -327,7 +327,7 @@ describe('edge demand properties', () => {
       toInside: fc.boolean(),
       reach: fc.array(fc.boolean(), { minLength: 8, maxLength: 8 }),
     })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(gateway, { minLength: 2, maxLength: 8 }), fc.integer({ min: 0, max: 3 }), (gates, internalCount) => {
         const zones: Zone[] = [
           ...gates.map((g, i) => ({

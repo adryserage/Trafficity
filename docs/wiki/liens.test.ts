@@ -2,7 +2,7 @@
 // Pages link to each other the GitHub wiki way, by page name without `.md`: `[Le modèle](Le-modele#niveau-de-service)`.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 const dossier = import.meta.dirname
@@ -134,9 +134,9 @@ describe('liens du Wiki', () => {
     expect(ecarts).toEqual([])
   })
 
-  it('extracts any category slug from a Markdown link or a bare URL', () => {
+  it('extracts any category slug from a Markdown link or a bare URL', async () => {
     const base = 'https://github.com/adryserage/Trafficity/discussions/categories/'
-    fc.assert(
+    await fc.assert(
       fc.property(fc.stringMatching(/^[a-z0-9-]+$/), fc.string(), (slug, libelle) => {
         const propre = libelle.replace(/[[\]`]/g, '')
         expect(categories(`Voir [${propre}](${base}${slug}) ou ${base}${slug} ; fin.`)).toEqual([slug, slug])

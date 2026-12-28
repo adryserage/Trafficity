@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { WEEKDAY_PROFILE } from '../demand'
 import { OD_MAX_ROWS, OD_MAX_TEXT_BYTES, OD_MAX_ZONES, parseOdFile, type OdMode, type OdZone } from '../od'
@@ -132,7 +132,7 @@ describe('ARTM workbook', () => {
   it('reads the same rows whatever the size of the pieces the sheet and the strings stream in', async () => {
     const whole = await readArtmRows(streamOf(sheet), streamOf(sharedStrings))
     await fc.assert(
-      fc.asyncProperty(fc.array(fc.integer({ min: 1, max: 300 }), { minLength: 1, maxLength: 40 }), fc.array(fc.integer({ min: 1, max: 300 }), { minLength: 1, maxLength: 40 }), async (a, b) => {
+      fc.property(fc.array(fc.integer({ min: 1, max: 300 }), { minLength: 1, maxLength: 40 }), fc.array(fc.integer({ min: 1, max: 300 }), { minLength: 1, maxLength: 40 }), async (a, b) => {
         expect(await readArtmRows(streamOf(sheet, a), streamOf(sharedStrings, b))).toEqual(whole)
       }),
       { numRuns: 60 },
@@ -184,8 +184,8 @@ describe('Hour profile of any weights', () => {
     for (const shares of VANISHING) expect(() => readHourProfile({ name: 'extrême', shares }), String(shares)).toThrow(NO_SHARE)
   })
 
-  it('returns 24 shares that add up to 1 with both periods, or refuses the profile', () => {
-    fc.assert(
+  it('returns 24 shares that add up to 1 with both periods, or refuses the profile', async () => {
+    await fc.assert(
       fc.property(weightsArb, (weights) => {
         const read = () => readHourProfile({ name: 'aléatoire', shares: weights })
         if (!usable(weights)) return void expect(read).toThrow(NO_SHARE)
@@ -244,8 +244,8 @@ describe('Conversion to trafficity-od', () => {
     expect(od.source).toBe('ARTM, matrices de déplacements 2018, tous motifs ; heures : pointes à 7 h et 17 h')
   })
 
-  it('conserves the day and the peak of every mode, and follows the profile hour by hour, for any rows', () => {
-    fc.assert(
+  it('conserves the day and the peak of every mode, and follows the profile hour by hour, for any rows', async () => {
+    await fc.assert(
       fc.property(fc.array(rowArb, { maxLength: 30 }), profileArb, (pairs, profile) => {
         // Several rows of one key add up, as in the format.
         const rows = pairs.flat()
@@ -279,13 +279,13 @@ describe('Conversion to trafficity-od', () => {
     )
   })
 
-  it('rounds each period of a pair and mode to the hundredth, so its day is within 0.01 of the source', () => {
+  it('rounds each period of a pair and mode to the hundredth, so its day is within 0.01 of the source', async () => {
     const car = (destination: string, day: number, peak: number): ArtmRow[] => [
       { origin: '1101', destination, mode: 10, purpose: 1, period: 1, trips: day },
       { origin: '1101', destination, mode: 10, purpose: 1, period: 2, trips: peak },
     ]
     const threePairs = (day: number) => ['1101', '1102', '1103'].map((d) => car(d, day, 0))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fractionalRowArb, { maxLength: 30 }), profileArb, (drawn, profile) => {
         const rows = drawn.flat()
         const od = artmToOd(rows, ZONES, profile, 2023)
@@ -316,8 +316,8 @@ describe('Conversion to trafficity-od', () => {
     )
   })
 
-  it('converts a pair and mode the same whatever the other pairs, with fractional trips', () => {
-    fc.assert(
+  it('converts a pair and mode the same whatever the other pairs, with fractional trips', async () => {
+    await fc.assert(
       fc.property(fc.array(fractionalRowArb, { maxLength: 30 }), profileArb, (drawn, profile) => {
         const rows = drawn.flat()
         const all = artmToOd(rows, ZONES, profile, 2023).rows
@@ -330,7 +330,7 @@ describe('Conversion to trafficity-od', () => {
     )
   })
 
-  it('accepts two codes of one mode added up, in any order, when each has its peak within its day', () => {
+  it('accepts two codes of one mode added up, in any order, when each has its peak within its day', async () => {
     const codes = fc.constantFrom([20, 30], [50, 60])
     const amounts = fc.tuple(tripsArb, peakShareArb)
     const rowsArb = fc.tuple(codes, amounts, amounts).chain(([[a, b], first, second]) => {
@@ -340,7 +340,7 @@ describe('Conversion to trafficity-od', () => {
       ])
       return fc.shuffledSubarray(rows, { minLength: rows.length, maxLength: rows.length })
     })
-    fc.assert(
+    await fc.assert(
       fc.property(rowsArb, profileArb, (rows, profile) => {
         expect(() => artmToOd(rows, ZONES, profile, 2023)).not.toThrow()
       }),
@@ -369,9 +369,9 @@ describe('Conversion to trafficity-od', () => {
     }
   })
 
-  it('accepts the same fractions of a repeated key as day and as peak, in two orders', () => {
+  it('accepts the same fractions of a repeated key as day and as peak, in two orders', async () => {
     const orders = fc.array(tripsArb, { minLength: 3, maxLength: 8 }).chain((values) => fc.tuple(shuffled(values), shuffled(values)))
-    fc.assert(
+    await fc.assert(
       fc.property(orders, ([day, peak]) => {
         expect(() => convert(day, peak)).not.toThrow()
       }),
@@ -379,7 +379,7 @@ describe('Conversion to trafficity-od', () => {
     )
   })
 
-  it('writes no negative row and keeps a pair within 0.01 of its day when the peak makes up the whole day', () => {
+  it('writes no negative row and keeps a pair within 0.01 of its day when the peak makes up the whole day', async () => {
     // Thousandths: the day written as one row or as its parts is the same number on paper, rarely in floating point.
     const part = fc.oneof(fc.integer({ min: 0, max: 25_000_000 }), fc.integer({ min: 0, max: (MAX_TRIPS / 8) * 1000 }))
     const split = fc.array(part, { minLength: 2, maxLength: 8 }).chain((parts) =>
@@ -388,7 +388,7 @@ describe('Conversion to trafficity-od', () => {
         peak: shuffled(parts.map((p) => p / 1000)),
       }),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(split, profileArb, ({ day, peak }, profile) => {
         const rows = convert(day, peak, profile)
         for (const r of rows) expect(r.trips).toBeGreaterThan(0)
@@ -398,11 +398,11 @@ describe('Conversion to trafficity-od', () => {
     )
   })
 
-  it('refuses a peak that exceeds its day by 0.01 or more, for days up to the limit', () => {
+  it('refuses a peak that exceeds its day by 0.01 or more, for days up to the limit', async () => {
     const over = fc
       .array(fc.oneof(fc.double({ min: 0, max: 25_000, noNaN: true }), fc.double({ min: 0, max: (MAX_TRIPS - 1000) / 8, noNaN: true })), { minLength: 1, maxLength: 8 })
       .chain((day) => fc.tuple(fc.constant(day), shuffled(day), fc.oneof(fc.constant(0.01), fc.double({ min: 0.01, max: 1000, noNaN: true }))))
-    fc.assert(
+    await fc.assert(
       fc.property(over, ([day, again, excess]) => {
         expect(() => convert(day, [...again, excess])).toThrow(/^De 1101 à 1102 \(carDriver\) : la pointe du matin \(.+\) dépasse la journée \(.+\)\.$/)
       }),
@@ -410,12 +410,12 @@ describe('Conversion to trafficity-od', () => {
     )
   })
 
-  it('converts the same set of rows whatever the order of the source rows', () => {
+  it('converts the same set of rows whatever the order of the source rows', async () => {
     const drawn = fc.array(fractionalRowArb, { maxLength: 30 }).chain((pairs) => fc.tuple(fc.constant(pairs.flat()), shuffled(pairs.flat())))
     const asSet = (rows: ArtmRow[]) => artmToOd(rows, ZONES, DEFAULT_HOUR_PROFILE, 2023).rows.map((r) => JSON.stringify(r)).sort()
     // 0.001 + 0.003 + 0.051 sits on a half hundredth.
     const boundary = [0.001, 0.003, 0.051]
-    fc.assert(
+    await fc.assert(
       fc.property(drawn, ([rows, other]) => {
         expect(asSet(other)).toEqual(asSet(rows))
       }),
@@ -451,9 +451,9 @@ describe('Conversion to trafficity-od', () => {
     expect(() => artmToOd(carRows([MAX_TRIPS], [MAX_TRIPS]), ZONES, DEFAULT_HOUR_PROFILE, 2023)).not.toThrow()
   })
 
-  it('refuses, or writes finite positive rows that the import reads back, for any finite trips', () => {
+  it('refuses, or writes finite positive rows that the import reads back, for any finite trips', async () => {
     const values = fc.array(anyTripsArb, { maxLength: 4 })
-    fc.assert(
+    await fc.assert(
       fc.property(values, values, profileArb, (day, peak, profile) => {
         let od
         try {
@@ -475,9 +475,9 @@ describe('Conversion to trafficity-od', () => {
   })
 
   // `spread` throws when the hundredths it has left to hand out fall outside 0 to the number of hours: this run also checks that.
-  it('gives each period of an accepted pair its total rounded to the hundredth, up to the limit', () => {
+  it('gives each period of an accepted pair its total rounded to the hundredth, up to the limit', async () => {
     const accepted = fc.tuple(acceptedArb, peakShareArb).map(([day, share]) => ({ day, peak: Math.min(day, day * share) }))
-    fc.assert(
+    await fc.assert(
       fc.property(accepted, profileArb, ({ day, peak }, profile) => {
         const rows = artmToOd(carRows([day], [peak]), ZONES, profile, 2023).rows
         // Counted in whole hundredths, exact up to 2^53: no tolerance on the sum of a period.
@@ -492,7 +492,7 @@ describe('Conversion to trafficity-od', () => {
     )
   })
 
-  it('is never refused because of a row it leaves out, whatever its trips', () => {
+  it('is never refused because of a row it leaves out, whatever its trips', async () => {
     const base = { origin: '1101', destination: '1102', mode: 10, purpose: 1, period: 1 }
     const leftOut = fc
       .tuple(
@@ -507,7 +507,7 @@ describe('Conversion to trafficity-od', () => {
       .map(([out, period, trips]): ArtmRow => ({ ...base, period, ...out, trips }))
     const kept = carRows([100], [40])
     const expected = artmToOd(kept, ZONES, DEFAULT_HOUR_PROFILE, 2023)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(leftOut, { maxLength: 10 }), (others) => {
         expect(artmToOd([...others, ...kept, ...others], ZONES, DEFAULT_HOUR_PROFILE, 2023)).toEqual(expected)
       }),
@@ -537,8 +537,8 @@ describe('Selection of a study area', () => {
     expect(away).toEqual({ rows: [], zones: [] })
   })
 
-  it('keeps, in the converted matrix, every row the import of that box would keep', () => {
-    fc.assert(
+  it('keeps, in the converted matrix, every row the import of that box would keep', async () => {
+    await fc.assert(
       fc.property(fc.array(rowArb, { maxLength: 20 }), fc.double({ min: -73.61, max: -73.48, noNaN: true }), fc.double({ min: 45.49, max: 45.62, noNaN: true }), (pairs, lon, lat) => {
         const rows = pairs.flat()
         const box: [number, number, number, number] = [lon, lat, lon + 0.005, lat + 0.005]
@@ -553,12 +553,12 @@ describe('Selection of a study area', () => {
     )
   })
 
-  it('drops no zone and no row when the box grows', () => {
+  it('drops no zone and no row when the box grows', async () => {
     const lon = fc.double({ min: -73.61, max: -73.48, noNaN: true })
     const lat = fc.double({ min: 45.49, max: 45.62, noNaN: true })
     const side = fc.double({ min: 1e-6, max: 0.1, noNaN: true })
     const grow = fc.oneof(fc.constant(0), fc.double({ min: 0, max: 0.1, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(rowArb, { maxLength: 20 }), fc.tuple(lon, lat, side, side), fc.tuple(grow, grow, grow, grow), (pairs, [w, s, dx, dy], [left, down, right, up]) => {
         const rows = pairs.flat()
         const small = selectArea(rows, ZONES, [w, s, w + dx, s + dy])
@@ -600,7 +600,7 @@ describe('XML entities', () => {
     const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
     const name = fc.oneof(fc.constantFrom(...Object.keys(entities), ...INHERITED.filter((n) => !n.includes('_'))), fc.stringMatching(/^[a-zA-Z]{1,12}$/))
     await fc.assert(
-      fc.asyncProperty(name, async (drawn) => {
+      fc.property(name, async (drawn) => {
         const written = `a&${drawn};b`
         expect((await read(written))[0].origin).toBe(Object.hasOwn(entities, drawn) ? `a${entities[drawn]}b` : written)
       }),
@@ -626,7 +626,7 @@ describe('XML entities', () => {
       { written, n: BigInt(written.slice(2, -1).replace(/^x/i, '0x')) },
     ])
     await fc.assert(
-      fc.asyncProperty(referenceTo(any), async ({ n, written }) => {
+      fc.property(referenceTo(any), async ({ n, written }) => {
         const expected = n <= BigInt(LIMIT) ? `a${String.fromCodePoint(Number(n))}b` : `a${written}b`
         // `_` splits the key apart: the refusal then quotes the text as read.
         if (n === 95n) await expect(read(`a${written}b`)).rejects.toThrow(`« ${expected}_2_10_1_1 »`)
@@ -640,7 +640,7 @@ describe('XML entities', () => {
     const piece = fc.constantFrom('&', '#', 'x', 'X', ';', '6', '5', 'a', 'amp;', 'lt;', '#65;', '#x41;', '#x110000;')
     const text = fc.array(piece, { minLength: 1, maxLength: 12 }).map((pieces) => pieces.join(''))
     await fc.assert(
-      fc.asyncProperty(text, async (drawn) => {
+      fc.property(text, async (drawn) => {
         expect((await read(drawn.replaceAll('&', '&amp;')))[0].origin).toBe(drawn)
       }),
       { examples: [['&#65;']] },

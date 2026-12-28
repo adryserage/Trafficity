@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { bbox, gridResponse } from '../engine/engine.fixtures'
 import { applyEdits } from '../engine/graph'
@@ -22,8 +22,8 @@ describe('filtre de la liste des rues', () => {
 
   const letters = fc.string({ unit: fc.constantFrom(...'aàâçdeéèêëiîïnoôuùûü -’'), maxLength: 12 })
 
-  it('propriété : tout morceau d’un nom le retrouve, sans accent et en capitales', () => {
-    fc.assert(
+  it('propriété : tout morceau d’un nom le retrouve, sans accent et en capitales', async () => {
+    await fc.assert(
       fc.property(letters, letters, letters, (before, part, after) => {
         const name = before + part + after
         const plain = part.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase()
@@ -33,8 +33,8 @@ describe('filtre de la liste des rues', () => {
     )
   })
 
-  it('propriété : ne garde que des noms qui contiennent le filtre, dans l’ordre, et tout quand il est vide', () => {
-    fc.assert(
+  it('propriété : ne garde que des noms qui contiennent le filtre, dans l’ordre, et tout quand il est vide', async () => {
+    await fc.assert(
       fc.property(fc.array(letters), letters, (names, query) => {
         const all = names.map(entry)
         const kept = filterList(all, query)
@@ -47,8 +47,8 @@ describe('filtre de la liste des rues', () => {
 })
 
 describe('pages de la liste', () => {
-  it('propriété : homonymes compris, chaque entrée est sur une page et une seule, dans l’ordre, 50 au plus par page', () => {
-    fc.assert(
+  it('propriété : homonymes compris, chaque entrée est sur une page et une seule, dans l’ordre, 50 au plus par page', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 260 }), (total) => {
         const all = Array.from({ length: total }, (_, id) => entry('Rue sans nom', id))
         const { last } = pageOf(all, 0)
@@ -84,7 +84,7 @@ describe('liste des rues et des intersections', () => {
     expect(filterList(streets, 'sans nom')).toEqual(streets)
   })
 
-  it('propriété : après des suppressions, chaque entrée désigne toujours son élément, et rien de supprimé ne reste', () => {
+  it('propriété : après des suppressions, chaque entrée désigne toujours son élément, et rien de supprimé ne reste', async () => {
     const segment = fc.integer({ min: 0, max: network.segments.length - 1 })
     const node = fc.integer({ min: 0, max: network.nodes.length - 1 })
     const edit = fc.oneof(
@@ -92,7 +92,7 @@ describe('liste des rues et des intersections', () => {
       segment.map((segId): Edit => ({ kind: 'close', segId })),
       node.map((n): Edit => ({ kind: 'deleteNode', node: n })),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(edit, { maxLength: 8 }), (edits) => {
         const net = applyEdits(network, edits)
         const { streets, crossings } = streetList(net)

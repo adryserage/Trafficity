@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { buildDemand, buildZones, DEFAULT_DEMAND } from './demand'
 import { applyEdits } from './graph'
@@ -55,8 +55,8 @@ const EXAMPLES: [[string, string, string, string]][] = [
 ]
 
 describe('surface de plancher énorme', () => {
-  it('propriété : les débits de la simulation sont finis et positifs ou nuls', () => {
-    fc.assert(
+  it('propriété : les débits de la simulation sont finis et positifs ou nuls', async () => {
+    await fc.assert(
       fc.property(fourLevels, (levels) => {
         const { result } = simulate({ scenarioKey: 'floor', network: netOf(levels), edits: [], params: DEFAULT_DEMAND, sites: [], factors: null, calibrate: false })
         expect(result.car.some((hour) => hour.some((v) => v > 0))).toBe(true)
@@ -66,8 +66,8 @@ describe('surface de plancher énorme', () => {
     )
   }, 30_000)
 
-  it('propriété : les surfaces comptées par la demande, et leurs sommes, sont finies, jusqu’au plus haut maximum permis', () => {
-    fc.assert(
+  it('propriété : les surfaces comptées par la demande, et leurs sommes, sont finies, jusqu’au plus haut maximum permis', async () => {
+    await fc.assert(
       fc.property(fourLevels, fc.constantFrom(PARAM_LIMITS.maxBuildingFloorM2.min, DEFAULT_DEMAND.maxBuildingFloorM2, PARAM_LIMITS.maxBuildingFloorM2.max), (levels, maxBuildingFloorM2) => {
         const params = { ...DEFAULT_DEMAND, maxBuildingFloorM2 }
         const zones = zonesOf(levels, params)
@@ -82,13 +82,13 @@ describe('surface de plancher énorme', () => {
     )
   })
 
-  it('propriété : chaque immeuble compte au plus le maximum, en logements comme en activités', () => {
+  it('propriété : chaque immeuble compte au plus le maximum, en logements comme en activités', async () => {
     const { min, max } = PARAM_LIMITS.maxBuildingFloorM2
     const maximum = fc.oneof(fc.constantFrom(min, DEFAULT_DEMAND.maxBuildingFloorM2, max), fc.double({ min, max, noNaN: true }))
     const share = fc.double({ min: 0, max: 1, noNaN: true })
     const anyFloor = fc.double({ min: 0, max: Number.MAX_VALUE, noNaN: true })
     const network = applyEdits(netOf(['1', '1', '1', '1']), [])
-    fc.assert(
+    await fc.assert(
       fc.property(maximum, share, share, anyFloor, anyFloor, fc.nat(KINDS.length - 1), (maxBuildingFloorM2, below, excess, a, b, shift) => {
         const params = { ...DEFAULT_DEMAND, maxBuildingFloorM2 }
         // One building under the maximum and one above it, each on any of the four kinds, and two of any size.
@@ -101,9 +101,9 @@ describe('surface de plancher énorme', () => {
     )
   })
 
-  it('propriété : sous le maximum, les zones et la demande sont celles d’un calcul sans maximum', () => {
+  it('propriété : sous le maximum, les zones et la demande sont celles d’un calcul sans maximum', async () => {
     const ordinary = fc.integer({ min: 1, max: 200 }).map(String)
-    fc.assert(
+    await fc.assert(
       fc.property(fc.tuple(ordinary, ordinary, ordinary, ordinary), (levels) => {
         expect(Math.max(...netOf(levels).buildings.map((b) => b.floorM2))).toBeLessThan(DEFAULT_DEMAND.maxBuildingFloorM2)
         const unbounded = { ...DEFAULT_DEMAND, maxBuildingFloorM2: Infinity }
@@ -116,10 +116,10 @@ describe('surface de plancher énorme', () => {
     )
   })
 
-  it('propriété : plus d’étages à un immeuble ne diminue jamais le total des logements ni des activités', () => {
+  it('propriété : plus d’étages à un immeuble ne diminue jamais le total des logements ni des activités', async () => {
     // A positive finite number of levels whose floor area stays finite: past that, the tag counts as unreadable.
     const floors = fc.oneof(fc.double({ min: 1, max: 1000, noNaN: true }), fc.double({ min: 1, max: 1e300, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(fourLevels, fc.nat(KINDS.length - 1), floors, floors, (levels, i, a, b) => {
         const totals = (value: number) => {
           const zones = zonesOf(levels.map((level, k) => (k === i ? String(value) : level)))

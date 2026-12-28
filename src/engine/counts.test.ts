@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { LEFT_CRITICAL_GAP_S, LEFT_FOLLOW_UP_S, STOP_CRITICAL_GAP_S, STOP_FOLLOW_UP_S, STOP_MIN_CAPACITY, bprTime, carTimes, controlDelay, delayOnMovements, leftGapCapacity, moveExtras, movementDelay, routeTimes, signalDelay, stopCapacity } from './assign'
 import { CALIBRATION_FACTOR_MAX, CALIBRATION_FACTOR_MIN, EDGE_SECTION_MAX_ANGLE_DEG, EDGE_SECTION_MAX_M, calibrationFactors, csvRows, fitSites, fitTurns, geh, keepRingSites, matchEdgeSection, matchSites, parseGenericCounts, parseMontrealCounts, parseMtmdEdgeSections, parseMtmdSections, replaceSourceSites } from './counts'
@@ -72,8 +72,8 @@ describe('générateurs de volumes modélisés', () => {
     for (const s of SLOTS) expect(COMPASS[s]).toBeDefined()
   })
 
-  it('propriété : cinq séries de 24 heures identiques, une valeur finie entre 0 et 100 000 par slot', () => {
-    fc.assert(
+  it('propriété : cinq séries de 24 heures identiques, une valeur finie entre 0 et 100 000 par slot', async () => {
+    await fc.assert(
       fc.property(volumes, (modelled) => {
         expect(Object.keys(modelled).sort()).toEqual(['bike', 'car', 'through', 'transit', 'truck'])
         for (const series of Object.values(modelled)) {
@@ -159,8 +159,8 @@ describe('MTMD : un seul site par section', () => {
     { maxLength: 12 },
   )
 
-  it('propriété : les id des sites sont uniques', () => {
-    fc.assert(
+  it('propriété : les id des sites sont uniques', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         const ids = parseMtmdSections({ features: list }).map((s) => s.id)
         expect(new Set(ids).size).toBe(ids.length)
@@ -168,8 +168,8 @@ describe('MTMD : un seul site par section', () => {
     )
   })
 
-  it('propriété : la première copie utilisable de chaque id gagne, dans l’ordre de la réponse', () => {
-    fc.assert(
+  it('propriété : la première copie utilisable de chaque id gagne, dans l’ordre de la réponse', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         // A feature parsed alone cannot be deduplicated: it gives its site, or nothing when it is not usable.
         const alone = list.flatMap((f) => parseMtmdSections({ features: [f] }))
@@ -179,9 +179,9 @@ describe('MTMD : un seul site par section', () => {
     )
   })
 
-  it('propriété : des identifiants différents, ide_sectn_trafc ou à défaut id, restent des sites différents', () => {
+  it('propriété : des identifiants différents, ide_sectn_trafc ou à défaut id, restent des sites différents', async () => {
     const named = fc.uniqueArray(fc.record({ name: fc.integer({ min: 1, max: 50 }), fallback: fc.boolean(), other: fc.integer({ min: 1, max: 50 }) }), { selector: (n) => n.name })
-    fc.assert(
+    await fc.assert(
       fc.property(named, (list) => {
         const usable: Copy = {
           djma: '10',
@@ -201,8 +201,8 @@ describe('MTMD : un seul site par section', () => {
     )
   })
 
-  it('propriété : les id des sections de bord sont uniques', () => {
-    fc.assert(
+  it('propriété : les id des sections de bord sont uniques', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         const ids = parseMtmdEdgeSections({ features: list }).map((s) => s.id)
         expect(new Set(ids).size).toBe(ids.length)
@@ -210,8 +210,8 @@ describe('MTMD : un seul site par section', () => {
     )
   })
 
-  it('propriété : nom, DJMA, année et ordre des sections de bord viennent de la première copie utilisable', () => {
-    fc.assert(
+  it('propriété : nom, DJMA, année et ordre des sections de bord viennent de la première copie utilisable', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         const alone = list.flatMap((f) => parseMtmdEdgeSections({ features: [f] }))
         const first = alone.filter((section, i) => alone.findIndex((other) => other.id === section.id) === i)
@@ -221,8 +221,8 @@ describe('MTMD : un seul site par section', () => {
     )
   })
 
-  it('propriété : une section de bord a les tracés de toutes les copies utilisables de son id, sans en inventer', () => {
-    fc.assert(
+  it('propriété : une section de bord a les tracés de toutes les copies utilisables de son id, sans en inventer', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         const before = structuredClone(list)
         const sections = parseMtmdEdgeSections({ features: list })
@@ -237,8 +237,8 @@ describe('MTMD : un seul site par section', () => {
     )
   })
 
-  it('propriété : sections de bord et sites ont les mêmes id, DJMA et années, dans le même ordre', () => {
-    fc.assert(
+  it('propriété : sections de bord et sites ont les mêmes id, DJMA et années, dans le même ordre', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         const values = ({ id, daily, year }: { id: string; daily: number | null; year: number | null }) => ({ id, daily, year })
         expect(parseMtmdEdgeSections({ features: list }).map(values)).toEqual(parseMtmdSections({ features: list }).map(values))
@@ -246,10 +246,10 @@ describe('MTMD : un seul site par section', () => {
     )
   })
 
-  it('propriété : à distances différentes, la section retenue au bord ne dépend pas de l’ordre', () => {
+  it('propriété : à distances différentes, la section retenue au bord ne dépend pas de l’ordre', async () => {
     const offsets = fc.uniqueArray(fc.integer({ min: -9, max: 9 }), { minLength: 1, maxLength: 6, selector: Math.abs })
     const shuffled = offsets.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, ([list, other]) => {
         // Parallel lines about 3.3 m apart, all within reach of the gateway.
         const section = (offset: number) => ({
@@ -311,17 +311,17 @@ describe('MTMD : borne du DJMA', () => {
     expect(read(['1e308', '9007199254740992'])).toEqual([[], []])
   })
 
-  it('propriété : tout DJMA publié est fini, positif et au plus à la borne', () => {
+  it('propriété : tout DJMA publié est fini, positif et au plus à la borne', async () => {
     const raw = fc.oneof(fc.double().map(String), fc.constantFrom('1e308', '9007199254740992', String(MAX)))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(raw, { minLength: 1, maxLength: 10 }), (values) => {
         for (const { daily } of read(values).flat()) expect(daily! > 0 && daily! <= MAX).toBe(true)
       }),
     )
   })
 
-  it('propriété : DJMA et année viennent du plus petit rang dont la valeur est utilisable', () => {
-    fc.assert(
+  it('propriété : DJMA et année viennent du plus petit rang dont la valeur est utilisable', async () => {
+    await fc.assert(
       fc.property(fc.array(djma, { maxLength: 10 }), (years) => {
         const k = years.findIndex((y) => y.daily !== null)
         const expected = k === -1 ? [] : [{ daily: years[k].daily, year: 2025 - k }]
@@ -330,10 +330,10 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : jusqu’à la borne, demande aux portes, voitures simulées et facteurs de recalage restent finis et bornés', () => {
+  it('propriété : jusqu’à la borne, demande aux portes, voitures simulées et facteurs de recalage restent finis et bornés', async () => {
     const daily = fc.oneof(fc.constantFrom(1, 26000, MAX), fc.integer({ min: 1, max: MAX }), fc.double({ min: Number.MIN_VALUE, max: MAX, noNaN: true }))
     const finite = (values: Iterable<number>) => [...values].every((v) => Number.isFinite(v) && v >= 0)
-    fc.assert(
+    await fc.assert(
       fc.property(daily, (value) => {
         const answer = section([value])
         const withSections = { ...network, edgeSections: parseMtmdEdgeSections(answer) }
@@ -377,9 +377,9 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : jusqu’à la borne, temps, retards et délais simulés restent finis et positifs ou nuls', () => {
+  it('propriété : jusqu’à la borne, temps, retards et délais simulés restent finis et positifs ou nuls', async () => {
     const daily = fc.oneof(fc.constantFrom(1, 26000, 1e15, MAX), fc.integer({ min: 1, max: MAX }), fc.double({ min: Number.MIN_VALUE, max: MAX, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(daily, fc.boolean(), fc.constantFrom(...controls), (value, calibrate, edits) => {
         const answer = section([value])
         const withSections = { ...network, edgeSections: parseMtmdEdgeSections(answer) }
@@ -416,8 +416,8 @@ describe('MTMD : borne du DJMA', () => {
     ]),
   )
 
-  it('propriété : tout volume donne un temps fini, au moins le temps libre, qui ne baisse pas quand le volume de l’arc monte', () => {
-    fc.assert(
+  it('propriété : tout volume donne un temps fini, au moins le temps libre, qui ne baisse pas quand le volume de l’arc monte', async () => {
+    await fc.assert(
       fc.property(loaded, ({ g, pcu, l, more }) => {
         const times = carTimes(g, pcu)
         times.forEach((t, k) => expect(Number.isFinite(t) && t >= g.freeTime[k]).toBe(true))
@@ -428,8 +428,8 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : tout volume donne des retards, des coûts de route et des délais de mouvement finis et positifs ou nuls', () => {
-    fc.assert(
+  it('propriété : tout volume donne des retards, des coûts de route et des délais de mouvement finis et positifs ou nuls', async () => {
+    await fc.assert(
       fc.property(loaded, ({ g, pcu, leftPcu }) => {
         expect(finite(pcu.map((_, l) => controlDelay(g, l, pcu)))).toBe(true)
         expect(finite(routeTimes(g, carTimes(g, pcu), pcu))).toBe(true)
@@ -469,8 +469,8 @@ describe('MTMD : borne du DJMA', () => {
     expect([...below].sort()).toEqual(['arrêt minuscule', 'arrêt nul', 'feu minuscule', 'feu nul'])
   })
 
-  it('propriété : tout temps libre et tout volume donnent des coûts de route finis et positifs ou nuls', () => {
-    fc.assert(
+  it('propriété : tout temps libre et tout volume donnent des coûts de route finis et positifs ou nuls', async () => {
+    await fc.assert(
       fc.property(timed, ({ g, pcu }) => {
         expect(finite(routeTimes(g, carTimes(g, pcu), pcu))).toBe(true)
       }),
@@ -478,8 +478,8 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : un coût déjà positif ou nul reste celui de la soustraction, et le temps de l’arc là où les mouvements ne portent aucun délai', () => {
-    fc.assert(
+  it('propriété : un coût déjà positif ou nul reste celui de la soustraction, et le temps de l’arc là où les mouvements ne portent aucun délai', async () => {
+    await fc.assert(
       fc.property(timed, ({ g, pcu }) => {
         const times = carTimes(g, pcu)
         routeTimes(g, times, pcu).forEach((cost, l) => {
@@ -491,8 +491,8 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : un coût de route vaut au moins le temps libre, à l’arrondi 32 bits du temps de l’arc près', () => {
-    fc.assert(
+  it('propriété : un coût de route vaut au moins le temps libre, à l’arrondi 32 bits du temps de l’arc près', async () => {
+    await fc.assert(
       fc.property(timed, ({ g, pcu }) => {
         const times = carTimes(g, pcu)
         routeTimes(g, times, pcu).forEach((cost, l) => expect(g.freeTime[l] - cost).toBeLessThanOrEqual(times[l] * 2 ** -24))
@@ -501,8 +501,8 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : un tampon réutilisé donne les mêmes coûts qu’un tableau neuf, sans modifier les temps ni les volumes', () => {
-    fc.assert(
+  it('propriété : un tampon réutilisé donne les mêmes coûts qu’un tableau neuf, sans modifier les temps ni les volumes', async () => {
+    await fc.assert(
       fc.property(timed, flow, ({ g, pcu }, before) => {
         const times = carTimes(g, pcu)
         const [givenTimes, givenPcu] = [times.slice(), [...pcu]]
@@ -531,9 +531,9 @@ describe('MTMD : borne du DJMA', () => {
     .filter((g) => g.cycle.some((c, l) => c > 0 && g.leftProtected[l] === 0))
     .flatMap((g) => [...g.cycle.keys()].filter((l) => g.cycle[l] > 0).map((l) => ({ g, l, pcu: Array<number>(g.nLinks).fill(6e5) })))
 
-  it('propriété : sans virage à gauche, le délai du virage à gauche ne dépend pas du débit opposé', () => {
+  it('propriété : sans virage à gauche, le délai du virage à gauche ne dépend pas du débit opposé', async () => {
     expect(noGap.some(({ g, l }) => opposingArcs(g, l).length > 0)).toBe(true)
-    fc.assert(
+    await fc.assert(
       fc.property(signalled, ({ g, l, pcu }) => {
         expect(movementDelay(g, l, 1, pcu, 0)).toBe(signalDelay(g.cycle[l], Math.min(1, g.leftProtected[l] + g.green[l]), 0))
       }),
@@ -541,8 +541,8 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : un délai de virage à gauche déjà fini est celui de la formule sans garde', () => {
-    fc.assert(
+  it('propriété : un délai de virage à gauche déjà fini est celui de la formule sans garde', async () => {
+    await fc.assert(
       fc.property(signalled, flow, ({ g, l, pcu }, leftPcu) => {
         const opposing = opposingArcs(g, l).reduce((sum, k) => sum + pcu[k], 0)
         const capacity = Math.max(1, g.leftLanes[l]) * (g.baseSaturation * g.leftProtected[l] + g.green[l] * Math.min(leftGapCapacity(opposing), g.baseSaturation))
@@ -553,8 +553,8 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : le délai du virage à gauche ne baisse pas quand le débit tournant monte', () => {
-    fc.assert(
+  it('propriété : le délai du virage à gauche ne baisse pas quand le débit tournant monte', async () => {
+    await fc.assert(
       fc.property(signalled, flow, flow, ({ g, l, pcu }, a, b) => {
         expect(movementDelay(g, l, 1, pcu, Math.max(a, b))).toBeGreaterThanOrEqual(movementDelay(g, l, 1, pcu, Math.min(a, b)))
       }),
@@ -563,8 +563,8 @@ describe('MTMD : borne du DJMA', () => {
   })
 
   // The tolerance covers the rounding of the capacity between two close opposing flows.
-  it('propriété : le délai du virage à gauche ne baisse pas quand le débit opposé monte', () => {
-    fc.assert(
+  it('propriété : le délai du virage à gauche ne baisse pas quand le débit opposé monte', async () => {
+    await fc.assert(
       fc.property(signalled, flow, flow, flow, ({ g, l, pcu }, a, b, leftPcu) => {
         const at = (volume: number) => {
           const loads = [...pcu]
@@ -577,11 +577,11 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : avec des réglages de feu dans les bornes de l’interface, le vert d’un virage à gauche reste sous 1', () => {
+  it('propriété : avec des réglages de feu dans les bornes de l’interface, le vert d’un virage à gauche reste sous 1', async () => {
     const cycleS = fc.double({ min: 40, max: 150, noNaN: true })
     const mainGreenShare = fc.double({ min: 0.2, max: 0.8, noNaN: true })
     const leftPhaseShare = fc.double({ min: 0, max: MAX_LEFT_PHASE, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(cycleS, mainGreenShare, leftPhaseShare, (cycle, main, left) => {
         const g = buildGraph(applyEdits(network, [{ kind: 'signal', node: centre, cycleS: cycle, mainGreenShare: main, leftPhaseShare: left }]), 'car')
         const lit = [...g.cycle.keys()].filter((l) => g.cycle[l] > 0)
@@ -592,8 +592,8 @@ describe('MTMD : borne du DJMA', () => {
     )
   })
 
-  it('propriété : un temps qui tient dans un Float32Array est celui de la formule', () => {
-    fc.assert(
+  it('propriété : un temps qui tient dans un Float32Array est celui de la formule', async () => {
+    await fc.assert(
       fc.property(loaded, ({ g, pcu }) => {
         carTimes(g, pcu).forEach((t, l) => {
           const exact = Math.fround(bprTime(g.freeTime[l], pcu[l], g.capacity[l]) + controlDelay(g, l, pcu))
@@ -613,8 +613,8 @@ describe('capacité par créneaux et fonction BPR sous un débit énorme', () =>
   const defaults = [[STOP_CRITICAL_GAP_S, STOP_FOLLOW_UP_S], ...Object.values(DEFAULT_DEMAND.hcm.stopGaps).map((g) => [g.criticalGapS, g.followUpS])]
   const gaps = fc.oneof(fc.constantFrom(...defaults), fc.tuple(criticalGap, followUp))
 
-  it('propriété : les deux capacités sont finies, jamais sous leur plancher', () => {
-    fc.assert(
+  it('propriété : les deux capacités sont finies, jamais sous leur plancher', async () => {
+    await fc.assert(
       fc.property(flow, gaps, (q, [critical, follow]) => {
         const stop = stopCapacity(q, critical, follow)
         expect(Number.isFinite(stop) && stop >= (q >= 1 ? STOP_MIN_CAPACITY : 0)).toBe(true)
@@ -627,9 +627,9 @@ describe('capacité par créneaux et fonction BPR sous un débit énorme', () =>
 
   // Harders' formula only falls with the flow when the critical gap is at least half the follow-up time.
   // The tolerance covers the rounding of 1 - exp(-x) between two close flows.
-  it('propriété : à partir de 1, aucune des deux capacités ne monte avec le débit', () => {
+  it('propriété : à partir de 1, aucune des deux capacités ne monte avec le débit', async () => {
     const above = fc.oneof(fc.constantFrom(...edges.slice(1)), fc.double({ min: 1, max: 5000, noNaN: true }), fc.double({ min: 1, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(above, above, gaps.filter(([critical, follow]) => critical >= follow / 2), (a, b, [critical, follow]) => {
         const [low, high] = a < b ? [a, b] : [b, a]
         expect(stopCapacity(high, critical, follow)).toBeLessThanOrEqual(stopCapacity(low, critical, follow) * (1 + 1e-9))
@@ -638,23 +638,23 @@ describe('capacité par créneaux et fonction BPR sous un débit énorme', () =>
     )
   })
 
-  it('propriété : à partir de la moitié du temps de suite, la capacité avec trafic ne dépasse pas la capacité sans trafic', () => {
+  it('propriété : à partir de la moitié du temps de suite, la capacité avec trafic ne dépasse pas la capacité sans trafic', async () => {
     // At the exact limit and small flows the two capacities are the closest.
     const atLimit = fc.double({ min: 2, max: 10, noNaN: true }).map((follow) => [follow / 2, follow])
     const pair = fc.oneof(atLimit, gaps.filter(([critical, follow]) => critical >= follow / 2))
     const loadedFlow = fc.oneof(flow, fc.double({ min: 1, max: 10, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(loadedFlow, pair, (q, [critical, follow]) => {
         expect(stopCapacity(q, critical, follow)).toBeLessThanOrEqual((3600 / follow) * (1 + 1e-9))
       }),
     )
   })
 
-  it('propriété : un résultat déjà fini est celui de la formule sans garde', () => {
+  it('propriété : un résultat déjà fini est celui de la formule sans garde', async () => {
     const harders = (q: number, critical: number, follow: number) => (q * Math.exp(-(q / 3600) * critical)) / (1 - Math.exp(-(q / 3600) * follow))
     const time = fc.double({ min: 0, noNaN: true, noDefaultInfinity: true })
     const capacity = fc.double({ min: 1, max: 20_000, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(flow, gaps, time, capacity, (q, [critical, follow], freeTime, c) => {
         const stop = q < 1 ? 3600 / follow : Math.max(STOP_MIN_CAPACITY, harders(q, critical, follow))
         if (Number.isFinite(stop)) expect(stopCapacity(q, critical, follow)).toBe(stop)
@@ -666,9 +666,9 @@ describe('capacité par créneaux et fonction BPR sous un débit énorme', () =>
     )
   })
 
-  it('propriété : un temps libre nul donne 0 à tout volume fini', () => {
+  it('propriété : un temps libre nul donne 0 à tout volume fini', async () => {
     const volume = fc.oneof(fc.constantFrom(1e81, Number.MAX_VALUE), fc.double({ min: 0, noNaN: true, noDefaultInfinity: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(volume, fc.double({ min: 1, max: 20_000, noNaN: true }), (v, c) => {
         expect(bprTime(0, v, c)).toBe(0)
       }),
@@ -695,7 +695,7 @@ describe('MTMD : id d’une section', () => {
   const features = fc.array(fc.tuple(name, name, geometry, fc.constantFrom('', '10', '20')).map(([ide, id, g, djma]) => entity(ide, id, g, djma)), { maxLength: 10 })
   const ids = (list: ReturnType<typeof entity>[]) => parseMtmdSections({ features: list }).map((s) => s.id)
 
-  it('propriété : des entités distinctes restent des sites et des sections distincts', () => {
+  it('propriété : des entités distinctes restent des sites et des sections distincts', async () => {
     const line = fc.integer({ min: 0, max: 9 }).map((north): Geometry => ({
       type: 'LineString',
       coordinates: [
@@ -709,7 +709,7 @@ describe('MTMD : id d’une section', () => {
       fc.tuple(missing, number, line).map(([ide, id, g]) => ({ key: `id ${id}`, f: entity(ide, id, g) })),
       fc.tuple(missing, missing, line).map(([ide, id, g]) => ({ key: JSON.stringify(g), f: entity(ide, id, g) })),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(fc.uniqueArray(distinct, { selector: (d) => d.key, maxLength: 8 }), (list) => {
         const answer = { features: list.map((d) => d.f) }
         for (const read of [parseMtmdSections(answer), parseMtmdEdgeSections(answer)]) expect(new Set(read.map((s) => s.id)).size).toBe(list.length)
@@ -717,8 +717,8 @@ describe('MTMD : id d’une section', () => {
     )
   })
 
-  it('propriété : avec un ide_sectn_trafc, l’id est mtmd:<ide_sectn_trafc>', () => {
-    fc.assert(
+  it('propriété : avec un ide_sectn_trafc, l’id est mtmd:<ide_sectn_trafc>', async () => {
+    await fc.assert(
       fc.property(named, name, drawn, (ide, id, coordinates) => {
         const f = entity(ide, id, { type: 'LineString', coordinates })
         expect(ids([f])).toEqual([`mtmd:${ide}`])
@@ -727,9 +727,9 @@ describe('MTMD : id d’une section', () => {
     )
   })
 
-  it('propriété : l’id d’une entité ne dépend ni de son rang ni des autres entités', () => {
+  it('propriété : l’id d’une entité ne dépend ni de son rang ni des autres entités', async () => {
     const shuffled = features.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, ([list, other]) => {
         const alone = (order: typeof list) => [...new Set(order.flatMap((f) => ids([f])))]
         expect(ids(list)).toEqual(alone(list))
@@ -739,8 +739,8 @@ describe('MTMD : id d’une section', () => {
     )
   })
 
-  it('propriété : les deux lecteurs donnent les mêmes id, uniques et préfixés mtmd:, dans le même ordre', () => {
-    fc.assert(
+  it('propriété : les deux lecteurs donnent les mêmes id, uniques et préfixés mtmd:, dans le même ordre', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         const sites = ids(list)
         expect(parseMtmdEdgeSections({ features: list }).map((s) => s.id)).toEqual(sites)
@@ -750,7 +750,7 @@ describe('MTMD : id d’une section', () => {
     )
   })
 
-  it('propriété : sans identifiant, les mêmes parties donnent un seul site et une seule section de bord', () => {
+  it('propriété : sans identifiant, les mêmes parties donnent un seul site et une seule section de bord', async () => {
     /** The same lines, written with empty parts around them, or as a LineString when there is one. */
     const twins = fc.array(drawn, { minLength: 1, maxLength: 3 }).chain((parts) => {
       const padded = fc.array(fc.nat({ max: parts.length }), { maxLength: 2 }).map((at): Geometry => ({
@@ -760,7 +760,7 @@ describe('MTMD : id d’une section', () => {
       const written = parts.length === 1 ? fc.oneof(padded, fc.constant<Geometry>({ type: 'LineString', coordinates: parts[0] })) : padded
       return fc.tuple(written, written)
     })
-    fc.assert(
+    await fc.assert(
       fc.property(twins, missing, missing, missing, missing, ([a, b], ideA, idA, ideB, idB) => {
         const answer = { features: [entity(ideA, idA, a), entity(ideB, idB, b)] }
         expect(parseMtmdSections(answer)).toHaveLength(1)
@@ -807,16 +807,16 @@ describe('MTMD : tracé vide', () => {
   const partsOf = (g: Geometry) => (g.type === 'LineString' ? [g.coordinates] : g.coordinates)
   const hasPoint = (f: { geometry: Geometry }) => partsOf(f.geometry).some((line) => line.length > 0)
 
-  it('propriété : la lecture ne lance rien et chaque site a un lon et un lat finis', () => {
-    fc.assert(
+  it('propriété : la lecture ne lance rien et chaque site a un lon et un lat finis', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         for (const { lon, lat } of parseMtmdSections({ features: list })) expect([lon, lat].every(Number.isFinite)).toBe(true)
       }),
     )
   })
 
-  it('propriété : retirer les sections sans point ne change ni les sites ni les sections de bord', () => {
-    fc.assert(
+  it('propriété : retirer les sections sans point ne change ni les sites ni les sections de bord', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         const drawn = { features: list.filter(hasPoint) }
         expect(parseMtmdSections({ features: list })).toEqual(parseMtmdSections(drawn))
@@ -825,8 +825,8 @@ describe('MTMD : tracé vide', () => {
     )
   })
 
-  it('propriété : sites et sections de bord ont les mêmes id, et aucune section de bord n’a de partie vide', () => {
-    fc.assert(
+  it('propriété : sites et sections de bord ont les mêmes id, et aucune section de bord n’a de partie vide', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         const sections = parseMtmdEdgeSections({ features: list })
         expect(sections.map((s) => s.id)).toEqual(parseMtmdSections({ features: list }).map((s) => s.id))
@@ -838,8 +838,8 @@ describe('MTMD : tracé vide', () => {
     )
   })
 
-  it('propriété : le site est au milieu de la partie la plus longue qui a des points, la première à longueur égale', () => {
-    fc.assert(
+  it('propriété : le site est au milieu de la partie la plus longue qui a des points, la première à longueur égale', async () => {
+    await fc.assert(
       fc.property(geometry, (g) => {
         const drawn = partsOf(g).filter((line) => line.length > 0)
         const max = Math.max(...drawn.map(polylineLengthM))
@@ -849,8 +849,8 @@ describe('MTMD : tracé vide', () => {
     )
   })
 
-  it('propriété : la lecture ne modifie pas la réponse reçue', () => {
-    fc.assert(
+  it('propriété : la lecture ne modifie pas la réponse reçue', async () => {
+    await fc.assert(
       fc.property(features, (list) => {
         const before = structuredClone(list)
         parseMtmdSections({ features: list })
@@ -905,9 +905,9 @@ describe('MTMD : section retenue au bord', () => {
   const clear = (list: EdgeSection[], headingDeg: number) =>
     list.every((section) => segments(section, headingDeg).every((s) => Math.abs(s.d - EDGE_SECTION_MAX_M) > 1e-6 && Math.abs(s.angle - EDGE_SECTION_MAX_ANGLE_DEG) > 1e-6))
 
-  it('propriété : la section retenue ne dépend pas de l’ordre, égalités comprises', () => {
+  it('propriété : la section retenue ne dépend pas de l’ordre, égalités comprises', async () => {
     const shuffled = sections.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, heading, ([list, other], h) => {
         expect(matchEdgeSection(other, at, h)).toBe(matchEdgeSection(list, at, h))
       }),
@@ -915,7 +915,7 @@ describe('MTMD : section retenue au bord', () => {
     )
   })
 
-  it('propriété : à distance égale, année la plus récente (absente en dernier), puis DJMA le plus élevé, puis premier id en ordre de texte', () => {
+  it('propriété : à distance égale, année la plus récente (absente en dernier), puis DJMA le plus élevé, puis premier id en ordre de texte', async () => {
     const same = fc.uniqueArray(
       fc.record({ id: fc.integer({ min: 1, max: 99 }).map((n) => `mtmd:${n}`), name: fc.constant(''), daily: fc.constantFrom(10, 20), year: fc.constantFrom(null, 2024, 2025) }),
       { minLength: 1, maxLength: 6, selector: (section) => section.id },
@@ -924,7 +924,7 @@ describe('MTMD : section retenue au bord', () => {
       [LON - D, LAT],
       [LON + D, LAT],
     ]
-    fc.assert(
+    await fc.assert(
       fc.property(same, (list) => {
         const [first] = [...list].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || b.daily - a.daily || (a.id < b.id ? -1 : 1))
         expect(matchEdgeSection(list.map((section) => ({ ...section, lines: [line] })), at, 0)?.id).toBe(first.id)
@@ -932,7 +932,7 @@ describe('MTMD : section retenue au bord', () => {
     )
   })
 
-  it('propriété : deux sections qui se suivent sont à égale distance de leur sommet commun', () => {
+  it('propriété : deux sections qui se suivent sont à égale distance de leur sommet commun', async () => {
     const bend = fc.record({
       north: fc.double({ min: 5, max: 30, noNaN: true }),
       slope: fc.double({ min: 5, max: 25, noNaN: true }),
@@ -940,7 +940,7 @@ describe('MTMD : section retenue au bord', () => {
       length: fc.double({ min: 40, max: 500, noNaN: true }),
       later: fc.boolean(),
     })
-    fc.assert(
+    await fc.assert(
       fc.property(bend, ({ north, slope, side, length, later }) => {
         // A road bending away from the gateway: the shared vertex is the nearest point of both sections.
         const rad = (slope * Math.PI) / 180
@@ -955,8 +955,8 @@ describe('MTMD : section retenue au bord', () => {
     )
   })
 
-  it('propriété : null si et seulement si aucune section n’est à portée et dans l’axe', () => {
-    fc.assert(
+  it('propriété : null si et seulement si aucune section n’est à portée et dans l’axe', async () => {
+    await fc.assert(
       fc.property(sections, heading, (list, h) => {
         fc.pre(clear(list, h))
         expect(matchEdgeSection(list, at, h) === null).toBe(!list.some((section) => reach(section, h) <= EDGE_SECTION_MAX_M))
@@ -965,8 +965,8 @@ describe('MTMD : section retenue au bord', () => {
     )
   })
 
-  it('propriété : aucune section admissible n’est strictement plus proche que la section retenue', () => {
-    fc.assert(
+  it('propriété : aucune section admissible n’est strictement plus proche que la section retenue', async () => {
+    await fc.assert(
       fc.property(sections, heading, (list, h) => {
         fc.pre(clear(list, h))
         const best = matchEdgeSection(list, at, h)
@@ -978,7 +978,7 @@ describe('MTMD : section retenue au bord', () => {
     )
   })
 
-  it('propriété : les caps h et h + 180 donnent la même section, jusqu’à la limite d’angle', () => {
+  it('propriété : les caps h et h + 180 donnent la même section, jusqu’à la limite d’angle', async () => {
     const degrees = (list: EdgeSection[]) => {
       const proj = new LocalProjection(at[0], at[1])
       return list.flatMap((section) =>
@@ -992,7 +992,7 @@ describe('MTMD : section retenue au bord', () => {
         const limit = fc.tuple(fc.constantFrom(...degrees(list)), fc.constantFrom(-EDGE_SECTION_MAX_ANGLE_DEG, EDGE_SECTION_MAX_ANGLE_DEG)).map(([a, b]) => a + b)
         return fc.tuple(fc.constant(list), fc.oneof(heading, limit))
       })
-    fc.assert(
+    await fc.assert(
       fc.property(input, ([list, h]) => {
         expect(matchEdgeSection(list, at, h + 180)).toBe(matchEdgeSection(list, at, h))
       }),
@@ -1064,8 +1064,8 @@ describe('CSV de comptages : lignes ignorées', () => {
   const retained = (r: Row) => [r.lat, r.lon, r.hour, r.count].every((c) => c.value !== null) && r.count.value! >= 0 && r.count.value! <= Number.MAX_SAFE_INTEGER
   const idOf = (r: Row) => `csv:${r.lat.key},${r.lon.key}`
 
-  it('une ligne avec une cellule illisible ou vide, ou un nombre négatif ou trop grand, ne change rien', () => {
-    fc.assert(
+  it('une ligne avec une cellule illisible ou vide, ou un nombre négatif ou trop grand, ne change rien', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         expect(parse(list)).toEqual(parse(list.filter(retained)))
       }),
@@ -1103,8 +1103,8 @@ describe('CSV de comptages : lignes ignorées', () => {
     expect(plain).not.toHaveProperty('date')
   })
 
-  it('toute valeur horaire est null, ou finie, positive ou nulle, avec un GEH fini', () => {
-    fc.assert(
+  it('toute valeur horaire est null, ou finie, positive ou nulle, avec un GEH fini', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         for (const value of parse(list).flatMap((s) => Object.values(s.hourly).flat())) {
           if (value === null) continue
@@ -1153,8 +1153,8 @@ describe('CSV de comptages : lignes ignorées', () => {
       modelled,
     )
 
-  it('propriété : chaque GEH de fitSites sur ces sites est null ou fini, positif ou nul', () => {
-    fc.assert(
+  it('propriété : chaque GEH de fitSites sur ces sites est null ou fini, positif ou nul', async () => {
+    await fc.assert(
       fc.property(largeCsv, picks, volumes, (sites, slots, modelled) => {
         for (const fit of fitted(sites, slots, modelled)) {
           for (const g of [...(fit.geh ?? []), ...(fit.gehTruck ?? []), ...fit.approaches.flatMap((a) => a.geh ?? [])]) expect(g === null || (Number.isFinite(g) && g >= 0)).toBe(true)
@@ -1164,8 +1164,8 @@ describe('CSV de comptages : lignes ignorées', () => {
     )
   })
 
-  it('propriété : les facteurs de recalage de ces sites sont finis et dans les bornes', () => {
-    fc.assert(
+  it('propriété : les facteurs de recalage de ces sites sont finis et dans les bornes', async () => {
+    await fc.assert(
       fc.property(largeCsv, picks, volumes, (sites, slots, modelled) => {
         const { through, local } = calibrationFactors(sites, fitted(sites, slots, modelled))
         for (const factor of [...through, ...local]) expect(factor >= CALIBRATION_FACTOR_MIN && factor <= CALIBRATION_FACTOR_MAX).toBe(true)
@@ -1180,8 +1180,8 @@ describe('CSV de comptages : lignes ignorées', () => {
     expect(site.hourly.car).toEqual(Array.from({ length: 24 }, (_, h) => (h === 7 ? 0 : null)))
   })
 
-  it('chaque (site, mode, heure) vaut la somme de ses lignes retenues, sinon null', () => {
-    fc.assert(
+  it('chaque (site, mode, heure) vaut la somme de ses lignes retenues, sinon null', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         for (const site of parse(list)) {
           for (const mode of MODES) {
@@ -1195,16 +1195,16 @@ describe('CSV de comptages : lignes ignorées', () => {
     )
   })
 
-  it('un site par position arrondie à 5 décimales, aucun sans ligne retenue', () => {
-    fc.assert(
+  it('un site par position arrondie à 5 décimales, aucun sans ligne retenue', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         expect(parse(list).map((s) => s.id)).toEqual([...new Set(list.filter(retained).map(idOf))])
       }),
     )
   })
 
-  it('le nom et la cible d’un site viennent de sa première ligne retenue', () => {
-    fc.assert(
+  it('le nom et la cible d’un site viennent de sa première ligne retenue', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         for (const site of parse(list)) {
           const first = list.find((r) => retained(r) && idOf(r) === site.id)!
@@ -1307,8 +1307,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(site.hourly.car).toEqual(only(7, 4))
   })
 
-  it('propriété : des lignes à Heure invalide ne changent rien', () => {
-    fc.assert(
+  it('propriété : des lignes à Heure invalide ne changent rien', async () => {
+    await fc.assert(
       fc.property(rows, rowsOf(invalidHour), (list, noise) => {
         const kept = list.filter(valid)
         // The noise comes first and last: it must neither create a campaign nor add to one.
@@ -1341,8 +1341,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(site.hourly.car).toEqual(only(7, 4))
   })
 
-  it('propriété : des lignes à Minute invalide ne changent rien', () => {
-    fc.assert(
+  it('propriété : des lignes à Minute invalide ne changent rien', async () => {
+    await fc.assert(
       fc.property(rows, rowsOf(validHour, () => invalidMinute), (list, noise) => {
         const kept = list.filter(valid)
         expect(parse([...noise, ...kept, ...noise])).toEqual(parse(kept))
@@ -1405,9 +1405,9 @@ describe('comptages de Montréal : lignes et cellules', () => {
   ).map((blocks) => blocks.flatMap(({ minutes, ...block }) => minutes.map((minute): Row => ({ ...block, minute: String(minute) }))))
   const byId = (sites: CountSite[]) => [...sites].sort((a, b) => a.id.localeCompare(b.id))
 
-  it('propriété : permuter toutes les lignes du fichier ne change aucun site', () => {
+  it('propriété : permuter toutes les lignes du fichier ne change aucun site', async () => {
     const shuffled = mixedRows.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length, maxLength: list.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, ([list, other]) => {
         expect(byId(parse(other))).toEqual(byId(parse(list)))
       }),
@@ -1415,8 +1415,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : un site par Id_Intersection, fait des seules lignes d’un Id_Reference à sa date la plus récente, le plus grand à égalité', () => {
-    fc.assert(
+  it('propriété : un site par Id_Intersection, fait des seules lignes d’un Id_Reference à sa date la plus récente, le plus grand à égalité', async () => {
+    await fc.assert(
       fc.property(mixedRows, (list) => {
         const sites = parse(list)
         expect(sites.map((s) => s.id).sort()).toEqual([...new Set(list.map((r) => `montreal:${r.campaign.intersection}`))].sort())
@@ -1504,10 +1504,10 @@ describe('comptages de Montréal : lignes et cellules', () => {
     .tuple(datedRows, fc.array(fc.tuple(fc.constantFrom('', ' ', '\t', '\u00a0'), fc.constantFrom('', ' ', '  ')), { minLength: 1, maxLength: 40 }))
     .map(([list, pads]) => list.map((r, i) => ({ ...r, refText: `${pads[i % pads.length][0]}${r.ref}${pads[i % pads.length][1]}` })))
 
-  it('propriété : la campagne retenue a le jour le plus récent, puis le plus grand Id_Reference, puis la plus grande cellule Date, sans les espaces autour', () => {
+  it('propriété : la campagne retenue a le jour le plus récent, puis le plus grand Id_Reference, puis la plus grande cellule Date, sans les espaces autour', async () => {
     const text = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
     const parsePadded = (list: (Row & { refText: string })[]) => parseMontrealCounts([header, ...list.map((r) => [r.refText, ...cells(r).slice(1)].join(','))].join('\n'), null)
-    fc.assert(
+    await fc.assert(
       fc.property(paddedRefRows, (list) => {
         const sites = parsePadded(list)
         expect(sites.map((s) => s.id).sort()).toEqual([...new Set(list.map((r) => `montreal:${r.campaign.intersection}`))].sort())
@@ -1524,9 +1524,9 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : avec des dates de toute écriture, permuter les lignes ne change aucun site', () => {
+  it('propriété : avec des dates de toute écriture, permuter les lignes ne change aucun site', async () => {
     const shuffled = datedRows.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length, maxLength: list.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, ([list, other]) => {
         expect(byId(parse(other))).toEqual(byId(parse(list)))
       }),
@@ -1545,8 +1545,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
   /** One campaign per date, numbered from 0, so that the name of a site says which one was kept. */
   const campaignsOf = (dates: string[], intersection: (i: number) => number) => dates.flatMap((date, i) => quarters('7', i, quoted(date)).map((r) => ({ ...r, campaign: { ...r.campaign, intersection: intersection(i) } })))
 
-  it('propriété : year est null ou l’année d’un jour réel écrit en tête de la cellule retenue', () => {
-    fc.assert(
+  it('propriété : year est null ou l’année d’un jour réel écrit en tête de la cellule retenue', async () => {
+    await fc.assert(
       fc.property(fc.array(anyDate, { minLength: 1, maxLength: 4 }), (dates) => {
         const [site] = parse(campaignsOf(dates, () => 1))
         if (site.year === null) return
@@ -1561,8 +1561,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : aucune date ne retire un site, et changer celle d’une campagne seule à son intersection ne change que year et date', () => {
-    fc.assert(
+  it('propriété : aucune date ne retire un site, et changer celle d’une campagne seule à son intersection ne change que year et date', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.tuple(anyDate, anyDate), { minLength: 1, maxLength: 4 }), (pairs) => {
         const read = (side: 0 | 1) => byId(parse(campaignsOf(pairs.map((p) => p[side]), (i) => i)))
         const before = read(0)
@@ -1604,11 +1604,11 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(site.hourly.car).toEqual(only(7, 4))
   })
 
-  it('propriété : des lignes coupées avant Date, insérées n’importe où, ne changent rien', () => {
+  it('propriété : des lignes coupées avant Date, insérées n’importe où, ne changent rien', async () => {
     const order = fc.oneof(fc.constant(dateLast), columnOrder.filter((o) => o[0] !== COLUMNS.indexOf('Date')))
     // `at` places the line in the file, `length` cuts it anywhere up to the end of the cell before Date.
     const cuts = fc.array(fc.record({ at: fc.nat(), length: fc.nat() }), { maxLength: 32 })
-    fc.assert(
+    await fc.assert(
       fc.property(order, rows, rows, cuts, (o, list, noise, where) => {
         const lines = list.map((r) => lineIn(o, r))
         const mixed = [...lines]
@@ -1622,9 +1622,9 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : en-tête complet dans tout ordre, des lignes coupées n’importe où ne lèvent rien', () => {
+  it('propriété : en-tête complet dans tout ordre, des lignes coupées n’importe où ne lèvent rien', async () => {
     const cut = fc.record({ row: fc.nat(), length: fc.nat() })
-    fc.assert(
+    await fc.assert(
       fc.property(columnOrder, rows, fc.array(cut, { maxLength: 32 }), (o, list, where) => {
         const lines = list.map((r) => lineIn(o, r))
         for (const { row, length } of where) if (lines.length) lines[row % lines.length] = lines[row % lines.length].slice(0, length % (lines[row % lines.length].length + 1))
@@ -1634,8 +1634,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : sur des lignes complètes, l’ordre des colonnes ne change pas les sites', () => {
-    fc.assert(
+  it('propriété : sur des lignes complètes, l’ordre des colonnes ne change pas les sites', async () => {
+    await fc.assert(
       fc.property(columnOrder, largeRows, (o, list) => {
         expect(parseLines(o, list.map((r) => lineIn(o, r)))).toEqual(parse(list))
       }),
@@ -1686,19 +1686,19 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(site.hourly.car).toEqual(only(7, counted))
   })
 
-  it('propriété : remplacer par 0 les cellules rejetées ne change rien', () => {
+  it('propriété : remplacer par 0 les cellules rejetées ne change rien', async () => {
     const zeroed = (r: Row): Row => ({ ...r, counts: r.counts.map((c) => (Number(c.text) < 0 || Number(c.text) > Number.MAX_SAFE_INTEGER ? cell('0') : c)) })
-    fc.assert(
+    await fc.assert(
       fc.property(largeRows, (list) => {
         expect(parse(list)).toEqual(parse(list.map(zeroed)))
       }),
     )
   })
 
-  it('propriété : un mode est publié à une heure si et seulement si ses lignes couvrent les quarts 0, 15, 30 et 45, sans doublon d’une classe comptée', () => {
+  it('propriété : un mode est publié à une heure si et seulement si ses lignes couvrent les quarts 0, 15, 30 et 45, sans doublon d’une classe comptée', async () => {
     const minute = fc.oneof({ weight: 6, arbitrary: fc.constantFrom(...MINUTES).chain(writing) }, { weight: 1, arbitrary: invalidMinute })
     const written = fc.record({ minute, code: fc.constantFrom('0', '17', '11', '10', '99') })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(written, { maxLength: 8 }), (drawn) => {
         const list = drawn.map((d): Row => ({ ...quarters('7')[0], ...d }))
         const sites = parse(list)
@@ -1733,8 +1733,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(site.hourly.truck).toEqual(only(7, 8))
   })
 
-  it('propriété : répéter une ligne comptée d’une heure publiée la retire et ne change rien d’autre', () => {
-    fc.assert(
+  it('propriété : répéter une ligne comptée d’une heure publiée la retire et ne change rien d’autre', async () => {
+    await fc.assert(
       fc.property(rows, fc.nat(), fc.nat(), fc.array(movement, { minLength: 12, maxLength: 12 }), fc.constantFrom(...MINUTES.keys()), (list, pick, place, counts, form) => {
         const before = parse(list)
         const targets = list.flatMap((r, i) => {
@@ -1755,8 +1755,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : toute valeur de hourly, approaches et turns est null ou un nombre fini positif ou nul', () => {
-    fc.assert(
+  it('propriété : toute valeur de hourly, approaches et turns est null ou un nombre fini positif ou nul', async () => {
+    await fc.assert(
       fc.property(largeRows, (list) => {
         for (const site of parse(list)) {
           const values = [site.hourly, site.approaches!, site.turns!].flatMap((table) => Object.values(table).flat())
@@ -1766,8 +1766,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : une heure publiable vaut la somme des 12 mouvements de ses lignes, sinon null', () => {
-    fc.assert(
+  it('propriété : une heure publiable vaut la somme des 12 mouvements de ses lignes, sinon null', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         for (const site of parse(list)) {
           const mine = list.filter((r) => valid(r) && `C${r.ref}` === site.name)
@@ -1783,8 +1783,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : la somme des quatre approches vaut le total des autos à chaque heure publiée', () => {
-    fc.assert(
+  it('propriété : la somme des quatre approches vaut le total des autos à chaque heure publiée', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         for (const site of parse(list)) {
           expect(Object.keys(site.approaches!)).toEqual(['N', 'S', 'E', 'W'])
@@ -1800,8 +1800,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : un site par intersection, de la campagne la plus récente qui a une heure valide', () => {
-    fc.assert(
+  it('propriété : un site par intersection, de la campagne la plus récente qui a une heure valide', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         const sites = parse(list)
         const usable = list.filter(valid)
@@ -1822,8 +1822,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(site.turns).toEqual(Object.fromEntries(MOVEMENTS.map((m) => [m, only(7, m === 'NBLT' ? 4 : 0)])))
   })
 
-  it('propriété : turns vaut la somme des cellules du mouvement dans les lignes d’autos de la campagne retenue, sinon null', () => {
-    fc.assert(
+  it('propriété : turns vaut la somme des cellules du mouvement dans les lignes d’autos de la campagne retenue, sinon null', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         for (const site of parse(list)) {
           const mine = list.filter((r) => valid(r) && `C${r.ref}` === site.name)
@@ -1840,8 +1840,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : les mouvements d’une direction font son approche, les 12 font le total des autos', () => {
-    fc.assert(
+  it('propriété : les mouvements d’une direction font son approche, les 12 font le total des autos', async () => {
+    await fc.assert(
       fc.property(rows, (list) => {
         for (const site of parse(list)) {
           for (const h of HOURS) {
@@ -1856,8 +1856,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : turns a les 12 mouvements de 24 valeurs, null comme les approches aux mêmes heures que les autos', () => {
-    fc.assert(
+  it('propriété : turns a les 12 mouvements de 24 valeurs, null comme les approches aux mêmes heures que les autos', async () => {
+    await fc.assert(
       fc.property(largeRows, (list) => {
         for (const site of parse(list)) {
           expect(Object.keys(site.turns!)).toEqual(MOVEMENTS)
@@ -1878,8 +1878,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     return extra.flatMap((r) => (campaignOf.has(r.ref) ? [{ ...r, campaign: campaignOf.get(r.ref)! }] : []))
   }
 
-  it('propriété : des lignes de code 10 ajoutées à une campagne présente ne changent aucune série', () => {
-    fc.assert(
+  it('propriété : des lignes de code 10 ajoutées à une campagne présente ne changent aucune série', async () => {
+    await fc.assert(
       fc.property(rows, rows, (list, extra) => {
         const pedestrians = joined(list, extra.map((r) => ({ ...r, code: '10' })))
         expect(parse([...list, ...pedestrians])).toEqual(parse(list))
@@ -1888,8 +1888,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : des lignes d’un autre mode ne changent pas les séries d’un mode, sauf à retirer l’heure par un doublon', () => {
-    fc.assert(
+  it('propriété : des lignes d’un autre mode ne changent pas les séries d’un mode, sauf à retirer l’heure par un doublon', async () => {
+    await fc.assert(
       fc.property(rows, rows, fc.constantFrom(...MODES), (list, extra, mode) => {
         const others = joined(list, extra.filter((r) => !CODES[mode].includes(r.code)))
         const all = [...list, ...others]
@@ -1908,8 +1908,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : camions, vélos, autobus et piétons ne changent pas turns aux heures déjà publiées, sauf à les retirer par un doublon', () => {
-    fc.assert(
+  it('propriété : camions, vélos, autobus et piétons ne changent pas turns aux heures déjà publiées, sauf à les retirer par un doublon', async () => {
+    await fc.assert(
       fc.property(rows, rows, (list, extra) => {
         // Added rows join campaigns already there: a new campaign could replace the one that is kept.
         const campaignOf = new Map(list.filter(valid).map((r) => [r.ref, r.campaign]))
@@ -1927,7 +1927,7 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : fitTurns donne un GEH null quand le comptage l’est, sinon fini et positif ou nul', () => {
+  it('propriété : fitTurns donne un GEH null quand le comptage l’est, sinon fini et positif ou nul', async () => {
     const observed = fc.array(fc.option(fc.nat(100_000)), { minLength: 24, maxLength: 24 })
     const turn = fc.record({
       node: fc.constant(0),
@@ -1939,7 +1939,7 @@ describe('comptages de Montréal : lignes et cellules', () => {
       delayS: fc.constant(new Float32Array(24)),
     })
     const counted = fc.dictionary(fc.constantFrom(...MOVEMENTS), observed, { minKeys: 1 })
-    fc.assert(
+    await fc.assert(
       fc.property(counted, fc.array(turn, { maxLength: 12 }), (turns, modelled) => {
         const site: CountSite = { id: 'montreal:1', source: 'montreal', name: 'C1', lon: -73.6, lat: 45.5, target: 'node', hourly: {}, daily: null, year: 2026, turns }
         const fits = fitTurns(site, { siteId: site.id, slots: [0, 1], directions: ['N', 'E'], distanceM: 0 }, modelled)
@@ -1955,7 +1955,7 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : sur un site publié, chaque GEH de fitTurns et de fitSites est null ou fini, positif ou nul', () => {
+  it('propriété : sur un site publié, chaque GEH de fitTurns et de fitSites est null ou fini, positif ou nul', async () => {
     const turn = fc.record({
       node: fc.constant(0),
       inSlot: fc.constantFrom(...SLOTS),
@@ -1970,7 +1970,7 @@ describe('comptages de Montréal : lignes et cellules', () => {
         if (observed[h] === null) expect(g).toBeNull()
         else expect(Number.isFinite(g) && g! >= 0).toBe(true)
       })
-    fc.assert(
+    await fc.assert(
       fc.property(largeRows, volumes, fc.array(turn, { maxLength: 8 }), (list, modelled, turns) => {
         for (const site of parse(list)) {
           const match = { siteId: site.id, slots: SLOTS, directions: [...COMPASS], distanceM: 0 }
@@ -2020,11 +2020,11 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(parseText(positionFirst, [...cut, ...full])).toEqual(parse(quarters('7')))
   })
 
-  it('propriété : des lignes coupées avant la dernière colonne de mouvement, insérées n’importe où, ne changent rien', () => {
+  it('propriété : des lignes coupées avant la dernière colonne de mouvement, insérées n’importe où, ne changent rien', async () => {
     // `at` places the line in the file, `length` cuts it anywhere, even inside a cell.
     const cuts = fc.array(fc.record({ at: fc.nat(), length: fc.nat() }), { maxLength: 32 })
     const zone = fc.constantFrom<[number, number, number, number] | null>(null, [-74, 45, -73, 46])
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(fc.constant(positionFirst), fc.constant(cityOrder), anyOrder), zone, rows, rows, cuts, (order, area, list, noise, where) => {
         const lines = list.map((r) => written(order, r).join(','))
         const mixed = [...lines]
@@ -2095,11 +2095,11 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(site.hourly.car).toEqual(HOURS.map(() => null))
   })
 
-  it('propriété : aucun site à identifiant blanc, et les totaux d’une intersection ne dépendent pas des lignes des autres', () => {
+  it('propriété : aucun site à identifiant blanc, et les totaux d’une intersection ne dépendent pas des lignes des autres', async () => {
     const blank = fc.oneof(fc.constantFrom(...BLANK), fc.string({ unit: fc.constantFrom(' ', '\t', '\u00a0') }))
     const id = fc.oneof(blank, fc.constantFrom('1', '2', 'i1', ' 1', '1 ', '\t2', '\u00a0i1 '))
     const edit = fc.record({ ref: id, intersection: id })
-    fc.assert(
+    await fc.assert(
       fc.property(anyOrder, fc.constantFrom(null, area), mixedRows, fc.array(edit, { minLength: 1, maxLength: 8 }), (order, zone, list, edits) => {
         const table = list.map((r, i) => {
           const { ref, intersection } = edits[i % edits.length]
@@ -2150,7 +2150,7 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(site.hourly.car).toEqual(only(7, 4))
   })
 
-  it('propriété : des lignes à position illisible ou hors bornes, insérées n’importe où, ne changent aucun site', () => {
+  it('propriété : des lignes à position illisible ou hors bornes, insérées n’importe où, ne changent aucun site', async () => {
     const bad = (limit: number) => fc.oneof(unreadablePosition, outside(limit))
     const position = fc
       .tuple(bad(180), bad(90), fc.constantFrom('Longitude', 'Latitude', 'les deux'))
@@ -2158,7 +2158,7 @@ describe('comptages de Montréal : lignes et cellules', () => {
     // `newer` makes the line a later campaign of the same intersection, which must not replace the one in place.
     const noise = fc.array(fc.record({ at: fc.nat(), from: fc.nat(), position, newer: fc.boolean() }), { minLength: 1, maxLength: 32 })
     const zone = fc.constantFrom(null, area, WORLD)
-    fc.assert(
+    await fc.assert(
       fc.property(anyOrder, zone, rows, rows, noise, (order, box, list, others, drawn) => {
         const lines = list.map((r) => written(order, r).join(','))
         const mixed = [...lines]
@@ -2182,8 +2182,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
 
   const anyCell = (limit: number) => fc.oneof({ weight: 3, arbitrary: coordinate(limit) }, { weight: 1, arbitrary: unreadablePosition }, { weight: 1, arbitrary: outside(limit) })
 
-  it('propriété : tout site rendu sans bbox a une longitude et une latitude dans les bornes', () => {
-    fc.assert(
+  it('propriété : tout site rendu sans bbox a une longitude et une latitude dans les bornes', async () => {
+    await fc.assert(
       fc.property(scattered(anyCell(180), anyCell(90)), (lines) => {
         for (const site of parseText(positionFirst, lines)) expect(Math.abs(site.lon) <= 180 && Math.abs(site.lat) <= 90).toBe(true)
       }),
@@ -2200,8 +2200,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(site.hourly.car).toEqual(only(7, 4))
   })
 
-  it('propriété : quelles que soient les coordonnées, sans bbox donne les mêmes sites que le monde entier', () => {
-    fc.assert(
+  it('propriété : quelles que soient les coordonnées, sans bbox donne les mêmes sites que le monde entier', async () => {
+    await fc.assert(
       fc.property(scattered(anyCell(180), anyCell(90)), (lines) => {
         expect(parseText(positionFirst, lines)).toEqual(parseText(positionFirst, lines, WORLD))
       }),
@@ -2209,12 +2209,12 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : avec un bbox, tout site rendu est dedans', () => {
+  it('propriété : avec un bbox, tout site rendu est dedans', async () => {
     const near = (min: number, max: number) => fc.integer({ min, max }).map((n) => n / 10)
     const side = (min: number, max: number) => fc.tuple(near(min, max), near(min, max)).map(([a, b]) => [Math.min(a, b), Math.max(a, b)])
     const zone = fc.tuple(side(-750, -720), side(440, 470)).map(([[w, e], [s, n]]): [number, number, number, number] => [w, s, e, n])
     const cell = (min: number, max: number) => fc.oneof({ weight: 4, arbitrary: near(min, max).map(String) }, { weight: 1, arbitrary: unreadablePosition })
-    fc.assert(
+    await fc.assert(
       fc.property(zone, scattered(cell(-750, -720), cell(440, 470)), ([w, s, e, n], lines) => {
         for (const site of parseText(positionFirst, lines, [w, s, e, n])) {
           expect(site.lon >= w && site.lon <= e && site.lat >= s && site.lat <= n).toBe(true)
@@ -2274,9 +2274,9 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   const someZone = fc.constantFrom<[number, number, number, number] | null>(null, area, [-73.65, 45, -73, 45.57], [-73.72, 45.52, -73.58, 45.7])
 
-  it('propriété : permuter les lignes ne change aucun site, noms et positions variant dans une campagne', () => {
+  it('propriété : permuter les lignes ne change aucun site, noms et positions variant dans une campagne', async () => {
     const shuffled = dressedRows.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length, maxLength: list.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, someZone, ([list, other], zone) => {
         const read = (rows: typeof list) => byId(parseText(nameLast, rows.map((r) => r.line), zone))
         expect(read(other)).toEqual(read(list))
@@ -2285,8 +2285,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : le nom et la position viennent des lignes retenues de la campagne, selon la plus petite valeur', () => {
-    fc.assert(
+  it('propriété : le nom et la position viennent des lignes retenues de la campagne, selon la plus petite valeur', async () => {
+    await fc.assert(
       fc.property(dressedRows, someZone, (list, zone) => {
         const kept = list.filter(({ dropped }) => !dropped)
         const expected = [...new Set(kept.map((r) => `montreal:${r.row.campaign.intersection}`))].flatMap((id) => {
@@ -2306,9 +2306,9 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : sans bbox, les noms et les positions lisibles ne changent aucun comptage', () => {
+  it('propriété : sans bbox, les noms et les positions lisibles ne changent aucun comptage', async () => {
     const counts = (list: string[]) => byId(parseText(nameLast, list)).map(({ id, year, hourly, approaches, turns }) => ({ id, year, hourly, approaches, turns }))
-    fc.assert(
+    await fc.assert(
       fc.property(mixedRows, fc.array(dressing, { minLength: 1, maxLength: 40 }), (list, drawn) => {
         const dressed = list.map((r, i) => named(r, drawn[i % drawn.length].name, drawn[i % drawn.length].position))
         expect(counts(dressed)).toEqual(counts(list.map((r) => named(r, 'C', HERE))))
@@ -2349,10 +2349,10 @@ describe('comptages de Montréal : lignes et cellules', () => {
     expect(parseText(nameLast, lines, zone)).toHaveLength(1)
   })
 
-  it('propriété : un bbox donne les sites sans bbox dont la position est dedans, inchangés', () => {
+  it('propriété : un bbox donne les sites sans bbox dont la position est dedans, inchangés', async () => {
     // Positions lie on both sides of the borders, from one row and one campaign to the next; some zones have a border on one.
     const border = fc.constantFrom<[number, number, number, number]>(area, EAST, [-73.6, 45.5, -73.55, 45.55], [-73.72, 45.52, -73.58, 45.7])
-    fc.assert(
+    await fc.assert(
       fc.property(dressedRows, border, (list, zone) => {
         const lines = list.map((r) => r.line)
         const [w, s, e, n] = zone
@@ -2384,8 +2384,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
   const keyPads = fc.array(fc.record({ ref: fc.tuple(spaces, spaces), date: fc.tuple(spaces, spaces) }), { minLength: 1, maxLength: 40 })
   const padKeys = (order: number[], text: string, { ref, date }: { ref: [string, string]; date: [string, string] }) => padCell('Date', order, padCell('Id_Reference', order, text, ref), date)
 
-  it('propriété : des espaces autour d’Id_Intersection, ligne par ligne, ne changent aucun site', () => {
-    fc.assert(
+  it('propriété : des espaces autour d’Id_Intersection, ligne par ligne, ne changent aucun site', async () => {
+    await fc.assert(
       fc.property(anyOrder, fc.constantFrom(null, area), mixedRows, paddings, (order, zone, list, pads) => {
         const lines = list.map((r) => written(order, r).join(','))
         const padded = lines.map((text, i) => padIntersection(order, text, pads[i % pads.length]))
@@ -2395,10 +2395,10 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : permuter les lignes ne change aucun site, espaces autour d’Id_Intersection variant d’une ligne à l’autre', () => {
+  it('propriété : permuter les lignes ne change aucun site, espaces autour d’Id_Intersection variant d’une ligne à l’autre', async () => {
     const padded = fc.tuple(dressedRows, paddings).map(([list, pads]) => list.map((r, i) => padIntersection(nameLast, r.line, pads[i % pads.length])))
     const shuffled = padded.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length, maxLength: list.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, someZone, ([list, other], zone) => {
         expect(byId(parseText(nameLast, other, zone))).toEqual(byId(parseText(nameLast, list, zone)))
       }),
@@ -2430,8 +2430,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     for (const list of [[...nine, ...eight], [...eight, ...nine]]) expect(parseText(positionFirst, list).map((site) => site.name)).toEqual(['C9'])
   })
 
-  it('propriété : des espaces autour d’Id_Reference et de Date, ligne par ligne, ne changent aucun site', () => {
-    fc.assert(
+  it('propriété : des espaces autour d’Id_Reference et de Date, ligne par ligne, ne changent aucun site', async () => {
+    await fc.assert(
       fc.property(anyOrder, fc.constantFrom(null, area), mixedRows, keyPads, (order, zone, list, pads) => {
         const lines = list.map((r) => written(order, r).join(','))
         const padded = lines.map((text, i) => padKeys(order, text, pads[i % pads.length]))
@@ -2441,10 +2441,10 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : permuter les lignes ne change aucun site, espaces autour d’Id_Reference et de Date variant d’une ligne à l’autre', () => {
+  it('propriété : permuter les lignes ne change aucun site, espaces autour d’Id_Reference et de Date variant d’une ligne à l’autre', async () => {
     const padded = fc.tuple(dressedRows, keyPads).map(([list, pads]) => list.map((r, i) => padKeys(nameLast, r.line, pads[i % pads.length])))
     const shuffled = padded.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length, maxLength: list.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, someZone, ([list, other], zone) => {
         expect(byId(parseText(nameLast, other, zone))).toEqual(byId(parseText(nameLast, list, zone)))
       }),
@@ -2452,13 +2452,13 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : les campagnes distinctes le restent, avec ou sans espaces autour d’Id_Reference et de Date', () => {
+  it('propriété : les campagnes distinctes le restent, avec ou sans espaces autour d’Id_Reference et de Date', async () => {
     // References and dates that differ by more than the spaces around them, blank and inner-space ones included.
     const key = fc.record({
       ref: fc.constantFrom('', '1', '01', '1 1', '11', 'a', 'A'),
       date: fc.constantFrom('', '2026-05-12', '2026-05-12T00:00:00', '2026-05-12 00:00', '2026-05-12  00:00'),
     })
-    fc.assert(
+    await fc.assert(
       fc.property(mixedRows, fc.array(key, { minLength: 1, maxLength: 8 }), keyPads, (list, keys, pads) => {
         const lines = list.map((r, i) => {
           const { ref, date } = keys[i % keys.length]
@@ -2513,10 +2513,10 @@ describe('comptages de Montréal : lignes et cellules', () => {
   /** Any column order, half of the time with `column` after all the others, so after the movements. */
   const orderAnd = fc.tuple(anyOrder, fc.constantFrom(...KEYS), fc.boolean()).map(([order, column, last]) => ({ column, order: last ? placedLast(order, column) : order }))
 
-  it('propriété : des lignes coupées avant Id_Reference, Id_Intersection, Longitude ou Latitude, insérées n’importe où, ne changent aucun site', () => {
+  it('propriété : des lignes coupées avant Id_Reference, Id_Intersection, Longitude ou Latitude, insérées n’importe où, ne changent aucun site', async () => {
     // `at` places the line in the file, `length` cuts it anywhere before the column, even inside a cell.
     const cuts = fc.array(fc.record({ at: fc.nat(), length: fc.nat() }), { maxLength: 32 })
-    fc.assert(
+    await fc.assert(
       fc.property(orderAnd, fc.constantFrom(null, area), rows, rows, cuts, ({ order, column }, zone, list, noise, where) => {
         const lines = list.map((r) => written(order, r).join(','))
         const mixed = [...lines]
@@ -2534,10 +2534,10 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : au plus un site par Id_Intersection, quels que soient les identifiants et les coupures', () => {
+  it('propriété : au plus un site par Id_Intersection, quels que soient les identifiants et les coupures', async () => {
     const id = fc.constantFrom('', ' ', '1', '2', 'i1', 'undefined', ' 1', '1 ', '\t2 ', '\u00a0i1')
     const edit = fc.record({ ref: id, intersection: id, length: fc.option(fc.nat(NAMES.length), { nil: undefined, freq: 4 }) })
-    fc.assert(
+    await fc.assert(
       fc.property(anyOrder, fc.constantFrom(null, area), rows, fc.array(edit, { minLength: 1, maxLength: 8 }), (order, zone, list, edits) => {
         const lines = list.map((r, i) => {
           const { ref, intersection, length } = edits[i % edits.length]
@@ -2555,14 +2555,14 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : une cellule de mouvement vide ou illisible donne le même résultat qu’un 0 écrit', () => {
+  it('propriété : une cellule de mouvement vide ou illisible donne le même résultat qu’un 0 écrit', async () => {
     // No quote or separator: they would move the following cells.
     const unreadable = fc.oneof(
       fc.constantFrom('', ' ', '\t', 'n/d', 'NaN'),
       fc.string().filter((text) => !/[",;\r\n]/.test(text) && Number.isNaN(Number(text))),
     )
     const holes = fc.array(fc.record({ row: fc.nat(), movement: fc.nat(11), text: unreadable }), { maxLength: 24 })
-    fc.assert(
+    await fc.assert(
       fc.property(anyOrder, rows, holes, (order, list, where) => {
         const holed = list.map((r) => written(order, r))
         const zeroed = list.map((r) => written(order, r))
@@ -2579,14 +2579,14 @@ describe('comptages de Montréal : lignes et cellules', () => {
   })
 
   // Only the name and a column the parser does not read follow the movements: the cut then takes nothing a count needs.
-  it('propriété : couper une ligne après sa dernière colonne de mouvement ne change ni hourly, ni approaches, ni turns', () => {
+  it('propriété : couper une ligne après sa dernière colonne de mouvement ne change ni hourly, ni approaches, ni turns', async () => {
     const name = NAMES.indexOf('Nom_Intersection')
     const before = fc.shuffledSubarray(
       [...NAMES.keys()].filter((i) => i !== name),
       { minLength: NAMES.length - 1, maxLength: NAMES.length - 1 },
     )
     const counts = (sites: CountSite[]) => sites.map(({ id, hourly, approaches, turns }) => ({ id, hourly, approaches, turns }))
-    fc.assert(
+    await fc.assert(
       fc.property(before, rows, fc.array(fc.nat(), { minLength: 1, maxLength: 32 }), (order, list, lengths) => {
         const header = [...order.map((i) => NAMES[i]), 'Nom_Intersection', 'Autre'].join(',')
         const full = list.map((r) => [...written(order, r), written([name], r)[0], 'x'].join(','))
@@ -2714,8 +2714,8 @@ describe('comptages de Montréal : lignes et cellules', () => {
     repeat: fc.boolean(),
   })
 
-  it('propriété : des lignes de code inconnu, insérées n’importe où, sur tout quart et toute campagne, ne changent aucun site', () => {
-    fc.assert(
+  it('propriété : des lignes de code inconnu, insérées n’importe où, sur tout quart et toute campagne, ne changent aucun site', async () => {
+    await fc.assert(
       fc.property(anyOrder, fc.constantFrom(null, area), rows, fc.array(stranger, { minLength: 1, maxLength: 20 }), (order, zone, list, noise) => {
         const lines = list.map((r) => written(order, r).join(','))
         const mixed = [...lines]
@@ -2732,11 +2732,11 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : des lignes coupées avant Code_Banque, insérées n’importe où, ne changent aucun site', () => {
+  it('propriété : des lignes coupées avant Code_Banque, insérées n’importe où, ne changent aucun site', async () => {
     // `at` places the line in the file, `length` cuts it anywhere before the column, even inside a cell.
     const cuts = fc.array(fc.record({ at: fc.nat(), length: fc.nat() }), { maxLength: 32 })
     const order = fc.tuple(anyOrder, fc.boolean()).map(([o, last]) => (last ? placedLast(o, 'Code_Banque') : o))
-    fc.assert(
+    await fc.assert(
       fc.property(order, fc.constantFrom(null, area), rows, rows, cuts, (order, zone, list, noise, where) => {
         const lines = list.map((r) => written(order, r).join(','))
         const mixed = [...lines]
@@ -2754,7 +2754,7 @@ describe('comptages de Montréal : lignes et cellules', () => {
     )
   })
 
-  it('propriété : un mode est publié seulement si ses quatre quarts ont une ligne entière de ce mode', () => {
+  it('propriété : un mode est publié seulement si ses quatre quarts ont une ligne entière de ce mode', async () => {
     // One campaign and one hour, so that most files come close to a full hour.
     const entry = fc.record({
       minute: fc.constantFrom(...MINUTES),
@@ -2764,7 +2764,7 @@ describe('comptages de Montréal : lignes et cellules', () => {
     })
     // `required` in `counts.ts`, plus the class and the time, which the row cannot count without.
     const needed = ['Id_Reference', 'Id_Intersection', 'Date', 'Heure', 'Minute', 'Code_Banque', 'Longitude', 'Latitude', ...MOVEMENTS]
-    fc.assert(
+    await fc.assert(
       fc.property(anyOrder, fc.array(entry, { maxLength: 12 }), (order, entries) => {
         const lines = entries.map(({ minute, code, length }) => written(order, { ...quarters('7')[0], minute: String(minute), code }).slice(0, length))
         const covered = (mode: Mode) =>
@@ -2806,20 +2806,20 @@ describe('propriété : remplacer les comptages d’une source', () => {
       { numRuns: 500 },
     )
 
-  it('aucun id répété, même commun aux deux listes sous deux sources', () => {
-    check((_current, _loaded, _incoming, merged) => expect(new Set(merged.map((x) => x.id)).size).toBe(merged.length))
+  it('aucun id répété, même commun aux deux listes sous deux sources', async () => {
+    await check((_current, _loaded, _incoming, merged) => expect(new Set(merged.map((x) => x.id)).size).toBe(merged.length))
   })
 
-  it('la liste chargée se retrouve entière à la fin, inchangée et dans le même ordre', () => {
-    check((_current, _loaded, incoming, merged) => {
+  it('la liste chargée se retrouve entière à la fin, inchangée et dans le même ordre', async () => {
+    await check((_current, _loaded, incoming, merged) => {
       const tail = merged.slice(merged.length - incoming.length)
       expect(tail).toHaveLength(incoming.length)
       tail.forEach((x, i) => expect(x).toBe(incoming[i]))
     })
   })
 
-  it('avant la liste chargée, exactement les sites des autres sources dont l’id n’est pas chargé, dans leur ordre', () => {
-    check((current, loaded, incoming, merged) => {
+  it('avant la liste chargée, exactement les sites des autres sources dont l’id n’est pas chargé, dans leur ordre', async () => {
+    await check((current, loaded, incoming, merged) => {
       const kept = current.filter((x) => x.source !== loaded && !incoming.some((y) => y.id === x.id))
       const head = merged.slice(0, merged.length - incoming.length)
       expect(head).toHaveLength(kept.length)
@@ -2827,8 +2827,8 @@ describe('propriété : remplacer les comptages d’une source', () => {
     })
   })
 
-  it('recharger la même liste ne change plus rien', () => {
-    check((_current, loaded, incoming, merged) => expect(replaceSourceSites(merged, loaded, incoming)).toEqual(merged))
+  it('recharger la même liste ne change plus rien', async () => {
+    await check((_current, loaded, incoming, merged) => expect(replaceSourceSites(merged, loaded, incoming)).toEqual(merged))
   })
 })
 
@@ -2844,8 +2844,8 @@ describe('propriété : comptages d’un CSV', () => {
   const row = fc.tuple(coord(90), coord(180), rest).map(([lat, lon, cells]) => [lat, lon, ...cells].join(','))
   const parse = (lines: string[]) => parseGenericCounts(['lat,lon,heure,vehicules,nom,mode,type', ...lines].join('\n'))
 
-  it('ids uniques, préfixés csv:, source csv', () => {
-    fc.assert(
+  it('ids uniques, préfixés csv:, source csv', async () => {
+    await fc.assert(
       fc.property(fc.array(row, { maxLength: 20 }), (lines) => {
         const sites = parse(lines)
         expect(new Set(sites.map((x) => x.id)).size).toBe(sites.length)
@@ -2858,8 +2858,8 @@ describe('propriété : comptages d’un CSV', () => {
     )
   })
 
-  it('tout site a une position dans les bornes, qui arrondie à 5 décimales donne son id', () => {
-    fc.assert(
+  it('tout site a une position dans les bornes, qui arrondie à 5 décimales donne son id', async () => {
+    await fc.assert(
       fc.property(fc.array(row, { maxLength: 20 }), (lines) => {
         for (const x of parse(lines)) {
           expect(Math.abs(x.lon) <= 180 && Math.abs(x.lat) <= 90).toBe(true)
@@ -2870,7 +2870,7 @@ describe('propriété : comptages d’un CSV', () => {
     )
   })
 
-  it('des lignes hors bornes, insérées n’importe où, ne changent aucun site', () => {
+  it('des lignes hors bornes, insérées n’importe où, ne changent aucun site', async () => {
     // `90.000001` rounds to the id of a site at the limit: the bounds apply to the value as read.
     const past = (limit: number) => fc.oneof(fc.constantFrom(`${limit}.000001`, `-${limit}.000001`), outside(limit))
     const inside = (limit: number) => fc.constantFrom('45.5', String(limit), String(-limit))
@@ -2878,7 +2878,7 @@ describe('propriété : comptages d’un CSV', () => {
       .tuple(fc.oneof(fc.tuple(past(90), inside(180)), fc.tuple(inside(90), past(180)), fc.tuple(past(90), past(180))), rest)
       .map(([position, cells]) => [...position, ...cells].join(','))
     const kept = fc.tuple(inside(90), inside(180), rest).map(([lat, lon, cells]) => [lat, lon, ...cells].join(','))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(kept, { maxLength: 20 }), fc.array(fc.tuple(fc.nat(), bad), { minLength: 1, maxLength: 20 }), (lines, noise) => {
         const mixed = [...lines]
         for (const [at, line] of noise) mixed.splice(at % (mixed.length + 1), 0, line)
@@ -2947,11 +2947,11 @@ describe('mouvements tournants : le code suit la direction de l’approche (gril
   const code = fc.constantFrom(...MOVEMENTS)
   const vph = fc.integer({ min: 1, max: 1000 })
 
-  it('propriété : chaque mouvement va au code de la direction que matchSites donne à son approche, quel que soit t.code', () => {
+  it('propriété : chaque mouvement va au code de la direction que matchSites donne à son approche, quel que soit t.code', async () => {
     const headings = fc.array(fc.integer({ min: 0, max: 359 }), { minLength: 3, maxLength: 6 }).filter((list) =>
       list.every((a, i) => list.every((b, j) => i === j || Math.abs(((a - b + 540) % 360) - 180) >= 10)),
     )
-    fc.assert(
+    await fc.assert(
       fc.property(headings, fc.array(fc.tuple(fc.nat(5), kind, code, vph), { maxLength: 12 }), (list, drawn) => {
         const net = star(list)
         const [match] = matchSites(net, [site])
@@ -2971,8 +2971,8 @@ describe('mouvements tournants : le code suit la direction de l’approche (gril
     list.map(([slot, k, c, v]) => ({ ...turn(slot, k, c, 0), vph: Float32Array.from(v) })),
   )
 
-  it('propriété : la somme des 12 codes vaut la somme des mouvements qui entrent par les approches du site, à chaque heure', () => {
-    fc.assert(
+  it('propriété : la somme des 12 codes vaut la somme des mouvements qui entrent par les approches du site, à chaque heure', async () => {
+    await fc.assert(
       fc.property(matched, cars, (match, list) => {
         const fits = fitTurns(site, match, list)
         for (let h = 0; h < 24; h++) {
@@ -2983,8 +2983,8 @@ describe('mouvements tournants : le code suit la direction de l’approche (gril
     )
   })
 
-  it('propriété : les trois codes d’une direction valent la somme des approches rangées dans cette direction', () => {
-    fc.assert(
+  it('propriété : les trois codes d’une direction valent la somme des approches rangées dans cette direction', async () => {
+    await fc.assert(
       fc.property(matched, cars, (match, list) => {
         const fits = fitTurns(site, match, list)
         for (const d of COMPASS) {
@@ -2999,10 +2999,10 @@ describe('mouvements tournants : le code suit la direction de l’approche (gril
     )
   })
 
-  it('propriété : un site apparié à un nœud a une direction par approche, celle de la grille à moins de 45°', () => {
+  it('propriété : un site apparié à un nœud a une direction par approche, celle de la grille à moins de 45°', async () => {
     // 44° at most: the exact diagonals belong to neither side.
     const approach = fc.record({ direction: fc.constantFrom(...COMPASS), off: fc.double({ min: -44, max: 44, noNaN: true }) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(approach, { minLength: 3, maxLength: 6 }), (list) => {
         const net = star(list.map((a) => (GRID_HEADING[a.direction] + a.off + 360) % 360))
         const [match] = matchSites(net, [site])
@@ -3039,15 +3039,15 @@ describe('CSV : fichier vide ou blanc', () => {
 
   it.each(['', '   ', '\n\n', ' \t\r\n  \n', '\r', '\uFEFF', '\uFEFF\r\n'])('donne le message sur le format attendu : %j', expectFormatErrors)
 
-  it('propriété : des blancs et des sauts de ligne donnent le message sur le format, jamais un TypeError', () => {
-    fc.assert(fc.property(blank, expectFormatErrors))
+  it('propriété : des blancs et des sauts de ligne donnent le message sur le format, jamais un TypeError', async () => {
+    await fc.assert(fc.property(blank, expectFormatErrors))
   })
 
   // Any code point, with the characters the reader treats apart drawn more often.
   const char = fc.oneof(fc.constantFrom('a', '1', ';', ',', '"', ' ', '\t', '\uFEFF'), fc.string({ unit: 'binary', minLength: 1, maxLength: 1 }))
 
-  it('propriété : csvRows ne lève rien, quel que soit le texte', () => {
-    fc.assert(
+  it('propriété : csvRows ne lève rien, quel que soit le texte', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: fc.oneof(char, fc.constantFrom('\n', '\r', '\r\n')) }), (text) => {
         const { header, separator } = csvRows(text)
         expect(header.length).toBeGreaterThan(0)
@@ -3056,11 +3056,11 @@ describe('CSV : fichier vide ou blanc', () => {
     )
   })
 
-  it('propriété : des lignes blanches ajoutées n’importe où ne changent pas ce que rend csvRows', () => {
+  it('propriété : des lignes blanches ajoutées n’importe où ne changent pas ce que rend csvRows', async () => {
     // The byte order mark is part of the first line, so that blank lines also land before it.
     const line = fc.string({ unit: char.filter((c) => c !== '\n' && c !== '\r') })
     const added = fc.record({ at: fc.nat(), text: fc.string({ unit: fc.constantFrom(' ', '\t', '\u00a0', '\uFEFF') }) })
-    fc.assert(
+    await fc.assert(
       fc.property(fc.boolean(), fc.array(line), fc.array(added, { minLength: 1 }), fc.constantFrom('\n', '\r\n'), (bom, lines, blanks, eol) => {
         const original = lines.map((l, i) => (bom && i === 0 ? `\uFEFF${l}` : l))
         const padded = [...original]
@@ -3105,8 +3105,8 @@ describe('calage : facteur de repli des heures sans facteur, sans DJMA', () => {
     expect([...through, ...local]).toEqual(new Array(48).fill(CALIBRATION_FACTOR_MIN))
   })
 
-  it('propriété : through et local ont 24 valeurs finies dans les bornes', () => {
-    fc.assert(
+  it('propriété : through et local ont 24 valeurs finies dans les bornes', async () => {
+    await fc.assert(
       fc.property(sitesOfHours, (list) => {
         const { through, local } = factorsOf(list)
         for (const factors of [through, local]) {
@@ -3118,8 +3118,8 @@ describe('calage : facteur de repli des heures sans facteur, sans DJMA', () => {
     )
   })
 
-  it('propriété : les heures sans comptage ont un même facteur, entre le plus petit et le plus grand des heures connues', () => {
-    fc.assert(
+  it('propriété : les heures sans comptage ont un même facteur, entre le plus petit et le plus grand des heures connues', async () => {
+    await fc.assert(
       fc.property(sitesOfHours, (list) => {
         const { through, local } = factorsOf(list)
         // Without through traffic, nothing tells the two apart: each counted hour shows its own factor.
@@ -3137,10 +3137,10 @@ describe('calage : facteur de repli des heures sans facteur, sans DJMA', () => {
     )
   })
 
-  it('propriété : simulate avec calibrate et sans facteurs fournis rend des facteurs dans les bornes', () => {
+  it('propriété : simulate avec calibrate et sans facteurs fournis rend des facteurs dans les bornes', async () => {
     const [lon, lat] = polylineMidpoint(network.segments[0].coords)
     const hourly = fc.array(fc.option(fc.oneof(fc.constantFrom(0, 1), fc.integer({ min: 0, max: 100_000 }))), { minLength: 24, maxLength: 24 })
-    fc.assert(
+    await fc.assert(
       fc.property(hourly, (car) => {
         const sites: CountSite[] = [{ id: 's', source: 'csv', name: 's', lon, lat, target: 'segment', hourly: { car }, daily: null, year: null }]
         const { result } = simulate({ scenarioKey: 'base', network, edits: [], params: DEFAULT_DEMAND, sites, factors: null, calibrate: true })

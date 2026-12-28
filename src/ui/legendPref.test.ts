@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { readLegendOpen, writeLegendOpen } from './legendPref'
 
@@ -11,8 +11,8 @@ function memoryStorage(initial: Record<string, unknown> = {}) {
 }
 
 describe('legend preference', () => {
-  it('reads back the last state chosen, after any sequence of toggles', () => {
-    fc.assert(
+  it('reads back the last state chosen, after any sequence of toggles', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.boolean(), { minLength: 1 }), (choices) => {
         const storage = memoryStorage()
         for (const open of choices) writeLegendOpen(open, storage)
@@ -21,8 +21,8 @@ describe('legend preference', () => {
     )
   })
 
-  it('always returns a boolean without throwing, whatever is stored', () => {
-    fc.assert(
+  it('always returns a boolean without throwing, whatever is stored', async () => {
+    await fc.assert(
       fc.property(fc.anything(), (stored) => {
         const result = readLegendOpen(memoryStorage({ 'trafficity.legendOpen': stored }))
         expect(typeof result).toBe('boolean')

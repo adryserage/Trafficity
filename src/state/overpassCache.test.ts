@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchCell, type OverpassResponse } from '../engine/osm'
 import { cachedOverpass, type CacheStore } from './overpassCache'
@@ -57,7 +57,7 @@ describe('cachedOverpass', () => {
       return fc.record({ days: fc.constant(d), age: fc.oneof(nearLimit, anyAge) })
     })
     await fc.assert(
-      fc.asyncProperty(input, async ({ days, age }) => {
+      fc.property(input, async ({ days, age }) => {
         const store = memory()
         const fetcher = vi.fn(async () => answer)
         let t = 0
@@ -72,7 +72,7 @@ describe('cachedOverpass', () => {
   })
   it('replaces an entry dated in the future and serves the new one at the same instant', async () => {
     await fc.assert(
-      fc.asyncProperty(validity, fc.maxSafeNat(), fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }), async (days, readAt, ahead) => {
+      fc.property(validity, fc.maxSafeNat(), fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }), async (days, readAt, ahead) => {
         const store = memory()
         let t = readAt + ahead
         const opts = { store, now: () => t, days }
@@ -99,7 +99,7 @@ describe('cachedOverpass', () => {
       async () => null as unknown as OverpassResponse,
     )
     await fc.assert(
-      fc.asyncProperty(validity, anyAge, failing, async (days, age, fetcher) => {
+      fc.property(validity, anyAge, failing, async (days, age, fetcher) => {
         const store = memory()
         let t = 0
         const opts = { store, now: () => t, days }

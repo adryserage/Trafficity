@@ -2,7 +2,7 @@
 // the interface must therefore carry a `title` equal to its `aria-label`, and that label must not be empty.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 const ui = join(import.meta.dirname, '../../src/ui')
@@ -88,8 +88,8 @@ describe('Boutons à icône seule de src/ui/', () => {
   const autres = fc.constantFrom('', ' onClick={() => set({ a: { b: 1 } })}', ' disabled', ' type="button"')
   const bouton = (attributs: string[]) => `<button ${attributs.join(' ')}>\n  <Icone size={18} />\n</button>`
 
-  it('accepte tout bouton dont le title reprend l’aria-label, dans n’importe quel ordre', () => {
-    fc.assert(
+  it('accepte tout bouton dont le title reprend l’aria-label, dans n’importe quel ordre', async () => {
+    await fc.assert(
       fc.property(expression, autres, fc.boolean(), (label, autre, titreAvant) => {
         const attributs = [`className="icon-button"${autre}`, `aria-label=${label}`]
         attributs.splice(titreAvant ? 1 : 2, 0, `title=${label}`)
@@ -98,8 +98,8 @@ describe('Boutons à icône seule de src/ui/', () => {
     )
   })
 
-  it('rejette un title absent ou différent, et un aria-label vide', () => {
-    fc.assert(
+  it('rejette un title absent ou différent, et un aria-label vide', async () => {
+    await fc.assert(
       fc.property(expression, expression, autres, (label, autreLabel, autre) => {
         fc.pre(label !== autreLabel)
         const base = `className="icon-button close"${autre} aria-label=${label}`
@@ -110,8 +110,8 @@ describe('Boutons à icône seule de src/ui/', () => {
     )
   })
 
-  it('ignore les boutons qui ne sont pas des icon-button', () => {
-    fc.assert(
+  it('ignore les boutons qui ne sont pas des icon-button', async () => {
+    await fc.assert(
       fc.property(expression, (label) => {
         expect(defauts(bouton([`className="primary"`, `aria-label=${label}`]))).toEqual([])
       }),
@@ -145,8 +145,8 @@ describe('Pages de prise en main : boutons à icône seule', () => {
 
   const mots = fc.stringMatching(/^([a-z][a-z ,]{0,29})?$/)
 
-  it('repère toute phrase qui cite le libellé sans parler du survol, et elle seule', () => {
-    fc.assert(
+  it('repère toute phrase qui cite le libellé sans parler du survol, et elle seule', async () => {
+    await fc.assert(
       fc.property(mots, mots, fc.constantFrom(...libellesIcones), fc.boolean(), (avant, apres, libelle, avecSurvol) => {
         const phrase = `Le ${avant} « ${libelle} »${avecSurvol ? ' au survol' : ''}${apres}.`
         const texte = `Une phrase sans libellé. ${phrase} Une autre phrase au survol.`

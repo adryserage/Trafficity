@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
@@ -99,7 +99,7 @@ describe('checkForUpdate', () => {
 
   it('answers up to date for any platform missing from latest.json', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.stringMatching(/^[a-z0-9_-]+$/), fc.boolean(), fc.boolean(), async (target, asError, manual) => {
+      fc.property(fc.stringMatching(/^[a-z0-9_-]+$/), fc.boolean(), fc.boolean(), async (target, asError, manual) => {
         vi.clearAllMocks()
         const err = `the platform \`${target}\` was not found in the response \`platforms\` object`
         m.check.mockRejectedValue(asError ? new Error(err) : err)
@@ -128,7 +128,7 @@ describe('checkForUpdate', () => {
 
   it('never shows a message at startup, whatever check() answers', async () => {
     await fc.assert(
-      fc.asyncProperty(reply, async (r) => {
+      fc.property(reply, async (r) => {
         setup(r)
         await checkForUpdate(false)
         expect(m.message).not.toHaveBeenCalled()
@@ -138,7 +138,7 @@ describe('checkForUpdate', () => {
 
   it('installs and relaunches only after a yes', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.string(), fc.boolean(), fc.boolean(), async (version, yes, manual) => {
+      fc.property(fc.string(), fc.boolean(), fc.boolean(), async (version, yes, manual) => {
         setup({ kind: 'update', version, yes })
         expect(await checkForUpdate(manual)).toBe(yes ? 'installed' : 'declined')
         expect(m.install).toHaveBeenCalledTimes(yes ? 1 : 0)
@@ -149,7 +149,7 @@ describe('checkForUpdate', () => {
 
   it('keeps every other error as an error, with a message only when manual', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.string().filter((s) => !s.includes('`platforms` object')),
         fc.boolean(),
         fc.boolean(),

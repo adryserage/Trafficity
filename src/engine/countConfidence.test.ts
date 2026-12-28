@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { CONFIDENCE_LABELS, countConfidence } from './countConfidence'
 import { DEFAULT_DEMAND } from './demand'
@@ -34,8 +34,8 @@ const anySite = fc
   .map(site)
 
 describe('countConfidence', () => {
-  it('propriété : la confiance est finie, de 0 à 1, avec un texte sans NaN, pour toute règle permise et tout site lisible', () => {
-    fc.assert(
+  it('propriété : la confiance est finie, de 0 à 1, avec un texte sans NaN, pour toute règle permise et tout site lisible', async () => {
+    await fc.assert(
       fc.property(anySite, rule, (s, r) => {
         const c = countConfidence(s, r, NOW)
         expect(c.score).toBeGreaterThanOrEqual(0)
@@ -46,10 +46,10 @@ describe('countConfidence', () => {
     )
   })
 
-  it('propriété : elle ne monte jamais avec l’âge, d’un jour comme d’une année', () => {
+  it('propriété : elle ne monte jamais avec l’âge, d’un jour comme d’une année', async () => {
     const age = fc.integer({ min: 0, max: 40000 })
     const year = fc.integer({ min: 1900, max: 2100 })
-    fc.assert(
+    await fc.assert(
       fc.property(rule, age, age, year, year, (r, a, b, y, z) => {
         const byDay = (days: number) => countConfidence(site({ date: dayBefore(days) }), r, NOW).score
         const byYear = (value: number) => countConfidence(site({ year: value }), r, NOW).score
@@ -59,8 +59,8 @@ describe('countConfidence', () => {
     )
   })
 
-  it('propriété : elle est divisée par deux après une demi-vie', () => {
-    fc.assert(
+  it('propriété : elle est divisée par deux après une demi-vie', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 5000 }), fc.integer({ min: 40, max: 5000 }), (age, halfLifeDays) => {
         const r = { ...RULE, halfLifeYears: halfLifeDays / 365.2425 }
         const at = (days: number) => countConfidence(site({ date: dayBefore(days) }), r, NOW).score
@@ -69,8 +69,8 @@ describe('countConfidence', () => {
     )
   })
 
-  it('propriété : elle est le produit des poids de la source et de la méthode quand le comptage est du jour', () => {
-    fc.assert(
+  it('propriété : elle est le produit des poids de la source et de la méthode quand le comptage est du jour', async () => {
+    await fc.assert(
       fc.property(rule, source, method, (r, src, m) => {
         const midnight = new Date('2026-12-06T00:00:00Z')
         expect(countConfidence(site({ source: src, provenance: taken('2026-12-06', m) }), r, midnight).score).toBeCloseTo(r.source[src] * r.method[m], 12)
@@ -132,9 +132,9 @@ describe('countConfidence', () => {
     expect(text(1e-10, { high: 1e-10 })).toBe('élevée (0 %)')
   })
 
-  it('propriété : un score sous le seuil d’au moins un milliardième en proportion ne l’atteint pas', () => {
+  it('propriété : un score sous le seuil d’au moins un milliardième en proportion ne l’atteint pas', async () => {
     const threshold = fc.double({ min: 1e-6, max: 1, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(threshold, fc.double({ min: 1e-12, max: 1, noNaN: true }), (high, gap) => {
         const r = { ...ONE, high, medium: 0, undatedFactor: high * (1 - gap) }
         expect(countConfidence(site(), r, NOW).level).toBe('moyenne')
@@ -144,9 +144,9 @@ describe('countConfidence', () => {
     )
   })
 
-  it('propriété : le pour cent affiché et le niveau s’accordent, pour des poids et des seuils en centièmes', () => {
+  it('propriété : le pour cent affiché et le niveau s’accordent, pour des poids et des seuils en centièmes', async () => {
     const cent = fc.integer({ min: 0, max: 100 })
-    fc.assert(
+    await fc.assert(
       fc.property(cent, cent, cent, cent, fc.boolean(), (a, b, other, medium, equal) => {
         // Half of the time, the threshold nearest to the score: often equal to it.
         const high = equal ? Math.round((a * b) / 100) : other

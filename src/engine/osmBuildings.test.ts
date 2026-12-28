@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { addContext, buildGroupNetwork, buildNetwork, mergeResponses } from './osm'
 
@@ -38,8 +38,8 @@ const levelsTag = fc.oneof(
 )
 
 describe('étages d’un immeuble OSM', () => {
-  it('propriété : la surface de plancher est finie, positive ou nulle', () => {
-    fc.assert(
+  it('propriété : la surface de plancher est finie, positive ou nulle', async () => {
+    await fc.assert(
       fc.property(anyBuilding, levelsTag, (building, levels) => {
         for (const b of netOf(building, levels).buildings) {
           expect(Number.isFinite(b.floorM2)).toBe(true)
@@ -70,18 +70,18 @@ describe('étages d’un immeuble OSM', () => {
     }
   })
 
-  it('propriété : à aire égale, tant que la surface reste finie, plus d’étages ne donne jamais une surface plus petite', () => {
+  it('propriété : à aire égale, tant que la surface reste finie, plus d’étages ne donne jamais une surface plus petite', async () => {
     const levels = fc.double({ min: 0, max: Number.MAX_VALUE / area / 2, minExcluded: true, noNaN: true })
-    fc.assert(
+    await fc.assert(
       fc.property(kept, levels, levels, (building, a, b) => {
         expect(floorM2(building, String(Math.min(a, b)))).toBeLessThanOrEqual(floorM2(building, String(Math.max(a, b))))
       }),
     )
   })
 
-  it('propriété : building:levels ne change que floorM2', () => {
+  it('propriété : building:levels ne change que floorM2', async () => {
     const rest = (building: string, levels?: string) => netOf(building, levels).buildings.map((b) => ({ ...b, floorM2: 0 }))
-    fc.assert(
+    await fc.assert(
       fc.property(anyBuilding, levelsTag, (building, levels) => {
         expect(rest(building, levels)).toEqual(rest(building))
       }),
@@ -99,8 +99,8 @@ describe('identifiants des immeubles importés', () => {
     expect(ids.toSorted((a, b) => a - b)).toEqual([...new Set(responses.flatMap((r) => r.elements.map((e) => e.id)))].sort((a, b) => a - b))
   }
 
-  it('propriété : un chemin répété ne donne qu’un immeuble par id, en secteur comme en groupe', () => {
-    fc.assert(
+  it('propriété : un chemin répété ne donne qu’un immeuble par id, en secteur comme en groupe', async () => {
+    await fc.assert(
       fc.property(response, response, (a, b) => {
         once(addContext(empty, a).buildings, [a])
         const group = buildGroupNetwork([{ elements: [] }, { elements: [] }], [bbox, east])

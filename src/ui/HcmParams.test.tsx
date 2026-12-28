@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { isValidElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -67,8 +67,8 @@ const adjust = fc.constantFrom<0 | 1>(0, 1)
 const UNDER: Gap = { criticalGapS: 1, followUpS: 10 }
 
 describe('avertissement sur un créneau critique sous la moitié du temps de suite', () => {
-  it('propriété : affiché sous un couple si et seulement si son créneau critique est sous la moitié de son temps de suite', () => {
-    fc.assert(
+  it('propriété : affiché sous un couple si et seulement si son créneau critique est sous la moitié de son temps de suite', async () => {
+    await fc.assert(
       fc.property(stopGaps, adjust, (gaps, on) => {
         const expected = MOVES.filter(([move]) => gaps[move].criticalGapS < gaps[move].followUpS / 2).map(([move]) => move)
         expect(warned(withHcm({ stopGaps: gaps, adjust: on }))).toEqual(expected)
@@ -107,8 +107,8 @@ function gapInputs(node: ReactNode, inRow = false): FieldProps[] {
 }
 
 describe('le couple sous la limite reste accepté', () => {
-  it('propriété : chaque champ enregistre sa valeur, même sous la limite', () => {
-    fc.assert(
+  it('propriété : chaque champ enregistre sa valeur, même sous la limite', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...MOVES), below, ([move], target) => {
         for (const [at, key] of (['criticalGapS', 'followUpS'] as const).entries()) {
           // The other value of the pair is already there: typing this one puts the pair below the limit.

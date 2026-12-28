@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { buildNetwork, type OverpassResponse } from './osm'
 import type { Network } from './types'
@@ -81,8 +81,8 @@ describe('a way of less than two distinct nodes', () => {
   const world = fc.record({ ...surroundings, shorts: fc.array(short, { minLength: 1, maxLength: 4 }) })
   type World = typeof world extends fc.Arbitrary<infer T> ? T : never
 
-  it('changes nothing in the imported network', () => {
-    fc.assert(
+  it('changes nothing in the imported network', async () => {
+    await fc.assert(
       fc.property(world, (w) => {
         const streets = waysOf(w.streets)
         const mixed = [...streets]
@@ -116,8 +116,8 @@ describe('a way the network refuses', () => {
   const world = fc.record({ ...surroundings, refused: fc.array(refused, { minLength: 1, maxLength: 4 }) })
   type World = typeof world extends fc.Arbitrary<infer T> ? T : never
 
-  it('changes nothing in the imported network', () => {
-    fc.assert(
+  it('changes nothing in the imported network', async () => {
+    await fc.assert(
       fc.property(world, (w) => {
         const streets = waysOf(w.streets)
         const mixed = [...streets]
@@ -136,8 +136,8 @@ describe('a way the network refuses', () => {
 })
 
 describe('where the streets are cut', () => {
-  it('cuts both streets at a node they share, even where one ends', () => {
-    fc.assert(
+  it('cuts both streets at a node they share, even where one ends', async () => {
+    await fc.assert(
       fc.property(streetList, (list) => {
         const net = buildNetwork({ elements: waysOf(list) }, wide)
         for (const a of list) {
@@ -150,11 +150,11 @@ describe('where the streets are cut', () => {
     )
   })
 
-  it('cuts a street at both passages through a node it crosses twice', () => {
+  it('cuts a street at both passages through a node it crosses twice', async () => {
     // Node 5 twice inside the way, with other nodes around and between the two passages.
     const other = fc.constantFrom(1, 2, 3, 4, 6, 7, 8, 9)
     const part = fc.array(other, { minLength: 1, maxLength: 3 })
-    fc.assert(
+    await fc.assert(
       fc.property(part, part, part, streetTags, (head, middle, tail, tags) => {
         const nodes = [...head, 5, ...middle, 5, ...tail]
         expectCutAt(buildNetwork({ elements: [way(1, nodes, tags)] }, wide), 1, nodes, 5)
@@ -163,7 +163,7 @@ describe('where the streets are cut', () => {
     )
   })
 
-  it('cuts a street where a way kept as a bike path touches it', () => {
+  it('cuts a street where a way kept as a bike path touches it', async () => {
     const path = fc.constantFrom<Record<string, string>>(
       { highway: 'cycleway' },
       { highway: 'footway', bicycle: 'yes' },
@@ -171,7 +171,7 @@ describe('where the streets are cut', () => {
       { highway: 'path', bicycle: 'yes' },
       { highway: 'path', bicycle: 'designated' },
     )
-    fc.assert(
+    await fc.assert(
       fc.property(streetList, streetNodes, path, (list, nodes, tags) => {
         const net = buildNetwork({ elements: [...waysOf(list), way(50, nodes, tags)] }, wide)
         for (const street of list) {
@@ -188,11 +188,11 @@ describe('where the streets are cut', () => {
       .flatMap((s) => s.coords.slice(1).map((c, i) => JSON.stringify([s.coords[i], c])))
       .sort()
 
-  it('keeps the geometry of each street, with or without the cuts another way adds', () => {
+  it('keeps the geometry of each street, with or without the cuts another way adds', async () => {
     /** `way`, with node 2 about 0.2 m from node 1 when `close`: a cut there leaves a very short piece. */
     const squeezed = (element: Element, close: boolean): Element =>
       element.type === 'way' && close ? { ...element, geometry: element.nodes.map((id) => (id === 2 ? { lon: place(1).lon + 0.000003, lat: place(1).lat } : place(id))) } : element
-    fc.assert(
+    await fc.assert(
       fc.property(streetList, streetNodes, fc.constantFrom(wide, narrow), fc.boolean(), (list, nodes, box, close) => {
         const streets = waysOf(list).map((w) => squeezed(w, close))
         const whole = buildNetwork({ elements: streets }, box)
@@ -203,9 +203,9 @@ describe('where the streets are cut', () => {
     )
   })
 
-  it('does not depend on the order of the ways', () => {
+  it('does not depend on the order of the ways', async () => {
     const shuffled = streetList.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length })))
-    fc.assert(
+    await fc.assert(
       fc.property(shuffled, fc.constantFrom(wide, narrow), ([list, other], box) => {
         const pieces = (l: typeof list) =>
           buildNetwork({ elements: waysOf(l) }, box)
@@ -234,8 +234,8 @@ describe('short pieces', () => {
     return new Set([...parent.keys()].map(root)).size
   }
 
-  it('propriété connexité : the pieces link what the ways link, however close their nodes', () => {
-    fc.assert(
+  it('propriété connexité : the pieces link what the ways link, however close their nodes', async () => {
+    await fc.assert(
       fc.property(offsets, closeStreets, (east, list) => {
         const at = (id: number) => ({ lon: -73.6 + east[id - 1], lat: 45.5 })
         const elements = list.map((nodes, i): Element => ({ type: 'way', id: i + 1, nodes, geometry: nodes.map(at), tags: { highway: 'residential' } }))

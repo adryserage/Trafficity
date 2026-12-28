@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { activityAtHour, DEFAULT_DEMAND, hourShare, type Zone } from './demand'
 import { clipOdMatrix, OD_MAX_ROWS, OD_MAX_TEXT_BYTES, OD_MAX_ZONES, odOverride, odTotals, overlaps, parseOdFile, placeZones, readSavedOd, ringBox, type OdMatrix, type OdRow } from './od'
@@ -409,13 +409,13 @@ describe('animation trips from an Origin-Destination matrix', () => {
     expect(drawnCovered / drawn).toBeCloseTo(tripsCovered / trips)
   })
 
-  it('propriété : à une heure de part positive, deux paires pèsent dans le même rapport que dans l’affectation', () => {
+  it('propriété : à une heure de part positive, deux paires pèsent dans le même rapport que dans l’affectation', async () => {
     const withEdge = simulate(input({ od: matrix() }))
     const value = (max: number) => fc.double({ min: 0.01, max, noNaN: true })
     const series = (max: number) => fc.array(value(max), { minLength: 24, maxLength: 24 })
     const pair = fc.nat({ max: withEdge.demand.zones.length ** 2 - 1 })
     const factor = fc.oneof(fc.constant(0), fc.double({ min: 0.1, max: 10, noNaN: true }))
-    fc.assert(
+    await fc.assert(
       fc.property(fc.boolean(), series(100), series(1), fc.integer({ min: 0, max: 23 }), pair, pair, factor, factor, (covered, hourlyProfile, outboundShare, hour, a, b, local, through) => {
         const { demand } = covered ? withEdge : base
         const p = { ...params, hourlyProfile, outboundShare }
@@ -475,10 +475,10 @@ describe('animation trips from an Origin-Destination matrix', () => {
       expect(sampleTrips(sim, zero, 8, 400).trips).toEqual([])
     })
 
-    it('propriété : les poids suivent la matrice, finis, quelles que soient ses lignes', () => {
+    it('propriété : les poids suivent la matrice, finis, quelles que soient ses lignes', async () => {
       const zone = fc.constantFrom<keyof typeof ZONES>('N', 'S', 'E')
       const rows = fc.array(fc.tuple(zone, zone, fc.constantFrom<OdRow['mode']>('carDriver', 'transit', 'walk'), fc.double({ min: 0, max: 500, noNaN: true })), { minLength: 1, maxLength: 5 })
-      fc.assert(
+      await fc.assert(
         fc.property(rows, (list) => {
           const sim = run(matrix(['N', 'S', 'E'], list.map(([o, d, mode, trips]) => row(o, d, 8, mode, trips))))
           expectMatrixWeights(sim)
@@ -740,8 +740,8 @@ describe('groupe : matrice sur une union de cases en L', () => {
 describe('boxes', () => {
   const finite = fc.double({ noNaN: true, noDefaultInfinity: true })
 
-  it('bounds every point of a ring, with a point on each side', () => {
-    fc.assert(
+  it('bounds every point of a ring, with a point on each side', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.tuple(finite, finite), { minLength: 1 }), (ring) => {
         const [w, s, e, n] = ringBox(ring)
         expect(ring.every(([x, y]) => x >= w && x <= e && y >= s && y <= n)).toBe(true)
@@ -750,12 +750,12 @@ describe('boxes', () => {
     )
   })
 
-  it('overlaps exactly when two boxes have a point in common, edges included, whatever their order', () => {
+  it('overlaps exactly when two boxes have a point in common, edges included, whatever their order', async () => {
     // Small integers make shared edges and corners frequent.
     const coordinate = fc.oneof(fc.integer({ min: -3, max: 3 }), finite)
     const side = fc.tuple(coordinate, coordinate).map(([a, b]) => (a <= b ? [a, b] : [b, a]))
     const box = fc.tuple(side, side).map(([[w, e], [s, n]]): Bbox => [w, s, e, n])
-    fc.assert(
+    await fc.assert(
       fc.property(box, box, (a, b) => {
         // If the two boxes share any point, they share the one at the larger of their west and of their south sides.
         const x = Math.max(a[0], b[0])
