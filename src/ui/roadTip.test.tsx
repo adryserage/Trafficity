@@ -12,6 +12,8 @@ vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
 
 const { Inspector } = await import('./Inspector')
 const { roadTip } = await import('./roadTip')
+const { applyTraffic } = await import('./roadLayer')
+const { approachService } = await import('../engine/service')
 const { useStore } = await import('../state/store')
 
 const network = buildNetwork(
@@ -76,6 +78,26 @@ describe('taux d’utilisation de la capacité', () => {
       { numRuns: 500 },
     )
     expect(thousands).toBeGreaterThan(0)
+  })
+
+  it('propriété : la couleur de la rue et le v/c de l’approche suivent le même taux, avec et sans camions', async () => {
+    const trucks = fc.oneof(fc.constant(0), fc.double({ min: 0.001, max: 500, noNaN: true }))
+    await fc.assert(
+      fc.property(street(trucks), fc.nat({ max: 23 }), fc.constantFrom(0, 1), fc.double({ min: 1, max: 100, noNaN: true }), (traffic, hour, slot, truckPce) => {
+        const run = { ...runOf(hour, slot, traffic), carControl: Uint8Array.of(1, 1), carControlDelay: Array.from({ length: 24 }, () => new Float32Array(2)) } as unknown as RunResult
+        const use = (run.car[hour][slot] + 2 * run.bus[hour][slot] + truckPce * run.truck[hour][slot]) / run.carCapacity[slot]
+        const color = (view: 'car' | 'los') => {
+          const lines: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: { slot } }] }
+          applyTraffic(lines, run, null, hour, view, truckPce)
+          return lines.features[0].properties!.c
+        }
+        expect(color('car')).toBeCloseTo(use, 9)
+        expect(approachService(run, hour, slot, truckPce)!.vc).toBeCloseTo(use, 9)
+        // Without delay, the level is A up to the capacity and F above it.
+        expect(color('los')).toBe(use > 1 ? 5 : 0)
+      }),
+      { numRuns: 500 },
+    )
   })
 
   it.each([

@@ -4,10 +4,15 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
-## Unreleased
+## 0.3.0 (2026-12-28)
+
+### Added
+
+- The application can be used with the keyboard alone: choose a square, a street or an intersection at the centre of the map, draw a street, move an intersection, change the view and the hour. The "Rues et intersections" list opens the card of a street or an intersection by name.
 
 ### Changed
 
+- On a wide screen, the card of a street or an intersection opens beside the map, and the chosen street stays in view.
 - The load of the streets stands out on the map of a sector. Buildings are neutral and take the colour of their kind when you zoom in, direction arrows show on the street you hover or select, and cycle lanes and tracks fade outside the "Vélos" tab.
 - In the left panel, a yellow button shows the next step: import the square, add a street, then open the report. Buttons of lesser weight, such as "Annuler" and "À propos", lose their border.
 - The interface uses five text sizes, and yellow only marks the selection and the main action. The application and the landing page share the same colours and the same sign before the name. `DESIGN.md` describes the whole.
@@ -16,7 +21,8 @@ Changes that users of Trafficity can see, version by version. Downloads are on t
 
 ### Fixed
 
-- The card of a street now counts trucks in the share of capacity used, and shows the same percentage as the popup on the map.
+- The card of a street, the colour of the streets and the volume over capacity (v/c) of the approaches now count trucks, like the traffic calculation. Some streets change colour, and an approach loaded above its capacity by its trucks goes to level F.
+- Removing a signal or the last stop sign of an intersection with the keyboard keeps the focus in its card.
 
 ## 0.2.0 (2026-12-26)
 

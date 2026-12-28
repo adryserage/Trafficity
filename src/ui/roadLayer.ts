@@ -2,7 +2,7 @@ import type { ExpressionSpecification, FilterSpecification } from 'maplibre-gl'
 import { bikeStress, ROAD_CLASSES } from '../engine/roadClasses'
 import type { ScenarioNetwork } from '../engine/graph'
 import { LANE_M, offsetPolyline } from '../engine/geo'
-import { approachService, DELAY_THRESHOLDS, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
+import { approachService, capacityUse, DELAY_THRESHOLDS, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
 import type { LngLat, RunResult } from '../engine/types'
 import type { MapView } from '../state/store'
 
@@ -103,7 +103,7 @@ export function metersExpression(prop: string, lat: number): ExpressionSpecifica
  * Writes this hour's numbers into the properties the map styles read:
  * `c` drives the colour and `w` the width, in the units of the chosen view.
  */
-export function applyTraffic(fc: GeoJSON.FeatureCollection, base: RunResult | null, scenario: RunResult | null, hour: number, view: MapView) {
+export function applyTraffic(fc: GeoJSON.FeatureCollection, base: RunResult | null, scenario: RunResult | null, hour: number, view: MapView, truckPce: number) {
   const shown = scenario ?? base
   for (const f of fc.features) {
     const p = f.properties!
@@ -115,12 +115,10 @@ export function applyTraffic(fc: GeoJSON.FeatureCollection, base: RunResult | nu
     }
     const car = shown.car[hour][slot] ?? 0
     switch (view) {
-      case 'car': {
-        const cap = shown.carCapacity[slot]
-        p.c = cap > 0 ? (car + 2 * (shown.bus[hour][slot] ?? 0)) / cap : 0
+      case 'car':
+        p.c = capacityUse(shown, hour, slot, truckPce) ?? 0
         p.w = car
         break
-      }
       case 'bike':
         p.c = shown.bike[hour][slot] ?? 0
         p.w = p.c
@@ -130,7 +128,7 @@ export function applyTraffic(fc: GeoJSON.FeatureCollection, base: RunResult | nu
         p.w = p.c * 60
         break
       case 'los': {
-        const a = approachService(shown, hour, slot)
+        const a = approachService(shown, hour, slot, truckPce)
         p.c = a ? SERVICE_LEVELS.indexOf(a.level) : -1
         p.w = car
         break

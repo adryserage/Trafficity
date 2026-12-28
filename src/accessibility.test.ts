@@ -329,6 +329,41 @@ describe('accessibilité dans le navigateur', () => {
     await page.context().close()
   })
 
+  it('garde le focus dans la fiche après le retrait d’un feu, puis du dernier arrêt', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    await aim(page, [LON0 + dLon + 3 * STEP, LAT0 + dLat + 3 * STEP])
+    await page.keyboard.press('Enter')
+    const card = page.getByRole('complementary', { name: 'Rangée 3 / Colonne 3' })
+    await focused(card)
+    const none = card.getByRole('radio', { name: 'Aucun panneau' })
+
+    // The signal leaves with its button: the focus goes to the control now chosen.
+    await tabTo(page, card.getByRole('button', { name: 'Retirer le feu' }))
+    await page.keyboard.press('Enter')
+    await focused(none)
+    expect(await none.isChecked()).toBe(true)
+
+    // One stop sign, removed by its button.
+    await page.keyboard.press('ArrowDown')
+    await focused(card.getByRole('radio', { name: 'Arrêt sur certaines approches' }))
+    await tabTo(page, card.getByRole('button', { name: /^Retirer/ }), 'Shift+Tab')
+    await page.keyboard.press('Enter')
+    await focused(none)
+
+    // The same sign, removed by its box, which leaves with the list of approaches.
+    await page.keyboard.press('ArrowDown')
+    await tabTo(page, card.getByRole('group', { name: 'Approches avec arrêt obligatoire' }).getByRole('checkbox', { checked: true }))
+    await page.keyboard.press('Space')
+    await focused(none)
+
+    // Not chosen again by an unrelated change: the focus the person moved stays where it is.
+    await tabTo(page, card.getByRole('button', { name: 'Déplacer l’intersection' }))
+    await settled(page, true)
+    expect(await isFocused(card.getByRole('button', { name: 'Déplacer l’intersection' }))).toBe(true)
+    await page.context().close()
+  })
+
   it('atteint au clavier le dernier de plus de 50 homonymes, dans les deux listes', { timeout: SLOW_MS }, async () => {
     const page = await openApp()
     await importCell(page)

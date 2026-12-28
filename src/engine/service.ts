@@ -25,7 +25,7 @@ export function levelOfService(delayS: number, controlType: ControlType, vc = 0)
 export interface ApproachService {
   slot: number
   control: ControlType
-  /** Vehicles per hour in passenger-car equivalents, buses included. */
+  /** Vehicles per hour in passenger-car equivalents, buses and trucks included. */
   volume: number
   vc: number
   delayS: number
@@ -40,31 +40,34 @@ export interface IntersectionService {
   level: ServiceLevel | null
 }
 
-/** Volume over capacity of one car link, buses and trucks included in passenger-car equivalents; null without capacity. */
+/** Vehicles per hour of one car link in passenger-car equivalents, as the engine counts them. */
+const pcuVolume = (run: RunResult, hour: number, slot: number, truckPce: number) =>
+  (run.car[hour][slot] ?? 0) + BUS_PCE * (run.bus[hour][slot] ?? 0) + truckPce * (run.truck[hour][slot] ?? 0)
+
+/** Volume over capacity of one car link; null without capacity. */
 export function capacityUse(run: RunResult, hour: number, slot: number, truckPce: number): number | null {
   const cap = run.carCapacity[slot]
   if (!(cap > 0)) return null
-  return ((run.car[hour][slot] ?? 0) + BUS_PCE * (run.bus[hour][slot] ?? 0) + truckPce * (run.truck[hour][slot] ?? 0)) / cap
+  return pcuVolume(run, hour, slot, truckPce) / cap
 }
 
 /** Service of one controlled approach (the car link ending in a signal or a stop sign), or null where there is none. */
-export function approachService(run: RunResult, hour: number, slot: number): ApproachService | null {
+export function approachService(run: RunResult, hour: number, slot: number, truckPce: number): ApproachService | null {
   const code = run.carControl[slot]
   if (code === undefined || code === CONTROL_CODE.none) return null
   const control: ControlType = code === CONTROL_CODE.signal ? 'signal' : 'stop'
-  const cap = run.carCapacity[slot]
-  const volume = (run.car[hour][slot] ?? 0) + BUS_PCE * (run.bus[hour][slot] ?? 0)
-  const vc = cap > 0 ? volume / cap : 0
+  const volume = pcuVolume(run, hour, slot, truckPce)
+  const vc = capacityUse(run, hour, slot, truckPce) ?? 0
   const delayS = run.carControlDelay[hour][slot]
   return { slot, control, volume, vc, delayS, level: levelOfService(delayS, control, vc) }
 }
 
 /** Service of every controlled approach arriving at `node`, and of the intersection when it has signals. */
-export function intersectionService(run: RunResult, hour: number, node: number): IntersectionService {
+export function intersectionService(run: RunResult, hour: number, node: number, truckPce: number): IntersectionService {
   const approaches: ApproachService[] = []
   for (let slot = 0; slot < run.nSlots; slot++) {
     if (run.carEndNode[slot] !== node) continue
-    const a = approachService(run, hour, slot)
+    const a = approachService(run, hour, slot, truckPce)
     if (a) approaches.push(a)
   }
   const signalized = approaches.length > 0 && approaches.every((a) => a.control === 'signal')

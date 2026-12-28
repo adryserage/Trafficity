@@ -4,10 +4,15 @@
 
 Les changements visibles pour les utilisateurs de Trafficity, version par version. Les téléchargements sont sur la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
-## Non publié
+## 0.3.0 (2026-12-28)
+
+### Ajouté
+
+- L'application s'utilise au clavier seul : choisir une case, une rue ou une intersection au centre de la carte, tracer une rue, déplacer une intersection, changer de vue et d'heure. La liste « Rues et intersections » ouvre la fiche d'une rue ou d'une intersection par son nom.
 
 ### Modifié
 
+- Sur un écran large, la fiche d'une rue ou d'une intersection s'ouvre à côté de la carte, et la rue choisie reste visible.
 - La charge des rues ressort sur la carte d'un secteur. Les immeubles sont neutres et prennent la couleur de leur type quand on zoome, les flèches de sens apparaissent sur la rue survolée ou sélectionnée, et les bandes et pistes cyclables pâlissent hors de l'onglet « Vélos ».
 - Dans le panneau de gauche, un bouton jaune montre l'étape suivante : importer la case, ajouter une rue, puis ouvrir le rapport. Les boutons moins importants, comme « Annuler » et « À propos », perdent leur bordure.
 - L'interface utilise cinq tailles de texte, et le jaune ne marque que la sélection et l'action principale. L'application et la page de présentation ont les mêmes couleurs et le même signe devant le nom. `DESIGN.fr.md` décrit l'ensemble.
@@ -16,7 +21,8 @@ Les changements visibles pour les utilisateurs de Trafficity, version par versio
 
 ### Corrigé
 
-- La fiche d’une rue compte maintenant les camions dans la part de capacité utilisée, et montre le même pourcentage que l’infobulle sur la carte.
+- La fiche d'une rue, la couleur des rues et le rapport volume sur capacité (v/c) des approches comptent maintenant les camions, comme le calcul du trafic. Certaines rues changent de couleur, et une approche que ses camions chargent au-delà de sa capacité passe au niveau F.
+- Au clavier, retirer un feu ou le dernier arrêt d'une intersection garde le focus dans sa fiche.
 
 ## 0.2.0 (2026-12-26)
 
