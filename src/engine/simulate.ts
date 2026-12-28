@@ -370,13 +370,14 @@ function slotControls(sim: Simulation): SlotControls {
   return c
 }
 
-/** Driving time on each car link, without the control delay: the animation makes vehicles wait at lights and stops itself. */
-function driveSeconds(sim: Simulation, params: DemandParams, hour: number, links: number[], speedFactor = 1): number[] {
+/** Gives the driving time on car links, without the control delay: the animation makes vehicles wait at lights and stops itself. */
+function driveTimes(sim: Simulation, params: DemandParams, hour: number): (links: number[], speedFactor?: number) => number[] {
   const { car, result } = sim
   const pcu = new Float64Array(car.nLinks)
   for (let l = 0; l < car.nLinks; l++) pcu[l] =
       (result.car[hour][car.slot[l]] ?? 0) + BUS_PCE * (result.bus[hour][car.slot[l]] ?? 0) + params.truckPce * (result.truck[hour][car.slot[l]] ?? 0)
-  return links.map((l) => Math.max(0.5, (sim.carLinkTimes[hour][l] - controlDelay(car, l, pcu)) * speedFactor))
+  const running = pcu.map((_, l) => sim.carLinkTimes[hour][l] - controlDelay(car, l, pcu))
+  return (links, speedFactor = 1) => links.map((l) => Math.max(0.5, running[l] * speedFactor))
 }
 
 /** Links of a line run end to end and back, on its own streets wherever it can; if its two ends are not joined, along the longest stretch its streets join. */
@@ -417,6 +418,9 @@ function lineLoop(sim: Simulation, router: Router, segIds: Set<number>): number[
   return thereAndBack(a, b, own)
 }
 
+/** The loop of each set of streets of a run, by its sorted streets: it does not depend on the hour. */
+const lineLoops = new WeakMap<Simulation, Map<string, number[]>>()
+
 /** One timetable, or one OSM line without timetable, and the relations that carry it (indices in `transitLines`). */
 interface ShownTimetable {
   group?: string
@@ -455,9 +459,11 @@ function busPools(net: ScenarioNetwork, lineSegments: number[][]): ShownTimetabl
  * `share` is the part of its passages a timetable keeps, by length. Twins on the same streets thus show the buses of one line at
  * their mean frequency; twins that share only some streets fall between that and their sum.
  */
-function busTrips(sim: Simulation, params: DemandParams, hour: number): SampledTrip[] {
+function busTrips(sim: Simulation, params: DemandParams, hour: number, driveSeconds: ReturnType<typeof driveTimes>): SampledTrip[] {
   const { car, net } = sim
   const router = new Router(car)
+  const loops = lineLoops.get(sim) ?? new Map<string, number[]>()
+  lineLoops.set(sim, loops)
   const lineSegments = busSegments(net)
   const trips: SampledTrip[] = []
   for (const pool of busPools(net, lineSegments)) {
@@ -472,10 +478,11 @@ function busTrips(sim: Simulation, params: DemandParams, hour: number): SampledT
     const paths = [...streets].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([key, segIds]) => {
       // A line on streets closed to cars gets no passage in the assignment: it is not shown either.
       if (![...segIds].some((id) => sim.result.bus[hour][id * 2] > 0 || sim.result.bus[hour][id * 2 + 1] > 0)) return []
-      const loop = lineLoop(sim, router, segIds)
+      const loop = loops.get(key) ?? lineLoop(sim, router, segIds)
+      loops.set(key, loop)
       // Empty only if every link of the line starts and ends at one node, which the import never builds: no vehicle without a slot.
       if (loop.length === 0) return []
-      const seconds = driveSeconds(sim, params, hour, loop, BUS_TIME_FACTOR)
+      const seconds = driveSeconds(loop, BUS_TIME_FACTOR)
       return [{ key, slots: loop.map((l) => car.slot[l]), seconds, roundTrip: seconds.reduce((x, y) => x + y, 0), buses: 0 }]
     })
     let routes = 0
@@ -563,7 +570,8 @@ export function sampleTrips(sim: Simulation, params: DemandParams, hour: number,
   const random = mulberry32(hour * 7919 + 17)
   const weights = tripWeights(demand, params, hour, result.calibrationFactors)
   const total = weights.length > 0 ? weights[weights.length - 1] : 0
-  const trips: SampledTrip[] = busTrips(sim, params, hour)
+  const driveSeconds = driveTimes(sim, params, hour)
+  const trips = busTrips(sim, params, hour, driveSeconds)
   // No pair to draw from: a draw on a total of 0 would take the first pair.
   if (total <= 0) return { trips, controls }
 
@@ -600,7 +608,7 @@ export function sampleTrips(sim: Simulation, params: DemandParams, hour: number,
     const path = pathTo(tree!, g, demand.zones[req.destination].node)
     if (!path || path.length === 0) continue
     const slots = path.map((l) => g.slot[l])
-    trips.push({ mode: req.mode, slots, seconds: req.mode !== 'bike' ? driveSeconds(sim, params, hour, path) : path.map((l) => costs[l]) })
+    trips.push({ mode: req.mode, slots, seconds: req.mode !== 'bike' ? driveSeconds(path) : path.map((l) => costs[l]) })
   }
   return { trips, controls }
 }

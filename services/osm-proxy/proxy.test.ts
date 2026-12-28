@@ -85,6 +85,17 @@ describe('osm-proxy', () => {
     expect(partial).toHaveBeenCalledTimes(2)
   })
 
+  it('answers 404 to a request target that is no URL', async () => {
+    const get = await start(upstreamOk(), { rateLimit: Infinity })
+    const target = fc.string({ unit: fc.constantFrom('/', ':', '[', ']', '@', '?', '%', '\\', '.', 'a', '0') }).map((rest) => `/${rest}`)
+    await fc.assert(
+      fc.property(target, async (path) => {
+        expect((await get(path)).status).toBe(404)
+      }),
+      { examples: [['//a:b'], ['//'], ['//[']] },
+    )
+  })
+
   it('refuses anything but one Quebec cell of the grid, without asking Overpass', async () => {
     const upstream = upstreamOk()
     const get = await start(upstream)

@@ -1,5 +1,5 @@
 import { isApproach } from './approach'
-import { distToSegment, LocalProjection, polylineLengthM } from './geo'
+import { CellGrid, distToSegment, inBox, inRing, LocalProjection, polylineLengthM, ringBox } from './geo'
 import { carryGtfs } from './gtfs'
 import { turnLanesFromTags } from './turnLanes'
 import { defaultSpeedKmh, parseHighway, parseTruckAccess, ROAD_CLASSES } from './roadClasses'
@@ -462,22 +462,14 @@ function parseElements(response: OverpassResponse, area: StudyArea, proj: LocalP
       }
     }
   }
+  // A sector has thousands of buildings and hundreds of zones: the box of a zone rules most of them out.
+  const boxed = out.zones.map((zone) => ({ zone, box: ringBox(zone.ring) }))
   for (const b of out.buildings) {
     if (b.kind !== 'other') continue
-    const zone = out.zones.find((z) => inRing(b.center, z.ring))
+    const zone = boxed.find((z) => inBox(b.center, z.box) && inRing(b.center, z.zone.ring))?.zone
     if (zone) b.landuse = zone.landuse
   }
   return out
-}
-
-function inRing(p: LngLat, ring: LngLat[]): boolean {
-  let hit = false
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i]
-    const [xj, yj] = ring[j]
-    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) hit = !hit
-  }
-  return hit
 }
 
 /** OSM bus stops that the GTFS import does not already hold (a feed stop within 30 m replaces the OSM one). */
@@ -857,27 +849,25 @@ const SNAP_CELL_M = 100
  * `reachM` around the point: every street under `reachM` is one of them. They keep their order in `streets`.
  */
 function streetFinder(streets: Segment[], proj: LocalProjection): (p: LngLat, reachM: number) => Segment | undefined {
-  const cells = new Map<string, number[]>()
-  const eachCell = (x0: number, x1: number, y0: number, y1: number, read: (key: string) => void) => {
+  const cells = new CellGrid()
+  const eachCell = (x0: number, x1: number, y0: number, y1: number, read: (cx: number, cy: number) => void) => {
     for (let cx = Math.floor(x0 / SNAP_CELL_M); cx <= Math.floor(x1 / SNAP_CELL_M); cx++) {
-      for (let cy = Math.floor(y0 / SNAP_CELL_M); cy <= Math.floor(y1 / SNAP_CELL_M); cy++) read(`${cx}:${cy}`)
+      for (let cy = Math.floor(y0 / SNAP_CELL_M); cy <= Math.floor(y1 / SNAP_CELL_M); cy++) read(cx, cy)
     }
   }
   streets.forEach((sg, i) => {
     for (let k = 1; k < sg.coords.length; k++) {
       const [a, b] = [sg.coords[k - 1], sg.coords[k]]
       const [ax, ay, bx, by] = [proj.x(a[0]), proj.y(a[1]), proj.x(b[0]), proj.y(b[1])]
-      eachCell(Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by), (key) => {
-        const filed = cells.get(key)
-        if (!filed) cells.set(key, [i])
-        else if (filed[filed.length - 1] !== i) filed.push(i)
+      eachCell(Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by), (cx, cy) => {
+        if (cells.get(cx, cy)?.at(-1) !== i) cells.add(cx, cy, i)
       })
     }
   })
   return (p, reachM) => {
     const [x, y] = [proj.x(p[0]), proj.y(p[1])]
     const around = new Set<number>()
-    eachCell(x - reachM, x + reachM, y - reachM, y + reachM, (key) => cells.get(key)?.forEach((i) => around.add(i)))
+    eachCell(x - reachM, x + reachM, y - reachM, y + reachM, (cx, cy) => cells.get(cx, cy)?.forEach((i) => around.add(i)))
     return nearestStreet(p, [...around].sort((a, b) => a - b).map((i) => streets[i]), reachM, proj)
   }
 }

@@ -1,4 +1,4 @@
-import { LocalProjection } from './geo'
+import { CellGrid, LocalProjection } from './geo'
 import type { Graph, ScenarioNetwork } from './graph'
 import { MinHeap } from './minHeap'
 import { ROAD_CLASSES } from './roadClasses'
@@ -39,7 +39,7 @@ export function frontageFinder(net: ScenarioNetwork, group: ArrayLike<number>): 
   const proj = new LocalProjection((w + e) / 2, (s + n) / 2)
   const pieces: { seg: number; group: number; x0: number; y0: number; x1: number; y1: number; startM: number; lengthM: number }[] = []
   const segLength = new Map<number, number>()
-  const buckets = new Map<string, number[]>()
+  const buckets = new CellGrid()
   // Pieces left out of the cells: too wide, or too far out to count cells. A far vertex then costs no more than another.
   const unfiled: number[] = []
   for (const sg of net.segments) {
@@ -63,16 +63,14 @@ export function frontageFinder(net: ScenarioNetwork, group: ArrayLike<number>): 
         continue
       }
       for (let cx = ax; cx <= bx; cx++) {
-        for (let cy = ay; cy <= by; cy++) {
-          const key = `${cx}:${cy}`
-          const bucket = buckets.get(key)
-          if (bucket) bucket.push(index)
-          else buckets.set(key, [index])
-        }
+        for (let cy = ay; cy <= by; cy++) buckets.add(cx, cy, index)
       }
     }
     segLength.set(sg.id, walked)
   }
+  /** The last search that read each piece: a piece filed in several cells is read once per search. */
+  const readBy = new Int32Array(pieces.length)
+  let searches = 0
   return (p, wanted = 1) => {
     const x = proj.x(p[0])
     const y = proj.y(p[1])
@@ -97,11 +95,11 @@ export function frontageFinder(net: ScenarioNetwork, group: ArrayLike<number>): 
         bestT = t
       }
     }
-    const seen = new Set<number>()
-    const visit = (key: string) => {
-      for (const i of buckets.get(key) ?? []) {
-        if (seen.has(i)) continue
-        seen.add(i)
+    searches++
+    const visit = (cx: number, cy: number) => {
+      for (const i of buckets.get(cx, cy) ?? []) {
+        if (readBy[i] === searches) continue
+        readBy[i] = searches
         consider(i)
       }
     }
@@ -114,7 +112,9 @@ export function frontageFinder(net: ScenarioNetwork, group: ArrayLike<number>): 
         break
       }
       for (let dx = -r; dx <= r; dx++) {
-        for (let dy = -r; dy <= r; dy++) if (Math.max(Math.abs(dx), Math.abs(dy)) === r) visit(`${cx + dx}:${cy + dy}`)
+        // Every cell of the two outer columns, the two ends of the others.
+        const step = Math.abs(dx) === r ? 1 : 2 * r
+        for (let dy = -r; dy <= r; dy += step) visit(cx + dx, cy + dy)
       }
       // Cells beyond ring r lie at least r cells from the place: stop once the best piece is nearer than that.
       if (best >= 0 && Math.sqrt(bestD2) <= r * CELL_M) break

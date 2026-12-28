@@ -1356,6 +1356,60 @@ describe('zip reader', () => {
   })
 })
 
+describe('zip reader, damaged archive', () => {
+  it('fails with a message in French, whatever the cut or the altered bytes, in both readers', async () => {
+    const zip = new Uint8Array(await zipOf({ 'stops.txt': 'stop_id,stop_lat,stop_lon\na,45.5,-73.6\n'.repeat(20), 'routes.txt': 'route_id\nr\n' }))
+    const message = /^(Archive zip abîmée|Ce fichier n’est pas une archive zip|Compression zip non prise en charge|Format ZIP64 non pris en charge|Il manque )/
+    const said = async (read: () => Promise<unknown>) => {
+      try {
+        await read()
+      } catch (error) {
+        expect((error as Error).message).toMatch(message)
+      }
+    }
+    const altered = fc.array(fc.tuple(fc.nat(zip.length - 1), fc.nat(255)), { maxLength: 4 })
+    await fc.assert(
+      fc.property(altered, fc.nat(zip.length), async (bytes, length) => {
+        const copy = zip.slice()
+        for (const [at, value] of bytes) copy[at] = value
+        for (const file of [copy, copy.slice(0, length), copy.slice(length)]) {
+          await said(() => readZipText(file.buffer, () => true))
+          await said(async () => {
+            const stream = zipTextStream(file.buffer, 'stops.txt')
+            if (!stream) throw new Error('Il manque stops.txt')
+            await new Response(stream.pipeThrough(new TextEncoderStream())).text()
+          })
+        }
+      }),
+      // The deflated data of the first entry starts after its header: an invalid block type there.
+      { examples: [[[[39, 0xff]], 0]] },
+    )
+  })
+})
+
+describe('zip reader, altered directory', () => {
+  it('never reads the text of an entry from a wrong place, compressed or not', async () => {
+    for (const method of [0, 8] as const) {
+      const zip = await zipOf({ 'stops.txt': 'stop_id,stop_lat,stop_lon\na,45.5,-73.6\n' }, () => method)
+      const directory = new DataView(zip).getUint32(zip.byteLength - 6, true)
+      await fc.assert(
+        fc.property(fc.integer({ min: 1, max: zip.byteLength }), async (start) => {
+          const altered = zip.slice(0)
+          new DataView(altered).setUint32(directory + 42, start, true)
+          await expect(readZipText(altered, () => true)).rejects.toThrow('Archive zip abîmée')
+        }),
+        { examples: [[5]] },
+      )
+    }
+  })
+
+  it('says that ZIP64 is not supported, rather than asking for another download', async () => {
+    const zip = await zipOf({ 'stops.txt': 'stop_id\n' })
+    new DataView(zip).setUint32(zip.byteLength - 6, 0xffffffff, true)
+    await expect(readZipText(zip, () => true)).rejects.toThrow('ZIP64')
+  })
+})
+
 describe('zip reader, duplicate base names', () => {
   /** The text of one entry through the streaming reader, null when the archive has no such name. */
   const streamed = async (zip: ArrayBuffer, name: string) => {

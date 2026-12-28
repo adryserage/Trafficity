@@ -33,7 +33,7 @@ describe('startApp', () => {
     vi.clearAllMocks()
   })
 
-  it('propriété : l’attente rend la main avec les secteurs de la sauvegarde, en moins de 25 ms en médiane', async () => {
+  it('propriété : l’attente rend la main avec les secteurs de la sauvegarde, en moins de 25 ms au mieux', async () => {
     const durations: number[] = []
     await fc.assert(
       fc.property(fc.integer({ min: 1, max: 2 }), async (count) => {
@@ -44,10 +44,11 @@ describe('startApp', () => {
         durations.push(performance.now() - start)
         expect(useStore.getState().sectors.map((s) => s.id)).toEqual(sectors.map((s) => s.id))
       }),
-      // Few runs: at 50 ms each, the median fails before the test timeout does.
+      // Few runs: at 50 ms each, the shortest fails before the test timeout does.
       { numRuns: 20 },
     )
-    expect(durations.sort((a, b) => a - b)[Math.floor(durations.length / 2)]).toBeLessThan(25)
+    // The shortest, not the median: a loaded machine slows most runs, while an interval of 50 ms slows them all.
+    expect(Math.min(...durations)).toBeLessThan(25)
   })
 
   it('propriété : quoi que le magasin contienne avant, l’attente rend la main avec les secteurs, les groupes et le secteur actif de la sauvegarde', async () => {

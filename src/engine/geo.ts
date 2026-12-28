@@ -59,15 +59,67 @@ export class LocalProjection {
 
 /** Metres from a point to the segment a-b. */
 export function distToSegment(p: LngLat, a: LngLat, b: LngLat, proj: LocalProjection): number {
-  const [px, py, ax, ay, bx, by] = [proj.x(p[0]), proj.y(p[1]), proj.x(a[0]), proj.y(a[1]), proj.x(b[0]), proj.y(b[1])]
+  const px = proj.x(p[0])
+  const py = proj.y(p[1])
+  const ax = proj.x(a[0])
+  const ay = proj.y(a[1])
+  const bx = proj.x(b[0])
+  const by = proj.y(b[1])
   const len2 = (bx - ax) ** 2 + (by - ay) ** 2
   const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len2))
   return Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay)))
 }
 
+/** West, south, east, north. */
+export type Box = [number, number, number, number]
+
+/** West, south, east and north of a ring. */
+export function ringBox(ring: LngLat[]): Box {
+  const box: Box = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const [x, y] of ring) {
+    box[0] = Math.min(box[0], x)
+    box[1] = Math.min(box[1], y)
+    box[2] = Math.max(box[2], x)
+    box[3] = Math.max(box[3], y)
+  }
+  return box
+}
+
+/** Whether two boxes have a point in common, edges included. */
+export const overlaps = (a: Box, b: Box) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+export const inBox = (p: LngLat, b: Box) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]
+
+/** Whether a point is inside a ring. */
+export function inRing(p: LngLat, ring: LngLat[]): boolean {
+  let hit = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i]
+    const [xj, yj] = ring[j]
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) hit = !hit
+  }
+  return hit
+}
+
+/** Indexes filed by the cells of a uniform grid. Cells are numbers, never text: a search reads thousands of them. */
+export class CellGrid {
+  private readonly columns = new Map<number, Map<number, number[]>>()
+
+  get(cx: number, cy: number): number[] | undefined {
+    return this.columns.get(cx)?.get(cy)
+  }
+
+  add(cx: number, cy: number, index: number) {
+    let column = this.columns.get(cx)
+    if (!column) this.columns.set(cx, (column = new Map()))
+    const cell = column.get(cy)
+    if (cell) cell.push(index)
+    else column.set(cy, [index])
+  }
+}
+
 /** Uniform grid over points for nearest-neighbour lookups within a radius. */
 export class PointIndex {
-  private readonly cells = new Map<string, number[]>()
+  private readonly cells = new CellGrid()
   private readonly xs: Float64Array
   private readonly ys: Float64Array
   private readonly proj: LocalProjection
@@ -83,15 +135,8 @@ export class PointIndex {
       const y = proj.y(lat)
       this.xs[i] = x
       this.ys[i] = y
-      const key = this.key(Math.floor(x / cellM), Math.floor(y / cellM))
-      const bucket = this.cells.get(key)
-      if (bucket) bucket.push(i)
-      else this.cells.set(key, [i])
+      this.cells.add(Math.floor(x / cellM), Math.floor(y / cellM), i)
     })
-  }
-
-  private key(cx: number, cy: number): string {
-    return `${cx}:${cy}`
   }
 
   /** All points within `radiusM`, nearest first. */
@@ -104,7 +149,7 @@ export class PointIndex {
     const found: { index: number; distanceM: number }[] = []
     for (let dx = -reach; dx <= reach; dx++) {
       for (let dy = -reach; dy <= reach; dy++) {
-        for (const i of this.cells.get(this.key(cx + dx, cy + dy)) ?? []) {
+        for (const i of this.cells.get(cx + dx, cy + dy) ?? []) {
           const d = Math.hypot(this.xs[i] - x, this.ys[i] - y)
           if (d <= radiusM) found.push({ index: i, distanceM: d })
         }
@@ -124,7 +169,7 @@ export class PointIndex {
     let bestD2 = radiusM * radiusM
     for (let dx = -reach; dx <= reach; dx++) {
       for (let dy = -reach; dy <= reach; dy++) {
-        const bucket = this.cells.get(this.key(cx + dx, cy + dy))
+        const bucket = this.cells.get(cx + dx, cy + dy)
         if (!bucket) continue
         for (const i of bucket) {
           const d2 = (this.xs[i] - x) ** 2 + (this.ys[i] - y) ** 2

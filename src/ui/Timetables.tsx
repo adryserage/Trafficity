@@ -1,3 +1,4 @@
+import { FileInput } from './FileInput'
 import { Upload } from './icons'
 import { useRef } from 'react'
 import { localDateOf } from '../engine/localDate'
@@ -25,7 +26,7 @@ export function Timetables() {
         <button disabled={busy} onClick={() => file.current?.click()}>
           <Upload size={16} strokeWidth={1.75} aria-hidden="true" /> Fichier GTFS (.zip) {gtfs && <span className="count">{gtfs.matched + gtfs.created}</span>}
         </button>
-        <input ref={file} type="file" accept=".zip,application/zip" hidden onChange={(e) => e.target.files?.[0] && void loadGtfsFile(e.target.files[0])} />
+        <FileInput ref={file} accept=".zip,application/zip" onFile={(f) => void loadGtfsFile(f)} />
       </div>
       <p className="note">
         Téléchargez le zip sur la page officielle de la société, puis importez-le.{' '}

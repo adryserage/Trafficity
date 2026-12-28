@@ -253,13 +253,13 @@ export function modeShares(params: DemandParams, minutes: Record<PersonMode, num
   // A time cost that overflows is held at the largest number: -Infinity minus -Infinity would be NaN.
   const utility = (m: PersonMode) =>
     Number.isFinite(minutes[m]) ? params.modeConstants[m] - Math.min(Number.MAX_VALUE, params.timeWeightPerMin * minutes[m]) : -Infinity
-  const best = Math.max(utility('car'), utility('bike'), utility('transit'))
+  const [uCar, uBike, uTransit] = [utility('car'), utility('bike'), utility('transit')]
+  const best = Math.max(uCar, uBike, uTransit)
   if (best === -Infinity) return { car: 0, bike: 0, transit: 0 }
   // Only the gaps between utilities set the shares. Counted from the best one, the exponentials neither all vanish nor overflow.
-  const u = (m: PersonMode) => Math.exp(utility(m) - best)
-  const car = u('car')
-  const bike = u('bike')
-  const transit = u('transit')
+  const car = Math.exp(uCar - best)
+  const bike = Math.exp(uBike - best)
+  const transit = Math.exp(uTransit - best)
   const total = car + bike + transit
   return { car: car / total, bike: bike / total, transit: transit / total }
 }

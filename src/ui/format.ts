@@ -28,8 +28,6 @@ export function signed(delta: number, digits = 0): string {
 /** Name shown for a street; OpenStreetMap leaves some without one. */
 export const streetName = (sg: { name: string; roadClass: RoadClass }) => sg.name || (sg.roadClass === 'cycleway' ? 'Piste cyclable' : 'Rue sans nom')
 
-export const hourLabel = (h: number) => `${h} h`
-
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 
 /** Escapes text coming from OpenStreetMap or count files before it goes into popup HTML. */
