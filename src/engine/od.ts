@@ -1,5 +1,5 @@
 import { DEFAULT_DEMAND, type Zone } from './demand'
-import { haversineM } from './geo'
+import { haversineM, inBox, inRing, overlaps, ringBox, type Box } from './geo'
 import { inStudyArea, type StudyArea } from './studyArea'
 import type { LngLat } from './types'
 
@@ -130,34 +130,6 @@ export function readSavedOd(value: unknown): OdMatrix {
   if (value.dropped !== undefined) od.dropped = readDropped(value.dropped, new Set(od.zones.map((z) => z.id)))
   if (savedBytes(od) > OD_MAX_SAVED_BYTES) throw new Error('plus de 5 Mo')
   return od
-}
-
-type Box = [number, number, number, number]
-
-/** West, south, east and north of a ring. */
-export function ringBox(ring: LngLat[]): Box {
-  const box: Box = [Infinity, Infinity, -Infinity, -Infinity]
-  for (const [x, y] of ring) {
-    box[0] = Math.min(box[0], x)
-    box[1] = Math.min(box[1], y)
-    box[2] = Math.max(box[2], x)
-    box[3] = Math.max(box[3], y)
-  }
-  return box
-}
-
-/** Whether two boxes have a point in common, edges included. */
-export const overlaps = (a: Box, b: Box) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
-const inBox = (p: LngLat, b: Box) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]
-
-function inRing(p: LngLat, ring: LngLat[]): boolean {
-  let hit = false
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i]
-    const [xj, yj] = ring[j]
-    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) hit = !hit
-  }
-  return hit
 }
 
 /** Area centroid of a closed ring; the mean of its points when it has no area. */

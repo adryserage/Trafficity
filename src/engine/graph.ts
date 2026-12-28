@@ -823,12 +823,6 @@ export function connectivity(g: Graph, seed: number): { reached: Uint8Array; rea
   return { reached: reach(true), reaching: reach(false) }
 }
 
-/** Nodes that can both reach and be reached from `seed`: the routable core of the network. */
-export function stronglyConnectedWith(g: Graph, seed: number): Uint8Array {
-  const { reached, reaching } = connectivity(g, seed)
-  return reached.map((f, i) => f & reaching[i])
-}
-
 /** The node with the most car links: almost always inside the main connected part of the network. */
 export function hubNode(g: Graph): number {
   const degree = new Int32Array(g.nNodes)

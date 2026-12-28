@@ -244,9 +244,10 @@ export function createProxy(config: ProxyConfig, { fetch: upstream = globalThis.
     }
     const error = (status: number, message: string, extra?: Record<string, string>) => send(status, JSON.stringify({ error: message }), undefined, extra)
 
-    const url = new URL(req.url ?? '/', 'http://proxy')
-    const route = url.pathname
-    if (route !== '/api/cell' && route !== '/api/status' && route !== '/api/timestamp' && !(route === '/api/gtfs' && gtfs)) return error(404, 'Introuvable.')
+    // `//a:b` and the like are valid request targets that `URL` refuses.
+    const url = URL.parse(req.url ?? '/', 'http://proxy')
+    const route = url?.pathname
+    if (!url || (route !== '/api/cell' && route !== '/api/status' && route !== '/api/timestamp' && !(route === '/api/gtfs' && gtfs))) return error(404, 'Introuvable.')
     const viaRelay = fromRelay(req.headers['x-trafficity-relais'], config.relaisSecret)
     if (config.relaisSecret !== '' && !viaRelay) return error(403, 'Accès réservé au relais.')
     const relayed = req.headers['x-trafficity-client-ip']

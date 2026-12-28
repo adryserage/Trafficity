@@ -1,3 +1,4 @@
+import { FileInput } from './FileInput'
 import { Upload } from './icons'
 import { useRef } from 'react'
 import { loadCommunityCounts, loadCsvCounts, loadMontrealCounts, loadMtmdVolumes, loadSignalPlans } from '../state/actions'
@@ -34,7 +35,7 @@ export function RealData() {
         <button disabled={busy} onClick={() => file.current?.click()}>
           <Upload size={16} strokeWidth={1.75} aria-hidden="true" /> Fichier CSV {bySource('csv') > 0 && <span className="count">{bySource('csv')}</span>}
         </button>
-        <input ref={file} type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && void loadCsvCounts(e.target.files[0])} />
+        <FileInput ref={file} accept=".csv,text/csv" onFile={(f) => void loadCsvCounts(f)} />
       </div>
       <details>
         <summary>Format du fichier CSV de comptages</summary>
@@ -45,17 +46,7 @@ export function RealData() {
         <button disabled={busy} onClick={() => plans.current?.click()}>
           <Upload size={16} strokeWidth={1.75} aria-hidden="true" /> Importer des plans de feux (CSV)
         </button>
-        <input
-          ref={plans}
-          type="file"
-          accept=".csv,text/csv"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            e.target.value = ''
-            if (f) void loadSignalPlans(f)
-          }}
-        />
+        <FileInput ref={plans} accept=".csv,text/csv" onFile={(f) => void loadSignalPlans(f)} />
       </div>
       <details>
         <summary>Format des plans de feux</summary>

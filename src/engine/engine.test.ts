@@ -930,6 +930,14 @@ describe('day simulation', () => {
     for (const l of minor) expect(g.capacity[l]).toBeLessThan(450)
   })
 
+  it('animates an hour the same way whatever the hours shown before it', () => {
+    for (const hour of [3, 8, 17]) {
+      sampleTrips(base, params, 12, 400)
+      // A copy of the run has none of its bus loops kept.
+      expect(sampleTrips(base, params, hour, 400)).toEqual(sampleTrips({ ...base }, params, hour, 400))
+    }
+  })
+
   it('animates trips along consecutive slots, with buses on their line and the signal phases', () => {
     const { trips, controls } = sampleTrips(base, params, 8, 400)
     expect(trips.length).toBeGreaterThan(20)

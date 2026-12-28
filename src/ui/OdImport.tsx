@@ -6,6 +6,7 @@ import { referenceZones } from '../engine/simulate'
 import { loadOdFile, removeOd } from '../state/actions'
 import { activeSector, useStore } from '../state/store'
 import { fmt, fmt1 } from './format'
+import { FileInput } from './FileInput'
 import { Upload } from './icons'
 
 const SHOWN_PURPOSES = 10
@@ -34,17 +35,7 @@ export function OdImport() {
         <button disabled={busy} onClick={() => file.current?.click()}>
           <Upload size={16} strokeWidth={1.75} aria-hidden="true" /> {od ? 'Remplacer la matrice (JSON)' : 'Importer une matrice (JSON)'}
         </button>
-        <input
-          ref={file}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            e.target.value = ''
-            if (f) void loadOdFile(f)
-          }}
-        />
+        <FileInput ref={file} accept=".json,application/json" onFile={(f) => void loadOdFile(f)} />
       </div>
       <details>
         <summary>Format de la matrice</summary>

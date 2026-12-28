@@ -3,7 +3,8 @@
 // the hidden sheet `donnees_matrices_plates`: one row per key `origin_destination_mode_purpose_period` (codes of its sheet
 // `dico`) with the weighted trips in the column `pond`. Origins and destinations are survey sectors (four digits) or totals.
 import { WEEKDAY_PROFILE } from '../demand'
-import { OD_MAX_ROWS, OD_MAX_TEXT_BYTES, OD_MAX_ZONES, overlaps, ringBox, type OdMatrix, type OdMode, type OdRow, type OdZone } from '../od'
+import { overlaps, ringBox } from '../geo'
+import { OD_MAX_ROWS, OD_MAX_TEXT_BYTES, OD_MAX_ZONES, type OdMatrix, type OdMode, type OdRow, type OdZone } from '../od'
 import type { Bbox } from '../overpassQueries'
 import { readZipText, zipTextStream } from '../zip'
 

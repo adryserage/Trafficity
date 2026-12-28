@@ -354,26 +354,6 @@ details.panel-section[open] summary {
   color: var(--error-ink);
 }
 
-.spinner {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--line-strong);
-  border-top-color: var(--ink);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.status .spinner + * {
-  flex: 1;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
 .picked {
   display: grid;
   gap: 8px;
@@ -1003,7 +983,6 @@ details.panel-section[open] summary {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner,
   .progress span.indeterminate {
     animation: none;
   }

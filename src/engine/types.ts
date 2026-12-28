@@ -14,7 +14,6 @@ export const MODES: Mode[] = ['car', 'bike', 'transit', 'truck']
 
 /** The modes people choose between. Trucks carry goods, so they follow their own demand and are not part of the choice. */
 export type PersonMode = Exclude<Mode, 'truck'>
-export const PERSON_MODES: PersonMode[] = ['car', 'bike', 'transit']
 
 /** Heavy trucks on a segment: `banned` (hgv=no or a weight limit), `route` (a designated truck route, preferred), or `allowed`. */
 export type TruckAccess = 'allowed' | 'banned' | 'route'
