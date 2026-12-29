@@ -281,3 +281,24 @@ describe('action principale du panneau', () => {
     expect(primaries()).toEqual(expected)
   })
 })
+
+describe('avis du projet enregistré illisible', () => {
+  const initialState = { ...state }
+  afterEach(() => {
+    Object.assign(state, initialState)
+  })
+
+  it('propose d’enregistrer une copie ou de fermer, aussi pendant un travail', () => {
+    for (const job of [{ kind: 'idle' }, { kind: 'busy', label: 'Import', share: null }]) {
+      Object.assign(state, { unreadable: true, job })
+      const html = renderToStaticMarkup(<JobStatus />)
+      expect(html).toMatch(/<div class="status error" role="alert"><span>Le projet enregistré dans ce navigateur n’a pas pu être lu\.<\/span>/)
+      expect(html).toContain('>Enregistrer une copie</button>')
+      expect(html).toContain('>Fermer</button>')
+    }
+  })
+
+  it('n’apparaît pas quand le projet enregistré a été lu', () => {
+    expect(renderToStaticMarkup(<JobStatus />)).not.toContain('Enregistrer une copie')
+  })
+})

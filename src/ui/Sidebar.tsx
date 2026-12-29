@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
-import { loadContext, openProject, resetProject, saveProject, simulateAllSectors } from '../state/actions'
+import { loadContext, openProject, resetProject, saveProject, saveUnreadable, simulateAllSectors } from '../state/actions'
 import { checkForUpdate } from '../state/updater'
 import { activeRun, activeSector, useStore, type SidebarTab } from '../state/store'
 import { isDemo } from '../state/demo'
@@ -145,9 +145,17 @@ export function JobStatus() {
   const run = useStore(activeRun)
   const activeId = useStore((s) => s.activeId)
   const failedContext = useStore((s) => activeSector(s)?.contextFailed === true)
+  const unreadable = useStore((s) => s.unreadable)
   const set = useStore((s) => s.set)
   return (
     <>
+      {unreadable && (
+        <div className="status error" role="alert">
+          <span>Le projet enregistré dans ce navigateur n’a pas pu être lu.</span>
+          <button className="link" onClick={() => void saveUnreadable()}>Enregistrer une copie</button>
+          <button className="link" onClick={() => set({ unreadable: false })}>Fermer</button>
+        </div>
+      )}
       {job.kind === 'busy' && <Progress label={job.label} share={job.share} />}
       {job.kind === 'failed' && (
         <div className="status error" role="alert">
