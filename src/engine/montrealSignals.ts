@@ -26,6 +26,7 @@ export function parseMontrealSignals(json: unknown, bbox: Bbox): LngLat[] {
   const [w, s, e, n] = bbox
   const out: LngLat[] = []
   for (const r of records) {
+    if (!r) continue
     if (r.PERMANENT_OU_TEMPORAIRE === 'Temporaire') continue
     const lon = Number(r.Longitude)
     const lat = Number(r.Latitude)

@@ -56,7 +56,9 @@ function proxySource(base: string): GtfsSource {
   return {
     label: 'serveur OpenStreetMap du projet',
     async cell(tile, signal) {
-      const response = await fetch(`${base}/api/gtfs?bbox=${tileBbox(tile).join(',')}`, { signal })
+      const response = await fetch(`${base}/api/gtfs?bbox=${tileBbox(tile).join(',')}`, { signal }).catch(() => {
+        throw new Error('serveur injoignable.')
+      })
       if (!response.ok) throw new Error(`le serveur a répondu ${response.status}.`)
       const format = response.headers.get(GTFS_FORMAT_HEADER)
       if (format !== String(GTFS_FORMAT)) {
@@ -66,7 +68,8 @@ function proxySource(base: string): GtfsSource {
       try {
         value = JSON.parse(await readCapped(response, GTFS_CELL_MAX_BYTES))
       } catch (error) {
-        if (error instanceof SyntaxError) throw new Error('réponse illisible.')
+        // A body cut on the way gives the browser's own `TypeError`, in English.
+        if (error instanceof SyntaxError || error instanceof TypeError) throw new Error('réponse illisible.')
         throw error
       }
       const cell = parseGtfsCell(value)

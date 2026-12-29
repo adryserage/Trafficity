@@ -124,7 +124,8 @@ describe('source du proxy', () => {
     ['réponse illisible', answer('{"format":1,'), /illisible/],
     ['parseGtfsCell en erreur', answer({ ...CELL, agencies: [{ ...CELL.agencies[0], fileDate: 'hier' }] }), /date invalide pour stm/],
     ['autre case', answer({ ...CELL, cell: '1:1' }), /autre case/],
-    ['réseau coupé', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))), /Failed to fetch/],
+    ['réseau coupé', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))), / : serveur injoignable\.$/],
+    ['corps coupé', vi.fn(async () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }), { headers: { [GTFS_FORMAT_HEADER]: '1' } })), / : réponse illisible\.$/],
   ])('échec : %s laisse la fréquence par défaut avec une note, et l’import réussit', async (_, fetcher, message) => {
     vi.stubEnv('VITE_OSM_PROXY_URL', 'https://proxy.example')
     vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).includes('/api/gtfs') ? fetcher() : { ok: false, status: 503 })))
