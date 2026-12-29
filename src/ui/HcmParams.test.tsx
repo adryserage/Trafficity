@@ -15,6 +15,7 @@ vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
 
 const { HcmParams } = await import('./HcmParams')
+const { NumberInput } = await import('./NumberInput')
 const { useStore } = await import('../state/store')
 
 // A server render reads the store's initial state (zustand's getServerSnapshot), so the assumptions go there.
@@ -96,13 +97,13 @@ describe('avertissement sur un créneau critique sous la moitié du temps de sui
   })
 })
 
-type FieldProps = { value?: number; onChange: (e: { target: { valueAsNumber: number } }) => void }
+type FieldProps = { value?: number; onValue: (value: number) => void }
 
-/** Props of the `<input>` elements of every `field-row`, in order: critical gap then follow-up time of each movement. */
+/** Props of the `<NumberInput>` elements of every `field-row`, in order: critical gap then follow-up time of each movement. */
 function gapInputs(node: ReactNode, inRow = false): FieldProps[] {
   if (Array.isArray(node)) return node.flatMap((n) => gapInputs(n, inRow))
   if (!isValidElement<{ children?: ReactNode; className?: string }>(node)) return []
-  if (node.type === 'input') return inRow ? [node.props as unknown as FieldProps] : []
+  if (node.type === NumberInput) return inRow ? [node.props as unknown as FieldProps] : []
   return gapInputs(node.props.children, inRow || node.props.className === 'field-row')
 }
 
@@ -119,7 +120,7 @@ describe('le couple sous la limite reste accepté', () => {
           let panel: ReactNode = null
           const Probe = () => (panel = HcmParams())
           renderToStaticMarkup(<Probe />)
-          gapInputs(panel)[MOVES.findIndex(([m]) => m === move) * 2 + at].onChange({ target: { valueAsNumber: target[key] } })
+          gapInputs(panel)[MOVES.findIndex(([m]) => m === move) * 2 + at].onValue(target[key])
           expect(saved).toEqual([target])
         }
       }),

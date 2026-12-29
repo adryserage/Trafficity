@@ -33,6 +33,31 @@ describe('startApp', () => {
     vi.clearAllMocks()
   })
 
+  it('says once that the automatic save fails, again after a save that worked, and that the saved project cannot be read', async () => {
+    const notice = () => {
+      const { job } = useStore.getState()
+      return job.kind === 'failed' ? job.message : null
+    }
+    const save = async () => {
+      useStore.setState({ job: { kind: 'idle' }, calibrate: !useStore.getState().calibrate })
+      vi.mocked(window.setTimeout).mock.calls.filter(([, ms]) => ms === 800).forEach(([run]) => (run as () => void)())
+      vi.mocked(window.setTimeout).mockClear()
+      await new Promise((resolve) => setTimeout(resolve))
+      return notice()
+    }
+    idb.get.mockRejectedValueOnce(new Error('refused'))
+    startApp()
+    await vi.waitFor(() => expect(notice()).toContain('n’a pas pu être lu'), { interval: 1 })
+    idb.set.mockRejectedValue(new Error('QuotaExceededError'))
+    expect(await save()).toContain('L’enregistrement automatique dans ce navigateur a échoué')
+    expect(await save()).toBeNull()
+    idb.set.mockResolvedValue(undefined)
+    expect(await save()).toBeNull()
+    idb.set.mockRejectedValue(new Error('QuotaExceededError'))
+    expect(await save()).toContain('a échoué')
+    idb.set.mockReset()
+  })
+
   it('propriété : l’attente rend la main avec les secteurs de la sauvegarde, en moins de 25 ms au mieux', async () => {
     const durations: number[] = []
     await fc.assert(

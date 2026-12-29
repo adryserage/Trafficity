@@ -1,5 +1,6 @@
 import { useStore } from '../state/store'
 import { DEFAULT_IDM, IDM_SOURCE, type IdmParams } from './idm'
+import { NumberInput } from './NumberInput'
 
 interface Field {
   key: 'timeHeadwayS' | 'maxAccel' | 'comfortDecel' | 'minGapM' | 'delta'
@@ -35,15 +36,7 @@ export function IdmSettings() {
       {FIELDS.map(({ key, label, min, max, step }) => (
         <label key={key} className="field">
           {label}
-          <input
-            type="number"
-            min={min}
-            max={max}
-            step={step}
-            value={idm[key]}
-            disabled={!idm.enabled}
-            onChange={(e) => e.target.valueAsNumber >= min && e.target.valueAsNumber <= max && update({ [key]: e.target.valueAsNumber })}
-          />
+          <NumberInput min={min} max={max} step={step} value={idm[key]} disabled={!idm.enabled} onValue={(v) => update({ [key]: v })} />
         </label>
       ))}
       <button className="quiet" disabled={!idm.enabled} onClick={() => set({ idm: { ...DEFAULT_IDM, enabled: true } })}>

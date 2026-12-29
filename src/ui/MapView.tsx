@@ -2,14 +2,14 @@ import * as maplibregl from 'maplibre-gl'
 import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { MAP_STYLE_URL } from '../config'
-import { applyEdits, nextRef, signalInternalSegments, type ScenarioNetwork } from '../engine/graph'
+import { nextRef, signalInternalSegments, type ScenarioNetwork } from '../engine/graph'
 import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type LngLat } from '../engine/types'
 import { simulationClient } from '../sim/client'
 import { toggleGroupTile } from '../state/actions'
 import { groupsEnabled, groupTiles } from '../state/group'
-import { activeRun, activeSector, useStore, type Anchor, type Selection } from '../state/store'
+import { activeRun, activeSector, scenarioNetwork, useStore, type Anchor, type Selection } from '../state/store'
 import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
 import { applyTraffic, arrowFilter, bikeOpacity, buildingColorExpression, CLOSE_ZOOM, colorExpression, curbOffsetM, metersExpression, offsetExpression, PATH_COLOR, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
@@ -76,7 +76,7 @@ export function MapView() {
   const drawing = useStore((s) => s.draft !== null)
   const tool = useStore((s) => s.tool)
 
-  const net: ScenarioNetwork | null = useMemo(() => (sector ? applyEdits(sector.network, sector.edits) : null), [sector])
+  const net: ScenarioNetwork | null = sector && scenarioNetwork(sector)
 
   useEffect(() => {
     const map = new maplibregl.Map({ container: container.current!, style: MAP_STYLE_URL, center: MONTREAL, zoom: 13, attributionControl: { compact: false }, locale: LOCALE })
@@ -398,7 +398,7 @@ export function MapView() {
         void toggleGroupTile(clicked.sectorId)
       }
       if (clicked.kind !== 'inside' || !current) return
-      const scenario = applyEdits(current.network, current.edits)
+      const scenario = scenarioNetwork(current)
       if (s.tool === 'moveNode' && s.pendingNode !== null) {
         s.addEdit({ kind: 'moveNode', node: scenario.nodeRefs[s.pendingNode], lon: point[0], lat: point[1] })
         s.set({ tool: 'select', pendingNode: null, selection: { kind: 'node', id: s.pendingNode } })
@@ -422,7 +422,7 @@ export function MapView() {
           if (s.tool === 'addStop') s.addEdit(stopOnApproach(scenario, node, handle.properties.segId as number))
           else s.addEdit({ kind: 'signal', node: ref, cycleS: DEFAULT_CYCLE_S, mainGreenShare: DEFAULT_MAIN_GREEN })
           const after = activeSector(useStore.getState())!
-          s.set({ tool: 'select', selection: { kind: 'node', id: applyEdits(after.network, after.edits).nodeRefs.indexOf(ref) } })
+          s.set({ tool: 'select', selection: { kind: 'node', id: scenarioNetwork(after).nodeRefs.indexOf(ref) } })
           return
         }
         if (s.tool === 'addStop') return
@@ -440,7 +440,7 @@ export function MapView() {
         if (anchor.kind === 'cut') s.addEdit({ kind: 'node', ref, lon: point[0], lat: point[1], onSeg: anchor.segRef })
         s.addEdit({ kind: 'signal', node: ref, cycleS: DEFAULT_CYCLE_S, mainGreenShare: DEFAULT_MAIN_GREEN })
         const after = activeSector(useStore.getState())!
-        const net = applyEdits(after.network, after.edits)
+        const net = scenarioNetwork(after)
         s.set({ tool: 'select', selection: { kind: 'node', id: net.nodeRefs.indexOf(ref) } })
         return
       }
@@ -604,6 +604,19 @@ export function MapView() {
     map.setPaintProperty('bike-marks', 'icon-opacity', bikeOpacity(view))
   }, [view, mapReady])
 
+  // Signs and pedestrian crossings: they depend on the network, not on what is selected.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !net) return
+    controlFeatures.current = approachSigns(net)
+    source(map, 'controls')?.setData({ type: 'FeatureCollection', features: controlFeatures.current })
+  }, [net, mapReady])
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !net) return
+    source(map, 'crossings')?.setData({ type: 'FeatureCollection', features: showCrossings ? crossingFeatures(net.crossings, net.segments) : [] })
+  }, [net, mapReady, showCrossings])
+
   // Selection highlights.
   useEffect(() => {
     const map = mapRef.current
@@ -617,9 +630,6 @@ export function MapView() {
       'rgba(30,42,48,0.25)',
     ])
     if (!net) return
-    controlFeatures.current = approachSigns(net)
-    source(map, 'controls')?.setData({ type: 'FeatureCollection', features: controlFeatures.current })
-    source(map, 'crossings')?.setData({ type: 'FeatureCollection', features: showCrossings ? crossingFeatures(net.crossings, net.segments) : [] })
     source(map, 'signals')?.setData({
       type: 'FeatureCollection',
       features: shownSignals(net).map((sp) => {
@@ -636,7 +646,7 @@ export function MapView() {
         }
       }),
     })
-  }, [selection, net, mapReady, showCrossings])
+  }, [selection, net, mapReady])
 
   // Keeps the selected element in the part of the map left free. Not on `net`: a change must not move the map.
   useEffect(() => {
@@ -793,7 +803,7 @@ function finishReshape(via: LngLat[]) {
   const s = useStore.getState()
   const sector = activeSector(s)
   if (!sector || s.reshapeSeg === null) return
-  const net = applyEdits(sector.network, sector.edits)
+  const net = scenarioNetwork(sector)
   const sg = net.segments.find((x) => x.ref === s.reshapeSeg)
   if (sg && via.length > 1) {
     const start = sg.coords[0]
@@ -823,7 +833,7 @@ function finishRoad(end: Anchor) {
   const segId = ref
   s.addEdit({ kind: 'add', segId, from, to, via: s.draft.via, roadClass: 'residential', lanes: 1, speedKmh: 40 })
   const after = activeSector(useStore.getState())!
-  const net = applyEdits(after.network, after.edits)
+  const net = scenarioNetwork(after)
   const index = net.segments.findIndex((sg) => sg.ref === segId)
   useStore.setState({ draft: null, tool: 'select', selection: index === -1 ? null : { kind: 'segment', id: index } })
 }

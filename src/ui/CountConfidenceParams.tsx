@@ -3,6 +3,7 @@ import { decimalComma } from '../engine/decimal'
 import { DEFAULT_DEMAND } from '../engine/demand'
 import { useStore } from '../state/store'
 import { confidenceLimits, confidenceValue, withConfidenceValue } from './assumptions'
+import { NumberInput } from './NumberInput'
 
 /** The rule that gives each count its confidence, every number of it editable. */
 export function CountConfidenceParams() {
@@ -20,18 +21,10 @@ export function CountConfidenceParams() {
       {Object.entries(CONFIDENCE_LABELS).map(([path, label]) => {
         const value = confidenceValue(rule, path)
         const byDefault = confidenceValue(DEFAULT_DEMAND.countConfidence, path)
-        const { min, max } = confidenceLimits(path)
         return (
           <label key={path} className="field">
             {label}
-            <input
-              type="number"
-              min={min}
-              max={max}
-              step={path === 'halfLifeYears' ? 0.5 : 0.05}
-              value={value}
-              onChange={(e) => Number.isFinite(e.target.valueAsNumber) && update(path, e.target.valueAsNumber)}
-            />
+            <NumberInput {...confidenceLimits(path)} step={path === 'halfLifeYears' ? 0.5 : 0.05} value={value} onValue={(v) => update(path, v)} />
             <span className="note">
               Par défaut : {decimalComma(byDefault)}{' '}
               {value !== byDefault && (

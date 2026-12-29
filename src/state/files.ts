@@ -30,12 +30,12 @@ export async function openProjectFile(): Promise<Project | null> {
     const path = await open({ multiple: false, filters: FILTERS })
     return path ? parseProject(await readTextFile(path)) : null
   }
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const input = Object.assign(document.createElement('input'), { type: 'file', accept: `.${PROJECT_FILE_EXTENSION},application/json` })
     input.onchange = () => {
       const file = input.files?.[0]
       if (!file) return resolve(null)
-      file.text().then((text) => resolve(parseProject(text)), reject)
+      resolve(file.text().then(parseProject))
     }
     input.oncancel = () => resolve(null)
     input.click()

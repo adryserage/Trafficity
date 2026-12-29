@@ -1,13 +1,13 @@
 import { X } from './icons'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { applyEdits, defaultSignal, MAX_LEFT_PHASE, SIGNAL_LOST_S, type ScenarioNetwork } from '../engine/graph'
+import { useEffect, useRef, useState } from 'react'
+import { defaultSignal, MAX_LEFT_PHASE, SIGNAL_LOST_S, type ScenarioNetwork } from '../engine/graph'
 import { BIKE_INFRA, ROAD_CLASSES } from '../engine/roadClasses'
 import { turnLanesOf } from '../engine/turnLanes'
 import type { BikeInfra, Direction, ParkingSide, RunResult, Segment } from '../engine/types'
 import { RIGHT_ON_RED_RED_SHARE, LEFT_CRITICAL_GAP_S, LEFT_FOLLOW_UP_S } from '../engine/assign'
 import { MONTREAL_GRID_ROTATION_DEG } from '../engine/counts'
 import { onIslandOfMontreal, rightOnRedDefault } from '../engine/rules'
-import { activeRun, activeSector, useStore } from '../state/store'
+import { activeRun, activeSector, scenarioNetwork, useStore } from '../state/store'
 import { capacityUse, DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
 import { focusFirst, focusLost, mapCanvas } from './focus'
 import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE, streetName } from './format'
@@ -26,7 +26,7 @@ export function Inspector() {
   const run = useStore(activeRun)
   const hour = useStore((s) => s.hour)
   const set = useStore((s) => s.set)
-  const net = useMemo(() => (sector ? applyEdits(sector.network, sector.edits) : null), [sector])
+  const net = sector && scenarioNetwork(sector)
   const card = useRef<HTMLElement>(null)
   /** What had the focus when the card opened; null while the card is closed. */
   const origin = useRef<Element | null>(null)
@@ -207,7 +207,7 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
           <input
             type="text"
             defaultValue={sg.name}
-            key={sg.ref}
+            key={`${sg.ref}:${sg.name}`}
             placeholder="Rue sans nom"
             onBlur={(e) => e.target.value !== sg.name && addEdit({ kind: 'rename', segId: sg.ref, name: e.target.value.trim() })}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
