@@ -237,7 +237,7 @@ describe('section des horaires d’autobus', () => {
     const scope = capability.permissions.flatMap((p) => (typeof p !== 'string' && p.identifier === 'opener:allow-open-url' ? p.allow.map((a) => a.url) : []))
     // The scope is a list of globs: a special character of an address goes in brackets, to match only itself.
     const exact = links.map((url) => url.replace(/[?*[]/g, '[$&]'))
-    expect(scope.toSorted()).toEqual([...exact, 'https://github.com/adryserage/Trafficity/releases/*', 'https://www.openstreetmap.org/note/new?*'].toSorted())
+    expect(scope.toSorted()).toEqual([...exact, 'https://github.com/adryserage/Trafficity/releases/*', 'https://adryserage.github.io/Trafficity/', 'https://www.openstreetmap.org/note/new?*'].toSorted())
   })
 })
 

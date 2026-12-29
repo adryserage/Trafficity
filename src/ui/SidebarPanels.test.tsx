@@ -150,7 +150,7 @@ const { params } = initialState
 const newer = { kind: 'newer', version: '0.3.0', url: 'https://github.com/adryserage/Trafficity/releases/tag/v0.3.0' }
 /** The local states of the project bar and of the About section, in order: section open, version, update, browser that did not open. */
 const about = (update: unknown = null, openFailed = false) => [true, '0.2.0', update, openFailed]
-const ABOUT_OPEN = { 'Tout réinitialiser': ['Tout réinitialiser', '# À propos', 'Fermer'] }
+const ABOUT_OPEN = { 'Tout réinitialiser': ['Tout réinitialiser', '# À propos', 'Fermer', 'lien Voir la présentation de Trafficity'] }
 /**
  * States that show other controls: what they put in the store, then the lines of the inventory they change.
  * Last, for the two things the store does not hold: `desktop` marks the window as the desktop app, `local` gives the local states.
