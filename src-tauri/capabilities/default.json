@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Fenêtre principale : boîtes de dialogue natives, lecture ou écriture des fichiers choisis par l'utilisateur, ouverture dans le navigateur des pages de release du dépôt public, de la page de nouvelle note d'OpenStreetMap et des pages officielles des horaires GTFS.",
+  "description": "Fenêtre principale : boîtes de dialogue natives, lecture ou écriture des fichiers choisis par l'utilisateur, ouverture dans le navigateur des pages de release du dépôt public, du site de présentation, de la page de nouvelle note d'OpenStreetMap et des pages officielles des horaires GTFS.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -15,6 +15,7 @@
     "fs:allow-write-text-file",
     { "identifier": "opener:allow-open-url", "allow": [
       { "url": "https://github.com/adryserage/Trafficity/releases/*" },
+      { "url": "https://adryserage.github.io/Trafficity/" },
       { "url": "https://www.openstreetmap.org/note/new?*" },
       { "url": "https://www.stm.info/a-propos/documents-donnees/donnees-ouvertes" },
       { "url": "https://www.rtcquebec.ca/donnees-ouvertes" },

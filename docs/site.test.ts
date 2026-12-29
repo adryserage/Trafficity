@@ -56,5 +56,7 @@ describe('l’application', () => {
     expect(property(html, 'og:url')).toBe(APP)
     expect(one(html, /<noscript>([\s\S]+?)<\/noscript>/g)).toContain(`href="${SITE}"`)
     expect(read('src/ui/About.tsx')).toContain(`href="${SITE}"`)
+    // The desktop application opens only the addresses of this list.
+    expect(read('src-tauri/capabilities/default.json')).toContain(`{ "url": "${SITE}" }`)
   })
 })
