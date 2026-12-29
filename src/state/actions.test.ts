@@ -1,5 +1,5 @@
 import * as fc from 'fast-check'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const fetchCell = vi.fn(async () => {
   throw new Error('réseau coupé')
@@ -107,9 +107,9 @@ describe('notices written during a job: groups removed, saves and openings that 
     'calibration failed': ['panne'],
     'counts read': [],
     'counts unreadable': ['panne'],
-    'montreal failed': ['panne'],
+    'montreal failed': ['Le service Données Montréal est injoignable. Vérifiez votre connexion.'],
     'mtmd empty': [NO_MTMD],
-    'mtmd failed': ['panne'],
+    'mtmd failed': ['Le service du Ministère est injoignable. Vérifiez votre connexion.'],
     'gtfs read': [],
     'gtfs failed': ['panne'],
     'od read': [],
@@ -555,6 +555,8 @@ describe('fichier de comptages sans rien à lire', () => {
     ['format de Montréal, rien dans le secteur', montreal, /aucune intersection dans ce secteur/],
   ])('%s : refusé avec un message, et les comptages en place restent', async (_, text, message) => {
     vi.resetModules()
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
+    onTestFinished(() => void vi.unstubAllGlobals())
     const { loadCsvCounts } = await import('./actions')
     const { useStore } = await import('./store')
     const sites = [{ id: 'csv:1', source: 'csv' }, { id: 'montreal:1', source: 'montreal' }]
