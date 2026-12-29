@@ -13,6 +13,7 @@ const inBbox = ([w, s, e, n]: Bbox, lon: number, lat: number) => lon >= w && lon
 
 /** Splits one CSV line, honouring double-quoted fields. */
 export function splitCsvLine(line: string, separator = ','): string[] {
+  if (!line.includes('"')) return line.split(separator)
   const out: string[] = []
   let field = ''
   let quoted = false
@@ -103,12 +104,14 @@ export function parseMontrealCounts(text: string, bbox: Bbox | null): CountSite[
     turns: Record<string, number[]>
     /** For each mode and hour, the quarters that have a row of that mode. */
     quarters: Record<Mode, Set<number>[]>
-    /** Hour, quarter and Code_Banque of each counted row. */
-    seen: Set<string>
+    /** Hour, quarter and Code_Banque of each counted row, as one number. */
+    seen: Set<number>
     /** Hours where one of them came twice. */
     duplicated: Set<number>
   }
   const campaigns = new Map<string, Campaign>()
+  // The rows of a campaign follow each other in the file: the last one found saves most of the lookups.
+  let campaign: Campaign | undefined
   const noQuarters = () => Array.from({ length: 24 }, () => new Set<number>())
   // Code_Banque, Heure and Minute each have their own check below; a row may stop before the name.
   const required = [c.ref, c.intersection, c.date, c.lon, c.lat, ...c.movements]
@@ -134,11 +137,10 @@ export function parseMontrealCounts(text: string, bbox: Bbox | null): CountSite[
     if (!mode && code !== MONTREAL_PEDESTRIANS) continue
     const ref = row[c.ref].trim()
     const date = row[c.date].trim()
-    // JSON keeps two different triplets apart, whatever their cells hold.
-    const id = JSON.stringify([ref, intersection, date])
-    let campaign = campaigns.get(id)
-    if (!campaign) {
-      campaign = {
+    if (!campaign || campaign.ref !== ref || campaign.intersection !== intersection || campaign.date !== date) {
+      // JSON keeps two different triplets apart, whatever their cells hold.
+      const id = JSON.stringify([ref, intersection, date])
+      campaign = campaigns.get(id) ?? {
         ref,
         intersection,
         name: '',
@@ -164,17 +166,18 @@ export function parseMontrealCounts(text: string, bbox: Bbox | null): CountSite[
     }
     if (!mode) continue
     campaign.quarters[mode][hour].add(minute)
-    const key = `${hour} ${minute} ${code}`
+    // `code` is a key of MONTREAL_MODE here, a whole number under 100.
+    const key = (hour * 60 + minute) * 100 + Number(code)
     if (campaign.seen.has(key)) campaign.duplicated.add(hour)
     campaign.seen.add(key)
-    c.movements.forEach((m, k) => {
+    for (const [k, m] of c.movements.entries()) {
       const value = Number(row[m])
       // A cell that is negative or above `Number.MAX_SAFE_INTEGER` counts for 0, like an unreadable one: the other movements of the row stay.
       // The upper bound keeps the sums and their GEH finite.
       const count = value > 0 && value <= Number.MAX_SAFE_INTEGER ? value : 0
       campaign.totals[mode][hour] += count
       if (mode === 'car') campaign.turns[MONTREAL_MOVEMENTS[k]][hour] += count
-    })
+    }
   }
 
   // The first text that differs decides. Two campaigns of one intersection differ by their reference or their Date cell, so the file order never does.
@@ -271,11 +274,16 @@ function sectionName(properties: MtmdFeature['properties']): string {
   return start && end ? `${start} jusqu'à ${end}` : start || end || 'Section MTMD'
 }
 
+/** The features of the service's answer that draw a line. Throws a message fit for the user when the answer is not a list of features. */
+function mtmdLines(geojson: { features: MtmdFeature[] }): (MtmdFeature & { geometry: NonNullable<MtmdFeature['geometry']> })[] {
+  if (!Array.isArray(geojson?.features)) throw new Error('La réponse du service du Ministère n’a pas le format attendu.')
+  return geojson.features.filter((f): f is ReturnType<typeof mtmdLines>[number] => Boolean(f?.properties) && Array.isArray(f.geometry?.coordinates))
+}
+
 /** Ministère des Transports et de la Mobilité durable, DJMA per road section (both directions). One site per id: the first usable copy. */
 export function parseMtmdSections(geojson: { features: MtmdFeature[] }): CountSite[] {
   const sites = new Map<string, CountSite>()
-  for (const f of geojson.features) {
-    if (!f.geometry) continue
+  for (const f of mtmdLines(geojson)) {
     const djma = latestDjma(f.properties)
     if (!djma) continue
     const parts = sectionParts(f.geometry)
@@ -305,9 +313,9 @@ export function parseMtmdSections(geojson: { features: MtmdFeature[] }): CountSi
  */
 export function parseMtmdEdgeSections(geojson: { features: MtmdFeature[] }): EdgeSection[] {
   const sections = new Map<string, EdgeSection>()
-  for (const f of geojson.features) {
-    const djma = f.geometry ? latestDjma(f.properties) : null
-    if (!f.geometry || !djma) continue
+  for (const f of mtmdLines(geojson)) {
+    const djma = latestDjma(f.properties)
+    if (!djma) continue
     const lines = sectionParts(f.geometry)
     if (!lines.length) continue
     const id = sectionId(f, lines)
@@ -365,9 +373,11 @@ export function matchEdgeSection(sections: EdgeSection[], at: LngLat, headingDeg
 
 export const pick = (header: string[], names: string[]) => header.findIndex((h) => names.includes(h.toLowerCase()))
 
-/** Generic counts: one row per location, hour and mode. Columns lat, lon, heure, vehicules; optional nom, type (noeud ou segment), mode (auto, velo, bus, camion), date (AAAA or AAAA-MM-JJ, the oldest of the location). */
+/** Generic counts: one row per location, hour and mode. Columns lat, lon, heure, vehicules; optional nom, type (noeud ou segment), mode (auto, velo, bus, camion), date (AAAA or AAAA-MM-JJ, the oldest of the location). Between semicolons, a decimal comma is read as a point. */
 export function parseGenericCounts(text: string): CountSite[] {
-  const { header, rows } = csvRows(text)
+  const { header, rows, separator } = csvRows(text)
+  // Between commas, « 1,234 » in quotes can be a thousand: it stays unreadable.
+  const decimal = (cell?: string) => num(separator === ';' ? cell?.replace(',', '.') : cell)
   const lat = pick(header, ['lat', 'latitude'])
   const lon = pick(header, ['lon', 'lng', 'long', 'longitude'])
   const hour = pick(header, ['heure', 'hour', 'h'])
@@ -390,10 +400,10 @@ export function parseGenericCounts(text: string): CountSite[] {
   /** Oldest date of each location, as written. A year sorts before its days, so a year alone wins over them: the count may be older than they say. */
   const dates = new Map<string, string>()
   for (const row of rows) {
-    const la = num(row[lat])
-    const lo = num(row[lon])
-    const h = Math.floor(num(row[hour]))
-    const v = num(row[count])
+    const la = decimal(row[lat])
+    const lo = decimal(row[lon])
+    const h = Math.floor(decimal(row[hour]))
+    const v = decimal(row[count])
     // The upper bound on the count keeps the sums and their GEH finite. NaN fails both comparisons.
     // The position is checked as read: `90.000001` would round to a possible key.
     if (!inBbox(WORLD, lo, la) || !(h >= 0 && h < 24) || !(v >= 0 && v <= Number.MAX_SAFE_INTEGER)) continue

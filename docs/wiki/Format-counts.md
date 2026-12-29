@@ -16,7 +16,7 @@ lat,lon,heure,vehicules,nom,type,mode,date
 
 ## Columns
 
-Column names are case-insensitive. The separator is a comma or a semicolon.
+Column names are case-insensitive. The separator is a comma or a semicolon. With the semicolon, a decimal comma is accepted (`45,5231`).
 
 | Column | Required | Content | Other accepted names |
 | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ Column names are case-insensitive. The separator is a comma or a semicolon.
 - A row with a latitude outside -90 to 90 or a longitude outside -180 to 180 is ignored. The limits themselves are accepted.
 - A row with a vehicle count that is negative or above 9007199254740991 is ignored.
 - If a required column is missing, the file is refused with the list of expected columns.
+- A file without any readable row is refused. The counts already loaded stay.
 - Each location is attached to the nearest node or link, within 60 m. A location farther away is not compared.
 
 ## Comparison with the model

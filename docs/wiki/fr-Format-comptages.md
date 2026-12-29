@@ -16,7 +16,7 @@ lat,lon,heure,vehicules,nom,type,mode,date
 
 ## Colonnes
 
-Les noms de colonnes ne tiennent pas compte des majuscules. Le séparateur est la virgule ou le point-virgule.
+Les noms de colonnes ne tiennent pas compte des majuscules. Le séparateur est la virgule ou le point-virgule. Avec le point-virgule, la virgule décimale est acceptée (`45,5231`).
 
 | Colonne | Obligatoire | Contenu | Autres noms acceptés |
 | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ Les noms de colonnes ne tiennent pas compte des majuscules. Le séparateur est l
 - Une ligne à la latitude hors de -90 à 90 ou à la longitude hors de -180 à 180 est ignorée. Les bornes elles-mêmes sont acceptées.
 - Une ligne au nombre de véhicules négatif ou supérieur à 9007199254740991 est ignorée.
 - S'il manque une colonne obligatoire, le fichier est refusé avec la liste des colonnes attendues.
+- Un fichier sans aucune ligne lisible est refusé. Les comptages déjà chargés restent.
 - Chaque lieu est rattaché au nœud ou au tronçon le plus proche, à moins de 60 m. Un lieu plus loin n'est pas comparé.
 
 ## Comparaison avec le modèle

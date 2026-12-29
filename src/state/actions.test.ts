@@ -298,7 +298,7 @@ describe('loadEdgeSections', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503 })))
     expect(await loadEdgeSections([-73.6, 45.7, -73.59, 45.71])).toEqual({ sections: null, warning: expect.stringContaining('Débits du MTMD non chargés') })
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
-    expect((await loadEdgeSections([-73.6, 45.7, -73.59, 45.71])).warning).toContain('Failed to fetch')
+    expect((await loadEdgeSections([-73.6, 45.7, -73.59, 45.71])).warning).toMatch(/ : Le service du Ministère est injoignable\. Vérifiez votre connexion\.$/)
     vi.unstubAllGlobals()
   })
 
@@ -419,6 +419,9 @@ describe('services read at import (Montréal signals, MTMD sections)', () => {
         expect(result.warning === null).toBe(loaded(result as never))
         expect(result.warning === null).toBe(behaviour === 'ok')
         if (behaviour === 'silent' || behaviour === 'stalledBody') expect(result.warning).toContain('pas de réponse en')
+        // The browser's own texts are in English, and two notices in a row need the period between them.
+        if (behaviour === 'reject') expect(result.warning).toMatch(/ est injoignable\. Vérifiez votre connexion\.$/)
+        if (behaviour === 'badBody') expect(result.warning).toMatch(/ a envoyé une réponse illisible\. Réessayez plus tard\.$/)
       }),
       { numRuns: 60 },
     )
@@ -531,6 +534,8 @@ describe('counts downloaded on request (Montréal counts, MTMD volumes)', () => 
             expect(job.kind).toBe('failed')
             if (effective === 'empty') expect(job.message).toMatch(loader === 'montreal' ? /aucune intersection/ : /Aucune route du Ministère/)
             if (effective === 'http') expect(job.message).toContain('503')
+            if (effective === 'reject') expect(job.message).toContain('est injoignable')
+            if (effective === 'badBody') expect(job.message).toContain('réponse illisible')
             if (effective === 'silent' || effective === 'stalledBody') expect(job.message).toContain('pas de réponse en 0.02 s')
           }
           // Only a file that parsed stays in the Montréal cache; an empty answer is a valid file.
@@ -539,6 +544,25 @@ describe('counts downloaded on request (Montréal counts, MTMD volumes)', () => 
       }),
       { numRuns: 40 },
     )
+  })
+})
+
+describe('fichier de comptages sans rien à lire', () => {
+  const montreal = 'Id_Reference,Id_Intersection,Nom_Intersection,Date,Heure,Minute,Code_Banque,Longitude,Latitude,NBLT,NBT,NBRT,SBLT,SBT,SBRT,EBLT,EBT,EBRT,WBLT,WBT,WBRT'
+  it.each([
+    ['aucune ligne lisible', 'lat,lon,heure,vehicules\nx,y,7,412', /Aucune ligne lisible/],
+    ['titres seuls', 'lat,lon,heure,vehicules', /Aucune ligne lisible/],
+    ['format de Montréal, rien dans le secteur', montreal, /aucune intersection dans ce secteur/],
+  ])('%s : refusé avec un message, et les comptages en place restent', async (_, text, message) => {
+    vi.resetModules()
+    const { loadCsvCounts } = await import('./actions')
+    const { useStore } = await import('./store')
+    const sites = [{ id: 'csv:1', source: 'csv' }, { id: 'montreal:1', source: 'montreal' }]
+    const network = { bbox: [-73.61, 45.49, -73.59, 45.51], nodes: [], segments: [], signals: [], buildings: [], contextLoaded: true, activityPoints: [] }
+    useStore.setState({ sectors: [{ id: 's1', name: 'S', tile: { x: 0, y: 0 }, network, edits: [], sites }], activeId: 's1', neighborRing: false, job: { kind: 'idle' } } as never)
+    await loadCsvCounts(new File([text], 'comptages.csv'))
+    expect(useStore.getState().job).toEqual({ kind: 'failed', message: expect.stringMatching(message) })
+    expect(useStore.getState().sectors[0].sites).toEqual(sites)
   })
 })
 

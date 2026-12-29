@@ -3152,3 +3152,28 @@ describe('calage : facteur de repli des heures sans facteur, sans DJMA', () => {
     )
   })
 })
+
+describe('CSV de comptages : virgule décimale', () => {
+  it('entre points-virgules, une virgule décimale se lit comme un point', () => {
+    const withDots = 'lat;lon;heure;vehicules;nom\n45.5231;-73.5812;7;412.5;Rachel, coin Saint-Hubert'
+    const [site] = parseGenericCounts(withDots.replace('45.5231;-73.5812;7;412.5', '45,5231;-73,5812;7;412,5'))
+    expect(site).toMatchObject({ lat: 45.5231, lon: -73.5812, name: 'Rachel, coin Saint-Hubert' })
+    expect(site.hourly.car?.[7]).toBe(412.5)
+    expect([site]).toEqual(parseGenericCounts(withDots))
+  })
+
+  it('entre virgules, « 1,234 » reste illisible : ce peut être un millier', () => {
+    expect(parseGenericCounts('lat,lon,heure,vehicules\n45.5,-73.6,7,"1,234"')).toEqual([])
+  })
+})
+
+describe('MTMD : réponse qui n’est pas celle attendue', () => {
+  it.each([null, undefined, {}, [], 'x', { features: null }, { features: {} }])('refusée avec un message en français : %j', (body) => {
+    for (const read of [parseMtmdSections, parseMtmdEdgeSections]) expect(() => read(body as never)).toThrow('La réponse du service du Ministère n’a pas le format attendu.')
+  })
+
+  it.each([null, {}, { properties: null }, { properties: { val_djma_annee_1: 5 } }, { properties: { val_djma_annee_1: 5 }, geometry: { type: 'LineString' } }])('une section inutilisable est laissée de côté : %j', (feature) => {
+    const usable = { id: 1, properties: { val_djma_annee_1: 100 }, geometry: { type: 'LineString', coordinates: [[-73.6, 45.5], [-73.59, 45.5]] } }
+    for (const read of [parseMtmdSections, parseMtmdEdgeSections]) expect(read({ features: [feature, usable] } as never).map((s) => s.id)).toEqual(['mtmd:id:1'])
+  })
+})

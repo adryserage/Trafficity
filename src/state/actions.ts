@@ -4,6 +4,7 @@ import { communitySitesIn } from '../engine/communityCounts'
 import { applyGtfs, applyGtfsFeeds, withoutGtfs } from '../engine/gtfs'
 import type { GtfsCell } from '../engine/gtfsCell'
 import { applyEdits } from '../engine/graph'
+import { inBox } from '../engine/geo'
 import { messageOf } from '../engine/messageOf'
 import { planSignalEdits } from '../engine/signalPlans'
 import { calibrateModeConstants, simulatedShares, surveyFor, surveyTarget } from '../engine/modalSplit'
@@ -151,6 +152,25 @@ async function withinDeadline<T>(timeoutMs: number, task: (signal: AbortSignal) 
   }
 }
 
+/**
+ * Asks `url` of the city's or the MTMD service, named by `service`, and reads the body with `read`. The browser's own texts for a
+ * network or format error are in English and name no service: each failure gets its message here.
+ */
+function askService<T>(service: string, url: string, timeoutMs: number, read: (response: Response) => Promise<T>): Promise<T> {
+  return withinDeadline(timeoutMs, async (signal) => {
+    const response = await fetch(url, { signal }).catch(() => {
+      throw new Error(`${service} est injoignable. Vérifiez votre connexion.`)
+    })
+    if (!response.ok) throw new Error(`${service} a répondu ${response.status}. Réessayez plus tard.`)
+    return read(response).catch(() => {
+      throw new Error(`${service} a envoyé une réponse illisible. Réessayez plus tard.`)
+    })
+  })
+}
+
+const CITY = 'Le service Données Montréal'
+const MINISTRY = 'Le service du Ministère'
+
 /** Signals of the city's open list inside a sector. A failure never blocks the import: the sector keeps its OSM signals and says so. */
 export async function loadCitySignals(
   bbox: [number, number, number, number],
@@ -158,12 +178,7 @@ export async function loadCitySignals(
 ): Promise<{ points: LngLat[]; warning: string | null }> {
   if (!touchesMontreal(bbox)) return { points: [], warning: null }
   try {
-    const points = await withinDeadline(timeoutMs, async (signal) => {
-      const r = await fetch(MONTREAL_SIGNALS_URL, { signal })
-      if (!r.ok) throw new Error(`Données Montréal a répondu ${r.status}.`)
-      return parseMontrealSignals(await r.json(), bbox)
-    })
-    return { points, warning: null }
+    return { points: parseMontrealSignals(await askService(CITY, MONTREAL_SIGNALS_URL, timeoutMs, (r) => r.json()), bbox), warning: null }
   } catch (error) {
     return { points: [], warning: `Feux de la Ville de Montréal non chargés, le secteur garde ceux d’OpenStreetMap : ${messageOf(error)}` }
   }
@@ -175,12 +190,7 @@ export async function loadEdgeSections(
   timeoutMs: number = SERVICE_TIMEOUT_MS,
 ): Promise<{ sections: EdgeSection[] | null; warning: string | null }> {
   try {
-    const sections = await withinDeadline(timeoutMs, async (signal) => {
-      const r = await fetch(mtmdUrl(bbox), { signal })
-      if (!r.ok) throw new Error(`Le service du Ministère a répondu ${r.status}.`)
-      return parseMtmdEdgeSections(await r.json())
-    })
-    return { sections, warning: null }
+    return { sections: parseMtmdEdgeSections(await askService(MINISTRY, mtmdUrl(bbox), timeoutMs, (r) => r.json())), warning: null }
   } catch (error) {
     return { sections: null, warning: `Débits du MTMD non chargés, les entrées du secteur gardent le volume de leur classe : ${messageOf(error)}` }
   }
@@ -497,19 +507,17 @@ function mergeSites(sectorId: string, incoming: CountSite[], source: CountSite['
   store().updateSector(sectorId, { sites: replaceSourceSites(sector.sites, source, source === 'csv' ? incoming : keepRingSites(applyEdits(sector.network, []), incoming)) })
 }
 
-let montrealCache: Promise<string> | null = null
+/** Every intersection of the city's file, read once: another sector only picks its own. */
+let montrealCache: Promise<CountSite[]> | null = null
 
 export async function loadMontrealCounts(timeoutMs: number = SERVICE_TIMEOUT_MS) {
   const sector = activeSector(store())
   if (!sector || working()) return
   busy('Téléchargement des comptages de la Ville de Montréal (8 Mo)')
   try {
-    montrealCache ??= withinDeadline(timeoutMs, async (signal) => {
-      const r = await fetch(MONTREAL_COUNTS_URL, { signal })
-      if (!r.ok) throw new Error(`Données Montréal a répondu ${r.status}.`)
-      return r.text()
-    })
-    const sites = parseMontrealCounts(await montrealCache, countsBbox(sector))
+    montrealCache ??= askService(CITY, MONTREAL_COUNTS_URL, timeoutMs, (r) => r.text()).then((text) => parseMontrealCounts(text, null))
+    const box = countsBbox(sector)
+    const sites = (await montrealCache).filter((site) => inBox([site.lon, site.lat], box))
     mergeSites(sector.id, sites, 'montreal')
     if (sites.length === 0) fail(new Error('La Ville de Montréal n’a compté aucune intersection dans ce secteur pour 2026 à 2028.'))
     else store().set({ job: finished() })
@@ -524,12 +532,7 @@ export async function loadMtmdVolumes(timeoutMs: number = SERVICE_TIMEOUT_MS) {
   if (!sector || working()) return
   busy('Téléchargement des débits du ministère des Transports')
   try {
-    const body = await withinDeadline(timeoutMs, async (signal) => {
-      const response = await fetch(mtmdUrl(countsBbox(sector)), { signal })
-      if (!response.ok) throw new Error(`Le service du Ministère a répondu ${response.status}. Réessayez plus tard.`)
-      return response.json()
-    })
-    const sites = parseMtmdSections(body)
+    const sites = parseMtmdSections(await askService(MINISTRY, mtmdUrl(countsBbox(sector)), timeoutMs, (r) => r.json()))
     mergeSites(sector.id, sites, 'mtmd')
     if (sites.length === 0) fail(new Error('Aucune route du Ministère avec un débit publié dans ce secteur. Le MTMD couvre les autoroutes et routes numérotées.'))
     else store().set({ job: finished() })
@@ -560,6 +563,8 @@ export async function loadCsvCounts(file: File) {
     const text = await file.text()
     const isMontreal = text.slice(0, 400).includes('Id_Intersection')
     const sites = isMontreal ? parseMontrealCounts(text, countsBbox(sector)) : parseGenericCounts(text)
+    // Refused like any unreadable file: the counts already loaded stay.
+    if (sites.length === 0) throw new Error(isMontreal ? 'Ce fichier ne compte aucune intersection dans ce secteur.' : 'Aucune ligne lisible dans ce fichier : vérifiez la latitude, la longitude, l’heure (0 à 23) et le nombre de véhicules.')
     mergeSites(sector.id, sites, isMontreal ? 'montreal' : 'csv')
     store().set({ job: finished() })
   } catch (error) {
