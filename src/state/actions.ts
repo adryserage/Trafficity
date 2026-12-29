@@ -17,7 +17,7 @@ import { simulationClient } from '../sim/client'
 import { communitySites } from './communityData'
 import { DEMO_LIMIT_MESSAGE, DEMO_MAX_SECTORS, isDemo } from './demo'
 import { activeIdOf, dropNegativeCounts, repairBuildings, repairCrossings, repairImportDate, repairParkingLots, repairSignals, repairSavedCalming, repairSavedLanduse, repairSavedLimits, repairSavedNetwork, repairSavedSpeeds, repairGtfs, upgradeActivityPoints, withDefaultParams, repairTransitLines } from './projectFile'
-import { confirmReplace, confirmReset, openProjectFile, saveProjectFile } from './files'
+import { confirmReplace, confirmReset, openProjectFile, saveProjectFile, saveUnreadableFile } from './files'
 import { capNotices, carryParking, checkSelection, fitNotice, groupId, groupsEnabled, groupTiles, isGroup, MAX_NOTICE_LENGTH, remapEdits, unionById } from './group'
 import { gtfsSource, mergeCells } from './gtfsPreload'
 import { cachedOverpass } from './overpassCache'
@@ -25,6 +25,8 @@ import { activeSector, EMPTY_RUN, useStore, type Job, type Project, type Sector,
 import { inQuebec, neighborTiles, ringBbox, tileBbox, tileKey, type Tile } from './tiles'
 
 const PROJECT_KEY = 'trafficity:project:v2'
+/** Copy of the last saved project that could not be read. Only another one replaces it. */
+const UNREADABLE_KEY = 'trafficity:project:unreadable'
 const store = useStore.getState
 
 function busy(label: string, share: number | null = null) {
@@ -466,8 +468,8 @@ export async function toggleGroupTile(sectorId: string): Promise<string | null> 
 export async function resetProject() {
   // Asked again after the dialog: a job can start while it is open.
   if (working() || !(await confirmReset()) || working()) return
-  const { mapReady } = store()
-  useStore.setState({ ...useStore.getInitialState(), mapReady })
+  const { mapReady, unreadable } = store()
+  useStore.setState({ ...useStore.getInitialState(), mapReady, unreadable })
 }
 
 /** Writes the current project to a file chosen by the user. */
@@ -475,6 +477,15 @@ export async function saveProject() {
   try {
     const { sectors, groups, activeId, params, calibrate } = store()
     await saveProjectFile({ sectors, groups, activeId, params, calibrate })
+  } catch (e) {
+    store().set(aside(e))
+  }
+}
+
+/** Writes the saved project that could not be read to a file chosen by the user. */
+export async function saveUnreadable() {
+  try {
+    await saveUnreadableFile(await get(uncopied ? PROJECT_KEY : UNREADABLE_KEY))
   } catch (e) {
     store().set(aside(e))
   }
@@ -795,10 +806,26 @@ export async function simulateAllSectors() {
 /** Whether the last automatic save failed: the notice shows once, not at each change. */
 let unsaved = false
 
+/** Whether the saved project could not be read and has no copy yet: nothing is saved over it until it has one. */
+let uncopied = false
+
+/** Reading of the saved project at startup, with the copy of an unreadable one. Never rejects. */
+let loading: Promise<void> = Promise.resolve()
+
+/** Read again from the browser: the repairs changed in place the object read at startup. */
+async function keepCopy() {
+  if (!uncopied) return
+  await idbSet(UNREADABLE_KEY, await get(PROJECT_KEY))
+  uncopied = false
+}
+
 /** Keeps the project in the browser. A refused or full storage would otherwise lose the work without a word. */
 async function autosave() {
-  const { sectors, groups, activeId, params, calibrate } = store()
   try {
+    await loading
+    await keepCopy()
+    // Read after the waits, so that the state saved is the current one.
+    const { sectors, groups, activeId, params, calibrate } = store()
     await idbSet(PROJECT_KEY, { sectors, groups, activeId, params, calibrate })
     unsaved = false
   } catch {
@@ -807,28 +834,43 @@ async function autosave() {
   }
 }
 
+/** Puts the saved project in the store, repaired. Throws when it cannot be. */
+function restore(saved: Project) {
+  // Read like a file: no groups before they existed, and a group is never active while groups are disabled.
+  const groups = Array.isArray(saved.groups) ? saved.groups : []
+  // A project saved before an assumption existed has no value for it: the defaults fill the gaps.
+  for (const sector of [...saved.sectors, ...groups]) {
+    sector.network.activityPoints = upgradeActivityPoints(sector.network.activityPoints)
+    repairSavedNetwork(sector.network)
+    repairSavedSpeeds(sector)
+    repairImportDate(sector.network)
+    repairTransitLines(sector.network)
+    repairGtfs(sector.network)
+    repairParkingLots(sector.network)
+    repairBuildings(sector.network)
+    repairSignals(sector.network)
+    repairCrossings(sector.network)
+    dropNegativeCounts(sector.sites)
+  }
+  store().set({ ...saved, groups, params: repairSavedLanduse(repairSavedLimits(repairSavedCalming(withDefaultParams(saved.params)))), activeId: activeIdOf(saved.activeId, saved.sectors, groups) })
+  for (const sector of saved.sectors) if (!sector.network.contextLoaded && !sector.contextFailed) void loadContext(sector.id)
+}
+
 export function startApp() {
-  void get<Project>(PROJECT_KEY).then((saved) => {
-    if (!saved?.sectors?.length) return
-    // Read like a file: no groups before they existed, and a group is never active while groups are disabled.
-    const groups = Array.isArray(saved.groups) ? saved.groups : []
-    // A project saved before an assumption existed has no value for it: the defaults fill the gaps.
-    for (const sector of [...saved.sectors, ...groups]) {
-      sector.network.activityPoints = upgradeActivityPoints(sector.network.activityPoints)
-      repairSavedNetwork(sector.network)
-      repairSavedSpeeds(sector)
-      repairImportDate(sector.network)
-      repairTransitLines(sector.network)
-      repairGtfs(sector.network)
-      repairParkingLots(sector.network)
-      repairBuildings(sector.network)
-      repairSignals(sector.network)
-      repairCrossings(sector.network)
-      dropNegativeCounts(sector.sites)
-    }
-    store().set({ ...saved, groups, params: repairSavedLanduse(repairSavedLimits(repairSavedCalming(withDefaultParams(saved.params)))), activeId: activeIdOf(saved.activeId, saved.sectors, groups) })
-    for (const sector of saved.sectors) if (!sector.network.contextLoaded && !sector.contextFailed) void loadContext(sector.id)
-  }).catch(() => store().set(aside(new Error('Le projet enregistré dans ce navigateur n’a pas pu être lu.'))))
+  loading = get<Project>(PROJECT_KEY).then(
+    async (saved) => {
+      if (!saved?.sectors?.length) return
+      try {
+        restore(saved)
+      } catch {
+        uncopied = true
+        store().set({ unreadable: true })
+        // A refused copy is tried again before the next save, which reports the failure.
+        await keepCopy().catch(() => {})
+      }
+    },
+    () => store().set(aside(new Error('Le projet enregistré dans ce navigateur n’a pas pu être lu.'))),
+  )
   let saveTimer: number | undefined
   let runTimer: number | undefined
   useStore.subscribe((s, prev) => {

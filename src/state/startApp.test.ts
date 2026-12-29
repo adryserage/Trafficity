@@ -6,7 +6,7 @@ const idb = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }))
 vi.stubGlobal('window', { matchMedia: () => ({ matches: true }), setTimeout: vi.fn(), clearTimeout: vi.fn() })
 vi.mock('idb-keyval', () => idb)
 vi.mock('../sim/client', () => ({ simulationClient: {} }))
-vi.mock('./files', () => ({ openProjectFile: vi.fn(), saveProjectFile: vi.fn(), confirmReplace: vi.fn() }))
+vi.mock('./files', () => ({ openProjectFile: vi.fn(), saveProjectFile: vi.fn(), saveUnreadableFile: vi.fn(), confirmReplace: vi.fn(), confirmReset: vi.fn(async () => true) }))
 
 const { startApp } = await import('./actions')
 const { useStore } = await import('./store')
@@ -813,5 +813,139 @@ describe('startApp', () => {
       // Shrinking 120 series of volumes outlasts the test timeout.
       { endOnFailure: true },
     )
+  })
+})
+
+describe('copie du projet enregistré illisible', () => {
+  const KEY = 'trafficity:project:v2'
+  const COPY = 'trafficity:project:unreadable'
+  /** A negative count that the repairs erase in the first sector, before they fail on the second, which has no network. */
+  const broken = (name = 'a') => ({
+    sectors: [{ id: name, network: { contextLoaded: true, activityPoints: [[1, 2]] }, sites: [{ hourly: { car: [-1] } }] }, { id: 'b' }],
+    activeId: name,
+    params: {},
+  })
+  const readable = { sectors: [{ id: 'a', network: { contextLoaded: true, activityPoints: [] } }], activeId: 'a', params: DEFAULT_DEMAND, calibrate: false }
+
+  /** IndexedDB as the browser keeps it: values are copied in and out. */
+  let stored: Map<string, unknown>
+  let writes: string[]
+  const put = async (key: string, value: unknown) => {
+    writes.push(key)
+    stored.set(key, structuredClone(value))
+  }
+
+  beforeEach(() => {
+    stored = new Map()
+    writes = []
+    idb.get.mockReset().mockImplementation(async (key: string) => structuredClone(stored.get(key)))
+    idb.set.mockReset().mockImplementation(put)
+  })
+
+  /** A new launch of the application, with its own store and module state. */
+  const launch = async () => {
+    vi.resetModules()
+    vi.mocked(window.setTimeout).mockClear()
+    const actions = await import('./actions')
+    const { useStore: store } = await import('./store')
+    const files = await import('./files')
+    actions.startApp()
+    return { actions, store, files }
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve))
+  /** Changes the project, then runs the automatic save that the change scheduled. */
+  const change = async (store: typeof useStore) => {
+    vi.mocked(window.setTimeout).mockClear()
+    store.setState({ calibrate: !store.getState().calibrate })
+    for (const [run, ms] of vi.mocked(window.setTimeout).mock.calls) if (ms === 800) (run as () => void)()
+    await settle()
+  }
+
+  it('garde la valeur telle qu’elle a été lue, avant toute écriture sous la première clé', async () => {
+    stored.set(KEY, broken())
+    const { store } = await launch()
+    await settle()
+    expect(stored.get(COPY)).toEqual(broken())
+    expect(writes).toEqual([COPY])
+    await change(store)
+    expect(writes).toEqual([COPY, KEY])
+    expect(stored.get(COPY)).toEqual(broken())
+  })
+
+  it('n’écrit rien sous la première clé tant que la copie est en cours', async () => {
+    stored.set(KEY, broken())
+    let release = () => {}
+    idb.set.mockImplementation(async (key: string, value: unknown) => {
+      if (key === COPY) await new Promise<void>((resolve) => (release = resolve))
+      await put(key, value)
+    })
+    const { store } = await launch()
+    await change(store)
+    expect(writes).toEqual([])
+    release()
+    await settle()
+    expect(writes).toEqual([COPY, KEY])
+  })
+
+  it('ne touche pas la première clé quand la copie est refusée, et copie avant l’enregistrement suivant', async () => {
+    stored.set(KEY, broken())
+    idb.set.mockRejectedValue(new Error('QuotaExceededError'))
+    const { actions, store, files } = await launch()
+    await settle()
+    expect(store.getState()).toMatchObject({ unreadable: true })
+    await change(store)
+    expect(stored.get(KEY)).toEqual(broken())
+    expect(store.getState().job).toMatchObject({ kind: 'failed', message: expect.stringContaining('L’enregistrement automatique') })
+    await actions.saveUnreadable()
+    expect(files.saveUnreadableFile).toHaveBeenLastCalledWith(broken())
+    idb.set.mockImplementation(put)
+    await change(store)
+    expect(writes).toEqual([COPY, KEY])
+    expect(stored.get(COPY)).toEqual(broken())
+    await actions.saveUnreadable()
+    expect(files.saveUnreadableFile).toHaveBeenLastCalledWith(broken())
+  })
+
+  it('dit pourquoi le fichier de la copie n’a pas pu être écrit', async () => {
+    stored.set(KEY, broken())
+    const { actions, store, files } = await launch()
+    await settle()
+    vi.mocked(files.saveUnreadableFile).mockRejectedValueOnce(new Error('disque plein'))
+    await actions.saveUnreadable()
+    expect(store.getState().job).toEqual({ kind: 'failed', message: 'disque plein' })
+  })
+
+  it('garde la copie après les enregistrements, un redémarrage et la réinitialisation, jusqu’à un autre projet illisible', async () => {
+    stored.set(KEY, broken())
+    const first = await launch()
+    await settle()
+    await change(first.store)
+    await change(first.store)
+    await first.actions.resetProject()
+    expect(first.store.getState()).toMatchObject({ unreadable: true })
+    await change(first.store)
+    stored.set(KEY, readable)
+    const second = await launch()
+    await settle()
+    await change(second.store)
+    expect(second.store.getState()).toMatchObject({ unreadable: false })
+    expect(stored.get(COPY)).toEqual(broken())
+    stored.set(KEY, broken('z'))
+    await launch()
+    await settle()
+    expect(stored.get(COPY)).toEqual(broken('z'))
+  })
+
+  it.each([
+    ['lisible', () => stored.set(KEY, readable)],
+    ['absent', () => {}],
+    ['dont le navigateur refuse la lecture', () => idb.get.mockRejectedValueOnce(new Error('refused'))],
+  ])('ne crée aucune copie d’un projet %s', async (_, prepare) => {
+    prepare()
+    const { store } = await launch()
+    await settle()
+    await change(store)
+    expect(writes).toEqual([KEY])
+    expect(store.getState().unreadable).toBeFalsy()
   })
 })

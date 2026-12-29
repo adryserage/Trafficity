@@ -38,6 +38,11 @@ export function serializeProject(project: Project): string {
   return JSON.stringify(file)
 }
 
+/** A saved project that could not be read, wrapped as a file. Kept whole: `serializeProject` would drop damaged fields. */
+export function serializeUnreadable(project: unknown): string {
+  return JSON.stringify({ format: 'trafficity', version: PROJECT_FILE_VERSION, project })
+}
+
 const NOT_A_PROJECT = 'Ce fichier n’est pas un projet Trafficity.'
 const NETWORK_LISTS = ['nodes', 'signals', 'stops', 'turnBans', 'segments', 'buildings', 'activityPoints', 'transitLines']
 

@@ -1,14 +1,22 @@
-import { parseProject, PROJECT_FILE_EXTENSION, serializeProject } from './projectFile'
+import { parseProject, PROJECT_FILE_EXTENSION, serializeProject, serializeUnreadable } from './projectFile'
 import type { Project } from './store'
 
 const FILTERS = [{ name: 'Projet Trafficity', extensions: [PROJECT_FILE_EXTENSION] }]
 
 export const inTauri = () => '__TAURI_INTERNALS__' in window
 
-/** Saves the project to a file. Desktop: native dialog. Browser: download. Returns false when the user cancels. */
+/** Saves the project to a file. Returns false when the user cancels. */
 export async function saveProjectFile(project: Project): Promise<boolean> {
-  const text = serializeProject(project)
-  const name = `projet.${PROJECT_FILE_EXTENSION}`
+  return writeFile(serializeProject(project), `projet.${PROJECT_FILE_EXTENSION}`)
+}
+
+/** Saves to a file the saved project that could not be read. Returns false when the user cancels. */
+export async function saveUnreadableFile(project: unknown): Promise<boolean> {
+  return writeFile(serializeUnreadable(project), `projet-illisible.${PROJECT_FILE_EXTENSION}`)
+}
+
+/** Desktop: native dialog. Browser: download. */
+async function writeFile(text: string, name: string): Promise<boolean> {
   if (inTauri()) {
     const [{ save }, { writeTextFile }] = await Promise.all([import('@tauri-apps/plugin-dialog'), import('@tauri-apps/plugin-fs')])
     const path = await save({ defaultPath: name, filters: FILTERS })
