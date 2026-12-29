@@ -264,7 +264,8 @@ describe('animation : autobus et modes de l’affectation', () => {
     )
     expect(pathNet.segments.filter((sg) => pathWays.includes(sg.wayId) && sg.roadClass === 'cycleway').length).toBeGreaterThanOrEqual(pathWays.length)
     expect(buses(run(params, onWays([1003, 3000])), params, 8).length).toBeGreaterThan(0)
-  })
+    // About thirty whole simulations: 36 s on a loaded machine.
+  }, 60_000)
 
   it('propriété : un autobus animé ne roule que sur un sens avec une voie d’auto d’un tronçon ouvert', async () => {
     const edit = fc.record({ seg: fc.nat(pathNet.segments.length - 1), kind: fc.constantFrom('close' as const, 'delete' as const, 'forward' as const, 'backward' as const) })
