@@ -30,13 +30,16 @@ export interface ScenarioNetwork extends Omit<Network, 'segments' | 'nodes'> {
 /** References of nodes and segments a scenario creates start here, far above any imported index. */
 export const CREATED_REF = 1_000_000
 
-/** Next free reference for a new node or road. Node references are even: a split hands `ref + 1` to the second half. */
+/** Fields of an edit that name a node or a segment, by one reference or a list of them. */
+const REF_FIELDS = ['ref', 'segId', 'node', 'from', 'to', 'fromSeg', 'toSeg', 'onSeg', 'segIds', 'yieldSegIds']
+
+/**
+ * Next free reference for a new node or road, above every one the edits create or name: a cut undone alone leaves in the list
+ * what was set on it, which must not land on the next element. Node references are even: a split hands `ref + 1` to the second half.
+ */
 export function nextRef(edits: Edit[]): number {
-  let max = CREATED_REF - 2
-  for (const e of edits) {
-    if (e.kind === 'node') max = Math.max(max, e.ref)
-    if (e.kind === 'add' && e.segId >= CREATED_REF) max = Math.max(max, e.segId)
-  }
+  const named = edits.flatMap((e) => REF_FIELDS.flatMap((field) => (e as unknown as Record<string, unknown>)[field]))
+  const max = named.reduce<number>((top, ref) => (Number.isSafeInteger(ref) ? Math.max(top, ref as number) : top), CREATED_REF - 2)
   return max + 2 - (max % 2)
 }
 

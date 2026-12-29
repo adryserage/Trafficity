@@ -9,10 +9,11 @@ import { applyEdits } from '../engine/graph'
 import { CALMING_KINDS, POLES, type BuildingKind, type DemandParams, type RoadClass } from '../engine/types'
 import { calibrateModalSplit } from '../state/actions'
 import { activeRun, activeSector, useStore } from '../state/store'
-import { addLanduse, ASSUMPTION_KEYS, BUILDING_KIND_LABELS, clamp, removeLanduse, defaultText, differsFromDefault, renameLanduse, resetField, resetParams, setHour, setLanduseKind } from './assumptions'
+import { addLanduse, ASSUMPTION_KEYS, BUILDING_KIND_LABELS, removeLanduse, defaultText, differsFromDefault, renameLanduse, resetField, resetParams, setHour, setLanduseKind } from './assumptions'
 import { ValueOfTimeParams } from './ValueOfTimeParams'
 import { CountConfidenceParams } from './CountConfidenceParams'
 import { HcmParams } from './HcmParams'
+import { NumberInput } from './NumberInput'
 
 function ModalSplit() {
   const sector = useStore(activeSector)
@@ -93,17 +94,15 @@ export function Assumptions() {
     label: string,
     value: number,
     onChange: (v: number) => void,
-    step = 0.1,
-    help?: string,
-    def?: { key: keyof DemandParams; sub?: string },
-    min?: number,
-    max?: number,
+    step: number,
+    help: string | undefined,
+    def: { key: keyof DemandParams & keyof typeof PARAM_LIMITS; sub?: string },
   ) => (
     <label className="field">
       {label}
-      <input type="number" value={value} step={step} min={min} max={max} onChange={(e) => Number.isFinite(e.target.valueAsNumber) && onChange(e.target.valueAsNumber)} />
+      <NumberInput {...PARAM_LIMITS[def.key]} value={value} step={step} onValue={onChange} />
       {help && <span className="note">{help}</span>}
-      {def && resetButton(def.key, def.sub)}
+      {resetButton(def.key, def.sub)}
     </label>
   )
   const series = (label: string, key: 'hourlyProfile' | 'outboundShare' | 'busesPerHour', help: string) => (
@@ -112,19 +111,7 @@ export function Assumptions() {
       {params[key].map((v, h) => (
         <label key={h} className="field">
           {h} h
-          <input
-            type="number"
-            min={PARAM_LIMITS[key].min}
-            max={Number.isFinite(PARAM_LIMITS[key].max) ? PARAM_LIMITS[key].max : undefined}
-            step={key === 'busesPerHour' ? 1 : 0.01}
-            value={v}
-            onChange={(e) =>
-              Number.isFinite(e.target.valueAsNumber) &&
-              update({
-                [key]: setHour(params[key], h, clamp(e.target.valueAsNumber, PARAM_LIMITS[key])),
-              })
-            }
-          />
+          <NumberInput {...PARAM_LIMITS[key]} step={key === 'busesPerHour' ? 1 : 0.01} value={v} onValue={(value) => update({ [key]: setHour(params[key], h, value) })} />
         </label>
       ))}
       <span className="note">{help}</span>
@@ -147,143 +134,107 @@ export function Assumptions() {
       {number(
         'Déplacements par jour pour 100 m² de logement',
         params.tripsPer100m2Home,
-        (v) => update({ tripsPer100m2Home: clamp(v, PARAM_LIMITS.tripsPer100m2Home) }),
+        (v) => update({ tripsPer100m2Home: v }),
         0.1,
         undefined,
         { key: 'tripsPer100m2Home' },
-        PARAM_LIMITS.tripsPer100m2Home.min,
-        PARAM_LIMITS.tripsPer100m2Home.max,
       )}
       {number(
         'Trafic qui entre par les bords (multiplicateur)',
         params.edgeTrafficFactor,
-        (v) => update({ edgeTrafficFactor: clamp(v, PARAM_LIMITS.edgeTrafficFactor) }),
+        (v) => update({ edgeTrafficFactor: v }),
         0.1,
         edgeSource ?? undefined,
         { key: 'edgeTrafficFactor' },
-        PARAM_LIMITS.edgeTrafficFactor.min,
-        PARAM_LIMITS.edgeTrafficFactor.max,
       )}
       {number(
         'Trafic de bord d’une bretelle, part du volume de sa classe',
         params.rampEdgeFactor,
-        (v) => update({ rampEdgeFactor: clamp(v, PARAM_LIMITS.rampEdgeFactor) }),
+        (v) => update({ rampEdgeFactor: v }),
         0.05,
         'Une bretelle coupée au bord du secteur porte cette part du trafic de bord de sa classe.',
         { key: 'rampEdgeFactor' },
-        PARAM_LIMITS.rampEdgeFactor.min,
-        PARAM_LIMITS.rampEdgeFactor.max,
       )}
       {number(
         'Part du trafic de bord qui traverse le secteur (0 à 1)',
         params.throughShare,
-        (v) => update({ throughShare: clamp(v, PARAM_LIMITS.throughShare) }),
+        (v) => update({ throughShare: v }),
         0.05,
         'Le reste s’arrête dans le secteur. Plus bas, moins de transit dans les rues locales.',
         { key: 'throughShare' },
-        PARAM_LIMITS.throughShare.min,
-        PARAM_LIMITS.throughShare.max,
       )}
       {number(
         'Matrice O-D : part dans le secteur à partir de laquelle une zone compte entière (0 à 1)',
         params.odWholeZoneShare,
-        (v) => update({ odWholeZoneShare: clamp(v, PARAM_LIMITS.odWholeZoneShare) }),
+        (v) => update({ odWholeZoneShare: v }),
         0.01,
         'Une zone d’enquête qui a au moins cette part de sa surface dans le secteur y compte entière, sans porte : un contour tracé à la main qui dépasse de quelques mètres ne fait pas passer les échanges aux portes sur la matrice. À 1, seule une zone entièrement dans le secteur compte entière.',
         { key: 'odWholeZoneShare' },
-        PARAM_LIMITS.odWholeZoneShare.min,
-        PARAM_LIMITS.odWholeZoneShare.max,
       )}
       {number(
         'Écart maximal d’un site au recalage (rapport modèle / comptage)',
         params.outlierRatio,
-        (v) => update({ outlierRatio: clamp(v, PARAM_LIMITS.outlierRatio) }),
+        (v) => update({ outlierRatio: v }),
         0.5,
         'Un site modélisé à plus de ce multiple de son comptage (ou à moins de son inverse) est ignoré pour l’heure, tant qu’un autre site reste dans la borne. Un site dont le modèle ou le comptage est nul compte toujours.',
         { key: 'outlierRatio' },
-        PARAM_LIMITS.outlierRatio.min,
       )}
       <CommuteDistance />
       <ModalSplit />
       {number(
         'Préférence pour le vélo',
         params.modeConstants.bike,
-        (v) => update({ modeConstants: { ...params.modeConstants, bike: clamp(v, PARAM_LIMITS.modeConstants) } }),
+        (v) => update({ modeConstants: { ...params.modeConstants, bike: v } }),
         0.1,
         'Constante du choix modal. Plus bas, moins de vélo.',
         { key: 'modeConstants', sub: 'bike' },
-        PARAM_LIMITS.modeConstants.min,
-        PARAM_LIMITS.modeConstants.max,
       )}
       {number(
         'Préférence pour l’autobus',
         params.modeConstants.transit,
-        (v) => update({ modeConstants: { ...params.modeConstants, transit: clamp(v, PARAM_LIMITS.modeConstants) } }),
+        (v) => update({ modeConstants: { ...params.modeConstants, transit: v } }),
         0.1,
         undefined,
         { key: 'modeConstants', sub: 'transit' },
-        PARAM_LIMITS.modeConstants.min,
-        PARAM_LIMITS.modeConstants.max,
       )}
       {number(
         'Poids d’une minute de trajet',
         params.timeWeightPerMin,
-        (v) => update({ timeWeightPerMin: clamp(v, PARAM_LIMITS.timeWeightPerMin) }),
+        (v) => update({ timeWeightPerMin: v }),
         0.01,
         undefined,
         { key: 'timeWeightPerMin' },
-        PARAM_LIMITS.timeWeightPerMin.min,
-        PARAM_LIMITS.timeWeightPerMin.max,
       )}
       {number(
         'Vitesse à vélo (km/h)',
         params.bikeSpeedKmh,
-        (v) => update({ bikeSpeedKmh: clamp(v, PARAM_LIMITS.bikeSpeedKmh) }),
+        (v) => update({ bikeSpeedKmh: v }),
         1,
         undefined,
         { key: 'bikeSpeedKmh' },
-        PARAM_LIMITS.bikeSpeedKmh.min,
-        PARAM_LIMITS.bikeSpeedKmh.max,
       )}
       {number(
         'Marche jusqu’à l’arrêt (m)',
         params.walkAccessM,
-        (v) => update({ walkAccessM: clamp(v, PARAM_LIMITS.walkAccessM) }),
+        (v) => update({ walkAccessM: v }),
         50,
         undefined,
         { key: 'walkAccessM' },
-        PARAM_LIMITS.walkAccessM.min,
       )}
       {number(
         'Équivalent voiture d’un camion',
         params.truckPce,
-        (v) => update({ truckPce: clamp(v, PARAM_LIMITS.truckPce) }),
+        (v) => update({ truckPce: v }),
         0.1,
         'Un camion charge les liens comme tant de voitures et ralentit celles-ci.',
         { key: 'truckPce' },
-        PARAM_LIMITS.truckPce.min,
-        PARAM_LIMITS.truckPce.max,
       )}
       <fieldset className="field">
         <legend>Vitesse sur une rue apaisée (km/h)</legend>
         {CALMING_KINDS.map(({ kind, label }) => (
           <label key={kind} className="field">
             {label}
-            <input
-              type="number"
-              min={5}
-              step={5}
-              value={params.calmingSpeedKmh[kind]}
-              onChange={(e) =>
-                e.target.valueAsNumber >= 5 &&
-                update({
-                  calmingSpeedKmh: {
-                    ...params.calmingSpeedKmh,
-                    [kind]: e.target.valueAsNumber,
-                  },
-                })
-              }
-            />
+            <NumberInput min={5} step={5} value={params.calmingSpeedKmh[kind]} onValue={(v) => update({ calmingSpeedKmh: { ...params.calmingSpeedKmh, [kind]: v } })} />
             {resetButton('calmingSpeedKmh', kind)}
           </label>
         ))}
@@ -292,12 +243,10 @@ export function Assumptions() {
       {number(
         'Attente à un passage à niveau (s)',
         params.levelCrossingDelayS,
-        (v) => update({ levelCrossingDelayS: clamp(v, PARAM_LIMITS.levelCrossingDelayS) }),
+        (v) => update({ levelCrossingDelayS: v }),
         5,
         'Délai moyen ajouté à chaque passage à niveau de la rue.',
         { key: 'levelCrossingDelayS' },
-        PARAM_LIMITS.levelCrossingDelayS.min,
-        PARAM_LIMITS.levelCrossingDelayS.max,
       )}
       <CountConfidenceParams />
       <ValueOfTimeParams />
@@ -309,13 +258,11 @@ export function Assumptions() {
           params.attraction.point,
           (v) =>
             update({
-              attraction: { ...params.attraction, point: clamp(v, PARAM_LIMITS.attraction) },
+              attraction: { ...params.attraction, point: v },
             }),
           0.1,
           undefined,
           { key: 'attraction', sub: 'point' },
-          PARAM_LIMITS.attraction.min,
-          PARAM_LIMITS.attraction.max,
         )}
         {POLES.map(({ kind, label }) => (
           <Fragment key={kind}>
@@ -324,13 +271,11 @@ export function Assumptions() {
               params.attraction[kind],
               (v) =>
                 update({
-                  attraction: { ...params.attraction, [kind]: clamp(v, PARAM_LIMITS.attraction) },
+                  attraction: { ...params.attraction, [kind]: v },
                 }),
               0.1,
               undefined,
               { key: 'attraction', sub: kind },
-              PARAM_LIMITS.attraction.min,
-              PARAM_LIMITS.attraction.max,
             )}
           </Fragment>
         ))}
@@ -342,21 +287,7 @@ export function Assumptions() {
           {params.poleProfiles[kind].map((weight, h) => (
             <label key={h} className="field">
               {h} h
-              <input
-                type="number"
-                min={PARAM_LIMITS.poleProfiles.min}
-                step={0.1}
-                value={weight}
-                onChange={(e) =>
-                  Number.isFinite(e.target.valueAsNumber) &&
-                  update({
-                    poleProfiles: {
-                      ...params.poleProfiles,
-                      [kind]: params.poleProfiles[kind].map((w, k) => (k === h ? clamp(e.target.valueAsNumber, PARAM_LIMITS.poleProfiles) : w)),
-                    },
-                  })
-                }
-              />
+              <NumberInput {...PARAM_LIMITS.poleProfiles} step={0.1} value={weight} onValue={(v) => update({ poleProfiles: { ...params.poleProfiles, [kind]: setHour(params.poleProfiles[kind], h, v) } })} />
             </label>
           ))}
           {resetButton('poleProfiles', kind)}
@@ -373,21 +304,12 @@ export function Assumptions() {
           .map((c) => (
             <label key={c} className="field">
               {ROAD_CLASSES[c].label}
-              <input
-                type="number"
+              <NumberInput
                 min={PARAM_LIMITS.truckShare.min * 100}
                 max={PARAM_LIMITS.truckShare.max * 100}
                 step={0.5}
                 value={Math.round(params.truckShare[c] * 1000) / 10}
-                onChange={(e) =>
-                  Number.isFinite(e.target.valueAsNumber) &&
-                  update({
-                    truckShare: {
-                      ...params.truckShare,
-                      [c]: clamp(e.target.valueAsNumber / 100, PARAM_LIMITS.truckShare),
-                    },
-                  })
-                }
+                onValue={(v) => update({ truckShare: { ...params.truckShare, [c]: v / 100 } })}
               />
               {resetButton('truckShare', c)}
             </label>
@@ -398,18 +320,7 @@ export function Assumptions() {
         {params.truckHourly.map((factor, h) => (
           <label key={h} className="field">
             {h} h
-            <input
-              type="number"
-              min={PARAM_LIMITS.truckHourly.min}
-              step={0.1}
-              value={factor}
-              onChange={(e) =>
-                Number.isFinite(e.target.valueAsNumber) &&
-                update({
-                  truckHourly: params.truckHourly.map((f, k) => (k === h ? clamp(e.target.valueAsNumber, PARAM_LIMITS.truckHourly) : f)),
-                })
-              }
-            />
+            <NumberInput {...PARAM_LIMITS.truckHourly} step={0.1} value={factor} onValue={(v) => update({ truckHourly: setHour(params.truckHourly, h, v) })} />
           </label>
         ))}
         {resetButton('truckHourly')}
@@ -417,40 +328,34 @@ export function Assumptions() {
       {number(
         'Surface de plancher maximale comptée par immeuble (m²)',
         params.maxBuildingFloorM2,
-        (v) => update({ maxBuildingFloorM2: clamp(v, PARAM_LIMITS.maxBuildingFloorM2) }),
+        (v) => update({ maxBuildingFloorM2: v }),
         100_000,
         'Au-delà, la demande ne compte que ce maximum : un nombre d’étages erroné dans OpenStreetMap ne fausse plus les débits sans limite.',
         { key: 'maxBuildingFloorM2' },
-        PARAM_LIMITS.maxBuildingFloorM2.min,
-        PARAM_LIMITS.maxBuildingFloorM2.max,
       )}
       {number(
         'Part de logement d’un bâtiment « autre » (0 à 1)',
         params.otherHomeShare,
-        (v) => update({ otherHomeShare: clamp(v, PARAM_LIMITS.otherHomeShare) }),
+        (v) => update({ otherHomeShare: v }),
         0.05,
         'Part du poids résidentiel que porte un bâtiment de type autre.',
         { key: 'otherHomeShare' },
-        PARAM_LIMITS.otherHomeShare.min,
-        PARAM_LIMITS.otherHomeShare.max,
       )}
       {number(
         'Déclin des déplacements avec la distance (par km)',
         params.distanceDecayPerKm,
-        (v) => update({ distanceDecayPerKm: clamp(v, PARAM_LIMITS.distanceDecayPerKm) }),
+        (v) => update({ distanceDecayPerKm: v }),
         0.05,
         `Plus haut, les déplacements restent plus courts. ${decayDefaultNote()}.`,
         { key: 'distanceDecayPerKm' },
-        PARAM_LIMITS.distanceDecayPerKm.min,
       )}
       {number(
         'Taille d’une zone de demande (m)',
         params.zoneSizeM,
-        (v) => update({ zoneSizeM: clamp(v, PARAM_LIMITS.zoneSizeM) }),
+        (v) => update({ zoneSizeM: v }),
         25,
         'Côté des zones où les bâtiments sont regroupés. Plus petit, plus précis et plus lent.',
         { key: 'zoneSizeM' },
-        PARAM_LIMITS.zoneSizeM.min,
       )}
       <fieldset className="field">
         <legend>Type donné à un bâtiment sans type, selon le landuse</legend>

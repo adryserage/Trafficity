@@ -404,6 +404,61 @@ describe('accessibilité dans le navigateur', () => {
     await page.context().close()
   })
 
+  it('garde la valeur tapée chiffre par chiffre dans un champ borné, et la ramène à sa borne en quittant le champ', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    const params = () => page.evaluate(() => window.__trafficity.useStore.getState().params)
+    await openTab(page, 'Données')
+    await page.locator('summary', { hasText: 'Hypothèses du modèle' }).focus()
+    await page.keyboard.press('Enter')
+    const type = async (label: string, text: string) => {
+      await page.getByLabel(label).first().focus()
+      await page.keyboard.press('Control+A')
+      await page.keyboard.type(text)
+      return page.getByLabel(label).first().inputValue()
+    }
+    // Each first digit is under the minimum of its field: 10 m, 100 pcu/h, 5 km/h and 0.1 year.
+    expect(await type('Taille d’une zone de demande (m)', '200')).toBe('200')
+    expect(await type('Débit de saturation de base aux feux', '1900')).toBe('1900')
+    expect(await type('Dos d’âne', '35')).toBe('35')
+    expect(await type('Demi-vie', '0.5')).toBe('0.5')
+    const typed = await params()
+    expect([typed.zoneSizeM, typed.hcm.baseSaturation, typed.calmingSpeedKmh.bump, typed.countConfidence.halfLifeYears]).toEqual([200, 1900, 35, 0.5])
+    // A value outside the limits waits for the end of the typing, then takes the limit.
+    expect(await type('Taille d’une zone de demande (m)', '2')).toBe('2')
+    expect((await params()).zoneSizeM).toBe(200)
+    await page.keyboard.press('Tab')
+    expect((await params()).zoneSizeM).toBe(10)
+    expect(await page.getByLabel('Taille d’une zone de demande (m)').inputValue()).toBe('10')
+    // An emptied field takes back the value in use.
+    await type('Taille d’une zone de demande (m)', '300')
+    await page.keyboard.press('Control+A')
+    await page.keyboard.press('Delete')
+    await page.keyboard.press('Tab')
+    expect(await page.getByLabel('Taille d’une zone de demande (m)').inputValue()).toBe('300')
+    await page.context().close()
+  })
+
+  it('montre de nouveau le nom d’origine dans la fiche quand le changement de nom est annulé', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    await page.evaluate(() => window.__trafficity.useStore.setState({ selection: { kind: 'segment', id: 0 } }))
+    await page.locator('.inspector summary', { hasText: 'Nom et tracé' }).focus()
+    await page.keyboard.press('Enter')
+    const name = page.getByLabel('Nom de la rue', { exact: true })
+    const before = await name.inputValue()
+    await name.focus()
+    await page.keyboard.press('Control+A')
+    await page.keyboard.type('Rue Neuve')
+    await page.keyboard.press('Enter')
+    expect(await page.evaluate(() => window.__trafficity.useStore.getState().sectors[0].edits)).toEqual([{ kind: 'rename', segId: 0, name: 'Rue Neuve' }])
+    await page.evaluate(() => window.__trafficity.useStore.getState().removeEdit(0))
+    await expect.poll(() => name.inputValue()).toBe(before)
+    await name.focus()
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => window.__trafficity.useStore.getState().sectors[0].edits)).toEqual([])
+    await page.context().close()
+  })
+
   it('rend le focus à la carte quand la case choisie est annulée', { timeout: SLOW_MS }, async () => {
     const page = await openApp()
     await tabTo(page, canvas(page))

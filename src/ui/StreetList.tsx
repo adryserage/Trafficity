@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
-import { applyEdits } from '../engine/graph'
-import { activeSector, useStore, type Sector } from '../state/store'
+import { activeSector, scenarioNetwork, useStore, type Sector } from '../state/store'
 import { fmt } from './format'
 import { filterList, LIST_ROWS, pageOf, streetList, type ListEntry } from './streetEntries'
 
@@ -19,7 +18,8 @@ export function StreetList() {
 
 function Lists({ sector }: { sector: Sector }) {
   const [query, setQuery] = useState('')
-  const all = useMemo(() => streetList(applyEdits(sector.network, sector.edits)), [sector])
+  const net = scenarioNetwork(sector)
+  const all = useMemo(() => streetList(net), [net])
   const streets = filterList(all.streets, query)
   const crossings = filterList(all.crossings, query)
   return (

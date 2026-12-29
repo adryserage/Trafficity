@@ -2,7 +2,7 @@ import { PARAM_LIMITS } from '../engine/paramLimits'
 import { useStore } from '../state/store'
 import { type ValueOfTimeParams as Values } from '../engine/types'
 import { vehicleValuePerHour, VOT_SOURCE } from '../engine/valueOfTime'
-import { clamp } from './assumptions'
+import { NumberInput } from './NumberInput'
 
 const FIELDS: { key: keyof Values; label: string; step: number; help?: string }[] = [
   { key: 'driverPerHour', label: 'Valeur d’une heure de conducteur ($/h)', step: 0.5 },
@@ -26,13 +26,7 @@ export function ValueOfTimeParams() {
       {FIELDS.map(({ key, label, step, help }) => (
         <label key={key} className="field">
           {label}
-          <input
-            type="number"
-            min={PARAM_LIMITS.valueOfTime.min}
-            value={value[key]}
-            step={step}
-            onChange={(e) => Number.isFinite(e.target.valueAsNumber) && set({ params: { ...params, valueOfTime: { ...value, [key]: clamp(e.target.valueAsNumber, PARAM_LIMITS.valueOfTime) } } })}
-          />
+          <NumberInput {...PARAM_LIMITS.valueOfTime} value={value[key]} step={step} onValue={(v) => set({ params: { ...params, valueOfTime: { ...value, [key]: v } } })} />
           {help && <span className="note">{help}</span>}
         </label>
       ))}

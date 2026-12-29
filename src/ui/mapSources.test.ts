@@ -65,7 +65,7 @@ describe('carte d’un groupe', () => {
 
   it('groupe : la carte dessine le réseau fusionné et se cadre sur son rectangle englobant', () => {
     expect(mapView).toMatch(/useStore\(activeSector\)/)
-    expect(mapView).toMatch(/applyEdits\(sector\.network, sector\.edits\)/)
+    expect(mapView).toMatch(/scenarioNetwork\(sector\)/)
     expect(mapView).toMatch(/const \[w, s, e, n\] = sector\.network\.bbox\s+map\.fitBounds/)
     expect(mapView).toMatch(/source\(map, 'mask'\)\?\.setData\(maskCells\(sector\)\)/)
   })

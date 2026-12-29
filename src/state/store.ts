@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { DEFAULT_DEMAND } from '../engine/demand'
+import { applyEdits, type ScenarioNetwork } from '../engine/graph'
 import type { OdMatrix } from '../engine/od'
 import type { CountSite, DemandParams, Edit, LngLat, Network, RunResult } from '../engine/types'
 import { DEFAULT_IDM, type IdmParams } from '../ui/idm'
@@ -174,4 +175,13 @@ function patchUnit(s: Pick<Project, 'sectors' | 'groups'>, id: string | null, pa
 /** The sector or the group under study. A group counts only while groups are enabled. */
 export const activeSector = (s: Pick<State, 'sectors' | 'groups' | 'activeId'>): Sector | null =>
   s.sectors.find((sc) => sc.id === s.activeId) ?? (groupsEnabled() ? s.groups.find((g) => g.id === s.activeId) : undefined) ?? null
+
+let shown: { network: Network; edits: Edit[]; net: ScenarioNetwork } | null = null
+
+/** The network of a sector with its edits, computed once for the map, the card, the list of streets and the tooltips. Read only. */
+export function scenarioNetwork({ network, edits }: Pick<Sector, 'network' | 'edits'>): ScenarioNetwork {
+  if (shown?.network !== network || shown.edits !== edits) shown = { network, edits, net: applyEdits(network, edits) }
+  return shown.net
+}
+
 export const activeRun = (s: Pick<State, 'runs' | 'activeId'>) => (s.activeId ? s.runs[s.activeId] ?? EMPTY_RUN : EMPTY_RUN)

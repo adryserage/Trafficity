@@ -1,15 +1,6 @@
-import { applyEdits, type ScenarioNetwork } from '../engine/graph'
 import { capacityUse } from '../engine/service'
-import { activeRun, activeSector, useStore, type Sector } from '../state/store'
+import { activeRun, activeSector, scenarioNetwork, useStore } from '../state/store'
 import { escapeHtml, fmt, streetName } from './format'
-
-let lastScenario: { sector: Sector; net: ScenarioNetwork } | null = null
-
-/** The tooltip runs on every mouse move: reuse the scenario network until the sector changes. */
-function scenarioOf(sector: Sector): ScenarioNetwork {
-  if (lastScenario?.sector !== sector) lastScenario = { sector, net: applyEdits(sector.network, sector.edits) }
-  return lastScenario.net
-}
 
 export function roadTip(slot: number): string {
   const s = useStore.getState()
@@ -17,7 +8,7 @@ export function roadTip(slot: number): string {
   const run = activeRun(s)
   const shown = run.scenario ?? run.base
   if (!sector) return ''
-  const net = scenarioOf(sector)
+  const net = scenarioNetwork(sector)
   const sg = net.segments[slot >> 1]
   if (!sg) return ''
   const name = escapeHtml(streetName(sg))

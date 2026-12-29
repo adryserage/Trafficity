@@ -2,8 +2,9 @@ import { Fragment } from 'react'
 import { useStore } from '../state/store'
 import { DEFAULT_DEMAND } from '../engine/demand'
 import { HCM_SOURCE, vehicleCapacity, type HcmParams as Values, type StopMovement } from '../engine/hcm'
-import { inLimits, PARAM_LIMITS } from '../engine/paramLimits'
+import { PARAM_LIMITS } from '../engine/paramLimits'
 import { fmt } from './format'
+import { NumberInput } from './NumberInput'
 
 interface Field {
   key: 'baseSaturation' | 'allWayStopFlow' | 'referenceLaneWidthM' | 'parkingManeuversPerHour'
@@ -66,42 +67,22 @@ export function HcmParams() {
         Désactivé par défaut : ces ajustements changent les résultats. Sans eux, chaque mouvement d’une approche à l’arrêt prend un créneau de 6,5 s et un temps
         de suite de 3,5 s.
       </span>
-      {FIELDS.map(({ key, label, step, help }) => {
-        const limits = PARAM_LIMITS[`hcm.${key}`]
-        return (
-          <label key={key} className="field">
-            {label}
-            <input
-              type="number"
-              min={limits.min}
-              max={limits.max}
-              step={step}
-              value={hcm[key]}
-              onChange={(e) => inLimits(e.target.valueAsNumber, limits) && update({ [key]: e.target.valueAsNumber })}
-            />
-            <span className="note">{help}</span>
-          </label>
-        )
-      })}
+      {FIELDS.map(({ key, label, step, help }) => (
+        <label key={key} className="field">
+          {label}
+          <NumberInput {...PARAM_LIMITS[`hcm.${key}`]} step={step} value={hcm[key]} onValue={(v) => update({ [key]: v })} />
+          <span className="note">{help}</span>
+        </label>
+      ))}
       {MOVES.map(({ move, label }) => (
         <Fragment key={move}>
           <div className="field-row">
-            {(Object.keys(GAP_LABELS) as (keyof typeof GAP_LABELS)[]).map((key) => {
-              const limits = PARAM_LIMITS[`hcm.stopGaps.${move}.${key}`]
-              return (
-                <label key={key}>
-                  {label} depuis la rue secondaire, {GAP_LABELS[key]}
-                  <input
-                    type="number"
-                    min={limits.min}
-                    max={limits.max}
-                    step={0.1}
-                    value={hcm.stopGaps[move][key]}
-                    onChange={(e) => inLimits(e.target.valueAsNumber, limits) && setGap(move, key, e.target.valueAsNumber)}
-                  />
-                </label>
-              )
-            })}
+            {(Object.keys(GAP_LABELS) as (keyof typeof GAP_LABELS)[]).map((key) => (
+              <label key={key}>
+                {label} depuis la rue secondaire, {GAP_LABELS[key]}
+                <NumberInput {...PARAM_LIMITS[`hcm.stopGaps.${move}.${key}`]} step={0.1} value={hcm.stopGaps[move][key]} onValue={(v) => setGap(move, key, v)} />
+              </label>
+            ))}
           </div>
           {/* Below this limit, Harders' formula (`stopCapacity`) rises with the conflicting flow. */}
           {hcm.stopGaps[move].criticalGapS < hcm.stopGaps[move].followUpS / 2 && (

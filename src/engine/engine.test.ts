@@ -1261,6 +1261,29 @@ describe('drawing new streets', () => {
     }
     expect(undone.segments.some((sg) => sg.ref === ref)).toBe(false)
   })
+
+  it('never hands out again a reference that a change left in the list still names', () => {
+    const cut = nextRef([])
+    // The cut that made the intersection, or the second half of the street, is undone alone: what was set on it stays in the list.
+    const left: Edit[][] = [
+      [{ kind: 'signal', node: cut, cycleS: 60, mainGreenShare: 0.5 }],
+      [{ kind: 'speed', segId: cut + 1, speedKmh: 20 }],
+      [{ kind: 'stops', node: nodeAt(1, 1), segIds: [cut + 1] }],
+      [{ kind: 'turn', node: nodeAt(1, 1), fromSeg: 0, toSeg: cut + 1, allowed: false }],
+      [{ kind: 'add', segId: cut + 2, from: nodeAt(1, 1), to: cut + 6, via: [], roadClass: 'residential', lanes: 1, speedKmh: 40 }],
+    ]
+    for (const edits of left) {
+      const ref = nextRef(edits)
+      const named = JSON.stringify(edits)
+      expect(ref % 2).toBe(0)
+      expect([named.includes(String(ref)), named.includes(String(ref + 1))]).toEqual([false, false])
+    }
+    const street = network.segments[0]
+    const again: Edit = { kind: 'node', ref: nextRef(left[0]), lon: (street.coords[0][0] + street.coords[1][0]) / 2, lat: (street.coords[0][1] + street.coords[1][1]) / 2, onSeg: 0 }
+    expect(applyEdits(network, [...left[0], again]).signals).toEqual(applyEdits(network, []).signals)
+    // The signal comes after the new cut in the list once it is set again: it must not land on it either.
+    expect(applyEdits(network, [again, ...left[0]]).signals).toEqual(applyEdits(network, []).signals)
+  })
 })
 
 describe('counts', () => {

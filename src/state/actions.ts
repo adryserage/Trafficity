@@ -792,6 +792,21 @@ export async function simulateAllSectors() {
   store().set({ job: finished() })
 }
 
+/** Whether the last automatic save failed: the notice shows once, not at each change. */
+let unsaved = false
+
+/** Keeps the project in the browser. A refused or full storage would otherwise lose the work without a word. */
+async function autosave() {
+  const { sectors, groups, activeId, params, calibrate } = store()
+  try {
+    await idbSet(PROJECT_KEY, { sectors, groups, activeId, params, calibrate })
+    unsaved = false
+  } catch {
+    if (!unsaved) store().set(aside(new Error(`L’enregistrement automatique dans ce navigateur a échoué.${isDemo() ? '' : ' Pour garder votre travail, utilisez « Enregistrer sous… ».'}`)))
+    unsaved = true
+  }
+}
+
 export function startApp() {
   void get<Project>(PROJECT_KEY).then((saved) => {
     if (!saved?.sectors?.length) return
@@ -813,17 +828,14 @@ export function startApp() {
     }
     store().set({ ...saved, groups, params: repairSavedLanduse(repairSavedLimits(repairSavedCalming(withDefaultParams(saved.params)))), activeId: activeIdOf(saved.activeId, saved.sectors, groups) })
     for (const sector of saved.sectors) if (!sector.network.contextLoaded && !sector.contextFailed) void loadContext(sector.id)
-  })
+  }).catch(() => store().set(aside(new Error('Le projet enregistré dans ce navigateur n’a pas pu être lu.'))))
   let saveTimer: number | undefined
   let runTimer: number | undefined
   useStore.subscribe((s, prev) => {
     if (s.sectors !== prev.sectors || s.groups !== prev.groups) restoreRunning()
     if (s.sectors === prev.sectors && s.groups === prev.groups && s.params === prev.params && s.calibrate === prev.calibrate && s.activeId === prev.activeId) return
     window.clearTimeout(saveTimer)
-    saveTimer = window.setTimeout(() => {
-      const { sectors, groups, activeId, params, calibrate } = store()
-      void idbSet(PROJECT_KEY, { sectors, groups, activeId, params, calibrate })
-    }, 800)
+    saveTimer = window.setTimeout(() => void autosave(), 800)
     // Saved, but nothing to calculate: a failed calculation would start again. A calculation already due stays due.
     const ruleAlone =
       s.sectors === prev.sectors && s.groups === prev.groups && s.calibrate === prev.calibrate && s.activeId === prev.activeId &&
