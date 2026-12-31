@@ -2,6 +2,7 @@ name: Installateur Windows
 
 # Build complet : sur main quand l'application de bureau change, et à la main.
 # La release ne part qu'à la main, sur une étiquette : gh workflow run windows.yml --ref vX.Y.Z. Pousser l'étiquette ne la lance pas.
+# Elle reste un brouillon complet : la publier est un geste à part, dans CONTRIBUTING.md.
 # Les PR passent par verification.yml.
 on:
   workflow_dispatch:
@@ -50,7 +51,7 @@ jobs:
           path: src-tauri/target/release/bundle/nsis/*.exe
 
   # Release : un brouillon créé une fois, trois builds signés qui y déposent leurs fichiers et fusionnent latest.json,
-  # puis la publication seulement si latest.json a les trois plateformes.
+  # puis les empreintes dans les notes, seulement si latest.json a les trois plateformes. Rien n'est publié ici.
   create-release:
     if: ${{ github.repository == 'adryserage/Trafficity' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
@@ -91,7 +92,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id=$(gh api repos/adryserage/Trafficity/releases -f tag_name="$GITHUB_REF_NAME" -f name="Trafficity $GITHUB_REF_NAME" -f target_commitish=main -F draft=true --jq .id)
+          node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > notes.md
+          id=$(gh api repos/adryserage/Trafficity/releases -f tag_name="$GITHUB_REF_NAME" -f name="Trafficity ${GITHUB_REF_NAME#v}" -F body=@notes.md -f target_commitish=main -F draft=true --jq .id)
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   release:
@@ -138,13 +140,14 @@ jobs:
           includeUpdaterJson: true
           args: ${{ matrix.args }}
 
-  publish-release:
+  finish-draft:
     needs: [create-release, release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Vérifier latest.json puis publier
+      - uses: actions/checkout@v4
+      - name: Vérifier latest.json, puis ajouter les empreintes aux notes
         env:
           GH_TOKEN: ${{ github.token }}
           ID: ${{ needs.create-release.outputs.id }}
@@ -155,4 +158,6 @@ jobs:
           for p in windows-x86_64 linux-x86_64 darwin-aarch64; do
             jq -e --arg p "$p" '.platforms[$p] | (.url | length > 0) and (.signature | length > 0)' latest.json > /dev/null || { echo "latest.json : entrée $p absente ou incomplète."; exit 1; }
           done
-          gh api -X PATCH "repos/adryserage/Trafficity/releases/$ID" -F draft=false -f make_latest=true > /dev/null
+          gh api "repos/adryserage/Trafficity/releases/$ID/assets" > assets.json
+          node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" assets.json > notes.md
+          gh api -X PATCH "repos/adryserage/Trafficity/releases/$ID" -F body=@notes.md --jq '"Brouillon prêt : " + .html_url'

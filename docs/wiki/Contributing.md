@@ -27,7 +27,7 @@ Once an idea is accepted in the discussion, or for a clear bug, open an [issue](
 Once the issue is open, you can propose the change yourself:
 
 1. Fork the repository and work on a branch.
-2. Before sending, run the engine tests and the type check (`npx vitest run src/engine` and `npx tsc -b`).
+2. Before sending, run the checks (`npm run verifier`).
 3. Open a PR against `main` that cites the issue.
 4. Sign the contributor agreement once: a bot asks for it on your first PR.
 

@@ -20,11 +20,12 @@ Ouvrez http://localhost:5173. Pour fabriquer la version de production : `npm run
 Avant d'ouvrir une PR, lancez :
 
 ```sh
-npx vitest run src/engine
-npx tsc -b
+npm run verifier
 ```
 
-Un changement de l'interface (`src/ui/`) garde aussi `npx vitest run src/accessibility.test.ts` vert. Ce test parcourt l'application au clavier et la contrôle avec axe ; il demande Google Chrome.
+Cette commande contrôle les types, les règles de lint et le noyau WebAssembly, puis lance les tests que votre changement peut toucher. Elle compare votre branche à `origin/main` : lancez d'abord `git fetch origin`. Dans une copie du dépôt (fork), mettez son `main` à jour.
+
+GitHub lance toute la suite sur chaque PR, y compris `src/accessibility.test.ts`, qui parcourt l'application au clavier et la contrôle avec axe. Pour le lancer vous-même après un changement de l'interface, il faut Google Chrome : `npx vitest run src/accessibility.test.ts`.
 
 Un changement du moteur (`src/engine/`) garde `src/engine/engine*.test.ts` verts.
 
@@ -52,7 +53,8 @@ Les tailles de texte, les couleurs et les niveaux de boutons sont dans [`DESIGN.
 
 1. Dans une PR, lancez `npm version X.Y.Z --no-git-tag-version`, ajoutez la version à `CHANGELOG.md` et `CHANGELOG.fr.md`, puis fusionnez.
 2. Étiquetez le commit fusionné : `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
-3. Construisez et publiez les installateurs : `gh workflow run windows.yml --ref vX.Y.Z`. La release reste en brouillon tant que les builds signés de Windows, Linux et macOS ne sont pas tous dans `latest.json`.
+3. Construisez les installateurs : `gh workflow run windows.yml --ref vX.Y.Z`. L'exécution laisse une release en brouillon avec les builds signés de Windows, Linux et macOS, les notes tirées des deux journaux des changements et les empreintes SHA-256. Rien n'est encore public.
+4. Relisez le brouillon et essayez ses installateurs. Publiez-le ensuite : `gh release edit vX.Y.Z --draft=false --latest`. Les applications installées proposent la mise à jour dès ce moment.
 
 ## Vos données de signature
 
