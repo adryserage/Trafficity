@@ -20,11 +20,12 @@ Open http://localhost:5173. To build the production version: `npm run build`.
 Before opening a PR, run:
 
 ```sh
-npx vitest run src/engine
-npx tsc -b
+npm run verifier
 ```
 
-A change to the interface (`src/ui/`) also keeps `npx vitest run src/accessibility.test.ts` green. This test goes through the application with the keyboard and checks it with axe; it needs Google Chrome.
+It checks the types, the lint rules and the WebAssembly kernel, then runs the tests that your change can reach. It compares your branch with `origin/main`: run `git fetch origin` first. In a fork, bring its `main` up to date.
+
+GitHub runs the whole suite on every PR, including `src/accessibility.test.ts`, which goes through the application with the keyboard and checks it with axe. To run that one yourself after a change to the interface, you need Google Chrome: `npx vitest run src/accessibility.test.ts`.
 
 A change to the engine (`src/engine/`) keeps `src/engine/engine*.test.ts` green.
 
@@ -52,7 +53,8 @@ Text sizes, colours and button levels are listed in [`DESIGN.md`](DESIGN.md). A 
 
 1. In a PR, run `npm version X.Y.Z --no-git-tag-version`, add the version to `CHANGELOG.md` and `CHANGELOG.fr.md`, then merge it.
 2. Tag the merged commit: `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
-3. Build and publish the installers: `gh workflow run windows.yml --ref vX.Y.Z`. The release stays a draft until the signed Windows, Linux and macOS builds are all in `latest.json`.
+3. Build the installers: `gh workflow run windows.yml --ref vX.Y.Z`. The run leaves a draft release with the signed Windows, Linux and macOS builds, the notes taken from both changelogs, and the SHA-256 checksums. Nothing is public yet.
+4. Read the draft and try its installers. Then publish it: `gh release edit vX.Y.Z --draft=false --latest`. Installed applications offer the update from that moment.
 
 ## Your signature data
 

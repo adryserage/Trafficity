@@ -19,13 +19,11 @@ PRs do not run these builds. macOS minutes cost ten times the Linux ones.
 Before opening a PR:
 
 ```sh
-npx tsc -b
-npx oxlint
-npx vitest run src services/osm-proxy docs
+git fetch origin && npm run verifier
 ```
 
-`verification.yml` runs them on every PR.
+It runs only the tests the change can reach. `verification.yml` runs the whole suite on every PR and is required to merge: do not run the whole suite on the workstation, and do not rerun checks on a commit GitHub has already passed.
 
 ## Publishing
 
-Only with the maintainer's agreement: tag `vX.Y.Z` on `main`, then `gh workflow run windows.yml --ref vX.Y.Z`. That run builds and publishes all three platforms. The version PR that comes first is described in [`CONTRIBUTING.md`](CONTRIBUTING.md#publish-a-version-maintainers).
+Tag `vX.Y.Z` on `main`, then `gh workflow run windows.yml --ref vX.Y.Z`. That run builds all three platforms and leaves a complete draft release. Check the draft, then ask for the maintainer's agreement. Only with it: `gh release edit vX.Y.Z --draft=false --latest`. The version PR that comes first is described in [`CONTRIBUTING.md`](CONTRIBUTING.md#publish-a-version-maintainers).

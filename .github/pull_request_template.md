@@ -4,8 +4,7 @@ The problem, then the solution, in a few sentences.
 
 ## Checks
 
-- [ ] `npx vitest run src/engine` passes
-- [ ] `npx tsc -b` passes
+- [ ] `npm run verifier` passes
 - [ ] Any new model assumption is visible and editable in the interface
 - [ ] I signed the contributor licence agreement (the CLA Assistant bot asks for it on the first PR)
 
@@ -19,7 +18,7 @@ An accepted PR is merged into `main` and ships with the next version. See [`CONT
 Vous pouvez remplir ce gabarit en français.
 
 - Ce que ça change : le problème, puis la solution, en quelques phrases.
-- Vérifications : `npx vitest run src/engine` passe ; `npx tsc -b` passe ; toute nouvelle hypothèse du modèle est visible et modifiable dans l'interface ; j'ai signé l'accord de contribution (le robot CLA Assistant le demande sur la première PR).
+- Vérifications : `npm run verifier` passe ; toute nouvelle hypothèse du modèle est visible et modifiable dans l'interface ; j'ai signé l'accord de contribution (le robot CLA Assistant le demande sur la première PR).
 
 Une PR acceptée est fusionnée dans `main` et sort avec la version suivante. Voir [`CONTRIBUTING.fr.md`](CONTRIBUTING.fr.md).
 

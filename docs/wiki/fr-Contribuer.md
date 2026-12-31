@@ -27,7 +27,7 @@ Quand une idée est acceptée dans la discussion, ou pour un bogue clair, ouvrez
 Une fois l'issue ouverte, vous pouvez proposer le changement vous-même :
 
 1. Faites une copie du dépôt (fork) et travaillez sur une branche.
-2. Avant d'envoyer, lancez les tests du moteur et la vérification des types (`npx vitest run src/engine` et `npx tsc -b`).
+2. Avant d'envoyer, lancez les contrôles (`npm run verifier`).
 3. Ouvrez une PR vers `main` qui cite l'issue.
 4. Signez l'accord de contribution une seule fois : un robot vous le demande sur votre première PR.
 
