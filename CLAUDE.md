@@ -22,7 +22,7 @@ Before opening a PR:
 git fetch origin && npm run verifier
 ```
 
-It runs only the tests the change can reach. `verification.yml` runs the whole suite on every PR and is required to merge: do not run the whole suite on the workstation, and do not rerun checks on a commit GitHub has already passed.
+It runs only the tests the change can reach, or every unit test when `package.json` or `vite.config.ts` changed. `verification.yml` runs the whole suite on every PR and is required to merge: do not run the whole suite on the workstation, and do not rerun checks on a commit GitHub has already passed.
 
 ## Publishing
 
