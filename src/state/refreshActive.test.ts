@@ -268,6 +268,19 @@ describe('refreshActive', () => {
     state().set({ params })
   })
 
+  it('calculates again for corrected counts at the same places, and for curb parking set by hand', async () => {
+    const count = (vehicles: number) => new File([`lat,lon,heure,vehicules\n45.5,-73.5,8,${vehicles}`], 'comptages.csv')
+    const parking = (left: string) => ({ ...sector('a').network, segments: [{ id: 0, parking: { left, right: 'none', source: 'edited' } }] }) as unknown as Sector['network']
+    await loadCsvCounts(count(100))
+    await settle()
+    for (const correct of [() => loadCsvCounts(count(900)), () => state().updateSector('a', { network: parking('parallel') }), () => state().updateSector('a', { network: parking('none') })]) {
+      calls = []
+      await correct()
+      await settle()
+      expect(calls).toEqual(['a:base'])
+    }
+  })
+
   it('does not run a failed calculation again on its own', async () => {
     await end(false)
     await wait()

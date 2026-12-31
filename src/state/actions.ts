@@ -6,6 +6,7 @@ import type { GtfsCell } from '../engine/gtfsCell'
 import { applyEdits } from '../engine/graph'
 import { inBox } from '../engine/geo'
 import { messageOf } from '../engine/messageOf'
+import { queryHash } from '../engine/queryHash'
 import { planSignalEdits } from '../engine/signalPlans'
 import { calibrateModeConstants, simulatedShares, surveyFor, surveyTarget } from '../engine/modalSplit'
 import { clipOdMatrix, OD_MAX_TEXT_BYTES, OD_TOO_LARGE, parseOdFile } from '../engine/od'
@@ -21,7 +22,7 @@ import { confirmReplace, confirmReset, openProjectFile, saveProjectFile, saveUnr
 import { capNotices, carryParking, checkSelection, fitNotice, groupId, groupsEnabled, groupTiles, isGroup, MAX_NOTICE_LENGTH, remapEdits, unionById } from './group'
 import { gtfsSource, mergeCells } from './gtfsPreload'
 import { cachedOverpass } from './overpassCache'
-import { activeSector, EMPTY_RUN, useStore, type Job, type Project, type Sector, type SectorGroup, type SectorRun } from './store'
+import { activeSector, EMPTY_RUN, NO_DRAWING, useStore, type Job, type Project, type Sector, type SectorGroup, type SectorRun } from './store'
 import { inQuebec, neighborTiles, ringBbox, tileBbox, tileKey, type Tile } from './tiles'
 
 const PROJECT_KEY = 'trafficity:project:v2'
@@ -505,7 +506,7 @@ export async function openProject() {
     // Asked again after the dialogs: a job can start while they are open.
     if (working()) throw new Error('Projet non ouvert : un traitement a commencé entre-temps. Ouvrez-le de nouveau.')
     openings++
-    store().set({ ...project, runs: {}, selection: null, pickedTile: null, groupSelection: [] })
+    store().set({ ...project, ...NO_DRAWING, runs: {}, selection: null, pickedTile: null, groupSelection: [] })
     for (const sector of project.sectors) if (!sector.network.contextLoaded && !sector.contextFailed) void loadContext(sector.id)
   } catch (e) {
     store().set(aside(e))
@@ -650,8 +651,21 @@ export function removeOd(sectorId: string) {
 
 /** The parameters a result depends on. The confidence rule is left out: it only changes what is shown of the counts. */
 const resultParams = (params: Project['params']) => ({ ...params, countConfidence: undefined })
+/** `read` once per object: the store replaces an object it changes, and these are read at each change and each render. */
+function once<K extends object>(read: (key: K) => string): (key: K) => string {
+  const known = new WeakMap<K, string>()
+  return (key) => {
+    let text = known.get(key)
+    if (text === undefined) known.set(key, (text = read(key)))
+    return text
+  }
+}
+/** Whole counts, not their ids: a corrected file keeps the ids of the first one. */
+const sitesInputs = once((sites: CountSite[]) => queryHash(JSON.stringify(sites)))
+/** Curb parking set by hand, which the HCM adjustments read. That of OpenStreetMap comes with `importedAt`. */
+const parkingInputs = once((network: Network) => JSON.stringify(network.segments?.filter((sg) => sg.parking?.source === 'edited').map((sg) => [sg.id, sg.parking])))
 export const baseInputs = (sector: Sector, p: Pick<Project, 'params' | 'calibrate'>) =>
-  JSON.stringify([sector.network.importedAt, sector.network.gtfs?.importedAt, sector.od?.importedAt, sector.sites.map((s) => s.id), resultParams(p.params), p.calibrate])
+  JSON.stringify([sector.network.importedAt, sector.network.gtfs?.importedAt, sector.od?.importedAt, sitesInputs(sector.sites), parkingInputs(sector.network), resultParams(p.params), p.calibrate])
 export const scenarioInputs = (sector: Sector, p: Pick<Project, 'params' | 'calibrate'>) => baseInputs(sector, p) + JSON.stringify(sector.edits)
 
 /** Adds a notice after those already shown for the sector or group. */

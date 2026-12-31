@@ -14,12 +14,25 @@ type Pending = {
 
 /** Promise wrapper around the simulation worker. One worker keeps every scenario's last run. */
 export class SimulationClient {
-  private readonly worker = new Worker(new URL('../workers/simulation.worker.ts', import.meta.url), { type: 'module' })
+  private worker: Worker | null = null
   private readonly pending = new Map<number, Pending>()
   private nextId = 1
 
   constructor() {
-    this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+    this.start()
+  }
+
+  private start(): Worker {
+    const worker = new Worker(new URL('../workers/simulation.worker.ts', import.meta.url), { type: 'module' })
+    this.worker = worker
+    // It could not load, or stopped: it will never answer. The next request starts another one.
+    worker.onerror = () => {
+      worker.terminate()
+      this.worker = null
+      for (const { reject } of this.pending.values()) reject(new Error('Le calcul n’a pas pu démarrer ou s’est arrêté. Vérifiez votre connexion, puis rechargez la page.'))
+      this.pending.clear()
+    }
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const message = event.data
       const entry = this.pending.get(message.requestId)
       if (!entry) return
@@ -33,13 +46,14 @@ export class SimulationClient {
       else if (message.type === 'result') entry.resolve(message.result as never)
       else entry.resolve(message.paths as never)
     }
+    return worker
   }
 
   private send<T>(request: WithoutId<WorkerRequest>, onProgress?: (share: number) => void, transfer: Transferable[] = []): Promise<T> {
     const requestId = this.nextId++
     return new Promise<T>((resolve, reject) => {
       this.pending.set(requestId, { resolve: resolve as (value: never) => void, reject, onProgress })
-      this.worker.postMessage({ ...request, requestId } as WorkerRequest, transfer)
+      ;(this.worker ?? this.start()).postMessage({ ...request, requestId } as WorkerRequest, transfer)
     })
   }
 
