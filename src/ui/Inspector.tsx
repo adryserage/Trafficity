@@ -12,6 +12,7 @@ import { capacityUse, DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, typ
 import { focusFirst, focusLost, mapCanvas } from './focus'
 import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE, streetName } from './format'
 import { approachesOf, carSegmentsByNode, signOnApproach } from './controlHandles'
+import { NumberInput } from './NumberInput'
 import { noteTarget, noteText, noteUrl, type NoteTarget } from './osmNote'
 import { withParking } from './parkingEdit'
 import { BUILDING_LABELS, LOS_COLORS } from './roadLayer'
@@ -647,7 +648,7 @@ function TurnLanesRow({ sg, forward }: { sg: Segment & { ref: number }; forward:
         {(['left', 'through', 'right'] as const).map((move) => (
           <label key={move}>
             {move === 'left' ? 'Gauche' : move === 'through' ? 'Tout droit' : 'Droite'}
-            <input type="number" min={0} max={lanes} value={turn[move]} onChange={(e) => change(move, Number(e.target.value))} />
+            <NumberInput min={0} max={lanes} value={turn[move]} onValue={(value) => change(move, Math.round(value))} />
           </label>
         ))}
       </div>

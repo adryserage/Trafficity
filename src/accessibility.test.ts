@@ -464,6 +464,62 @@ describe('accessibilité dans le navigateur', () => {
     await page.context().close()
   })
 
+  it('reste affichée quand le changement qui a créé l’élément de la fiche est annulé', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    // A signal in the middle of a street, as the tool sets it: the street is cut, and the card shows the new intersection.
+    await page.evaluate(() => {
+      const s = window.__trafficity.useStore.getState()
+      const { nodes, segments } = s.sectors[0].network
+      const [a, b] = segments[0].coords
+      s.addEdits(s.activeId, [
+        { kind: 'node', ref: 1_000_000, onSeg: 0, lon: (a[0] + b[0]) / 2, lat: (a[1] + b[1]) / 2 },
+        { kind: 'signal', node: 1_000_000, cycleS: 90, mainGreenShare: 0.5 },
+      ])
+      s.set({ selection: { kind: 'node', id: nodes.length } })
+    })
+    await focused(page.locator('.inspector'))
+    await openTab(page, 'Scénario')
+    await tabTo(page, page.getByRole('button', { name: 'Annuler ce changement' }).first())
+    await page.keyboard.press('Enter')
+    await expect.poll(() => page.locator('.inspector').count()).toBe(0)
+    expect(await page.locator('.app').count()).toBe(1)
+    await page.context().close()
+  })
+
+  it('garde sous les doigts la capacité et les voies de virage tapées chiffre par chiffre', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    await page.evaluate(() => {
+      const s = window.__trafficity.useStore.getState()
+      const { network } = s.sectors[0]
+      // More car parks than the list shows, the smallest shown larger than a first digit.
+      const parkingLots = Array.from({ length: 60 }, (_, id) => ({ id, center: network.segments[0].coords[0], kind: 'surface' as const, capacity: 100 + id, capacityEstimated: false, access: '' }))
+      s.updateSector(s.activeId!, { network: { ...network, parkingLots } })
+    })
+    const edits = () => page.evaluate(() => window.__trafficity.useStore.getState().sectors[0].edits)
+    const capacity = (id: number) => page.evaluate((lot) => window.__trafficity.useStore.getState().sectors[0].network.parkingLots![lot].capacity, id)
+    await openTab(page, 'Données')
+    await openAllSections(page)
+    const field = page.locator('details', { hasText: 'Stationnement hors rue' }).getByRole('spinbutton').first()
+    await field.focus()
+    await page.keyboard.press('Control+A')
+    await page.keyboard.type('200')
+    expect(await field.inputValue()).toBe('200')
+    expect(await capacity(59)).toBe(200)
+
+    await page.evaluate(() => window.__trafficity.useStore.setState({ selection: { kind: 'segment', id: 0 } }))
+    await focused(page.locator('.inspector'))
+    await openAllSections(page)
+    await page.locator('.inspector').getByLabel('Gauche', { exact: true }).first().focus()
+    await page.keyboard.press('Control+A')
+    await page.keyboard.type('9')
+    await page.keyboard.press('Tab')
+    // The street has one lane: nine left-turn lanes would be written in the report, and one counted.
+    expect(await edits()).toMatchObject([{ kind: 'turnLanes', left: 1 }])
+    await page.context().close()
+  })
+
   it('rend le focus à la carte quand la case choisie est annulée', { timeout: SLOW_MS }, async () => {
     const page = await openApp()
     await tabTo(page, canvas(page))

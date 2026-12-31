@@ -741,7 +741,7 @@ export function MapView() {
       if (cancelled || !fleet.current || !map || !sample) return
       fleet.current.reset(sample.trips, sample.controls, useStore.getState().idm)
       source(map, 'vehicles')?.setData(fleet.current.positions())
-    })
+    }, () => {}) // The calculation stopped: the next one says so, and the vehicles stay as they were.
     return () => {
       cancelled = true
     }

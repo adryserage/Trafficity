@@ -130,6 +130,9 @@ interface State extends Project {
 
 export const EMPTY_RUN: SectorRun = { base: null, scenario: null, baseInputs: '', scenarioInputs: '', running: false, progress: 0, error: null, warning: null, context: null, contextWait: null, neighbors: null }
 
+/** No road, new shape or move in progress. */
+export const NO_DRAWING = { tool: 'select', draft: null, pendingNode: null, reshapeSeg: null } as const
+
 export const useStore = create<State>((set, get) => ({
   sectors: [],
   groups: [],
@@ -169,8 +172,46 @@ useStore.subscribe((s, prev) => {
   else if (s.tool !== 'select' && s.tool !== prev.tool) s.set({ tab: 'scenario' })
 })
 
+// The road, the new shape or the move in progress names elements of the sector under study: it ends with it.
+useStore.subscribe((s, prev) => {
+  if (s.activeId !== prev.activeId && (s.draft || s.pendingNode !== null || s.reshapeSeg !== null)) s.set(NO_DRAWING)
+})
+
 /** Changes the sector or the group `id`. */
-function patchUnit(s: Pick<Project, 'sectors' | 'groups'>, id: string | null, patch: (unit: Sector) => Partial<Sector>): Partial<Project> {
+function patchUnit(s: State, id: string | null, patch: (unit: Sector) => Partial<Sector>): Partial<State> {
+  const units = patchUnits(s, id, patch)
+  const [before, after] = [activeSector(s), activeSector({ ...s, ...units })]
+  return before && after && before.edits !== after.edits ? { ...units, ...follow(s, before, after) } : units
+}
+
+/**
+ * The selection and the drawing in progress, after a change of the edits. Both name elements by their number in the scenario
+ * network, and a cut or a road undone shifts the next ones: each keeps its element, or goes with it.
+ */
+function follow(s: State, before: Sector, after: Sector): Partial<State> {
+  const { selection, pendingNode, reshapeSeg, draft } = s
+  if ((!selection || selection.kind === 'building') && pendingNode === null && reshapeSeg === null && !draft) return {}
+  const old = scenarioNetwork(before)
+  const net = scenarioNetwork(after)
+  const node = (id: number) => net.nodeRefs.indexOf(old.nodeRefs[id])
+  const segment = (ref: number | undefined) => net.segments.findIndex((sg) => sg.ref === ref)
+  const patch: Partial<State> = {}
+  if (selection && selection.kind !== 'building') {
+    const id = selection.kind === 'node' ? node(selection.id) : segment(old.segments[selection.id]?.ref)
+    // The same object when nothing moved: a new one would take the focus to the card.
+    if (id !== selection.id) patch.selection = id === -1 ? null : { ...selection, id }
+  }
+  const start = draft?.start
+  const lost =
+    (reshapeSeg !== null && segment(reshapeSeg) === -1) ||
+    (start?.kind === 'node' && !net.nodeRefs.includes(start.ref)) ||
+    (start?.kind === 'cut' && segment(start.segRef) === -1) ||
+    (pendingNode !== null && node(pendingNode) === -1)
+  if (lost) return { ...patch, ...NO_DRAWING }
+  return pendingNode === null ? patch : { ...patch, pendingNode: node(pendingNode) }
+}
+
+function patchUnits(s: Project, id: string | null, patch: (unit: Sector) => Partial<Sector>): Partial<Project> {
   if (s.groups.some((g) => g.id === id)) return { groups: s.groups.map((g) => (g.id === id ? { ...g, ...patch(g) } : g)) }
   return { sectors: s.sectors.map((sc) => (sc.id === id ? { ...sc, ...patch(sc) } : sc)) }
 }

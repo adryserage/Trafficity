@@ -25,6 +25,7 @@ vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
 vi.stubGlobal('Worker', class { postMessage() {} addEventListener() {} })
 
 const { Parking } = await import('./Parking')
+const { NumberInput } = await import('./NumberInput')
 const { useStore } = await import('../state/store')
 const { fmt } = await import('./format')
 
@@ -289,11 +290,20 @@ function text(node: ReactNode): string {
 
 type FieldProps = { onChange: (e: { target: { valueAsNumber: number } }) => void }
 
-/** Props of the first `<input>` in a tree of React elements. */
+/** The field of the first `NumberInput` in a tree of React elements. Its `onChange` types a value, then leaves the field. */
 function findInput(node: ReactNode): FieldProps | undefined {
   if (Array.isArray(node)) return node.map(findInput).find(Boolean)
   if (!isValidElement<{ children?: ReactNode }>(node)) return undefined
-  return node.type === 'input' ? (node.props as unknown as FieldProps) : findInput(node.props.children)
+  if (node.type !== NumberInput) return findInput(node.props.children)
+  let field: ReactElement<FieldProps & { onBlur: FieldProps['onChange'] }>
+  const Probe = () => (field = NumberInput(node.props as unknown as Parameters<typeof NumberInput>[0]))
+  renderToStaticMarkup(<Probe />)
+  return {
+    onChange: (e) => {
+      field.props.onChange(e)
+      field.props.onBlur(e)
+    },
+  }
 }
 
 describe('stationnements d’un fichier ouvert', () => {
