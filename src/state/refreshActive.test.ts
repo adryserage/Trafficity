@@ -273,7 +273,7 @@ describe('refreshActive', () => {
     const parking = (left: string) => ({ ...sector('a').network, segments: [{ id: 0, parking: { left, right: 'none', source: 'edited' } }] }) as unknown as Sector['network']
     await loadCsvCounts(count(100))
     await settle()
-    for (const correct of [() => loadCsvCounts(count(900)), () => state().updateSector('a', { network: parking('parallel') }), () => state().updateSector('a', { network: parking('none') })]) {
+    for (const correct of [() => loadCsvCounts(count(900)), async () => state().updateSector('a', { network: parking('parallel') }), async () => state().updateSector('a', { network: parking('none') })]) {
       calls = []
       await correct()
       await settle()
