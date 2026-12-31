@@ -2,7 +2,7 @@ import * as maplibregl from 'maplibre-gl'
 import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MAP_STYLE_URL } from '../config'
 import { nextRef, signalInternalSegments, type ScenarioNetwork } from '../engine/graph'
 import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type LngLat } from '../engine/types'
@@ -59,6 +59,7 @@ export function MapView() {
   const controlFeatures = useRef<GeoJSON.Feature<GeoJSON.Point>[]>([])
   /** Street under the pointer, by its number in the scenario network. */
   const hovered = useRef<number | null>(null)
+  const [noWebGL, setNoWebGL] = useState(false)
 
   const sector = useStore(activeSector)
   const sectors = useStore((s) => s.sectors)
@@ -79,7 +80,15 @@ export function MapView() {
   const net: ScenarioNetwork | null = sector && scenarioNetwork(sector)
 
   useEffect(() => {
-    const map = new maplibregl.Map({ container: container.current!, style: MAP_STYLE_URL, center: MONTREAL, zoom: 13, attributionControl: { compact: false }, locale: LOCALE })
+    let map: maplibregl.Map
+    try {
+      map = new maplibregl.Map({ container: container.current!, style: MAP_STYLE_URL, center: MONTREAL, zoom: 13, attributionControl: { compact: false }, locale: LOCALE })
+    } catch (error) {
+      if (!(error instanceof maplibregl.GPUInitializationError)) throw error
+      // Uncaught, it would empty the whole page. Search engines are in this case: Googlebot has no WebGL.
+      setNoWebGL(true)
+      return
+    }
     mapRef.current = map
     if (import.meta.env.DEV) Object.assign(window, { __trafficityMap: map })
     // Shift and the arrows would turn the map, with no compass to set it straight: they aim instead (see `onKey`).
@@ -778,6 +787,14 @@ export function MapView() {
     <>
       <div ref={container} className="map" role="application" aria-label="Carte : cliquez sur une case pour importer un secteur, puis une rue, une intersection ou un immeuble pour le modifier. Au clavier, tout se choisit au centre de la carte." />
       <div className="map-target" aria-hidden="true" />
+      {noWebGL && (
+        <div className="map-failed" role="alert">
+          <p>La carte ne peut pas s’afficher : votre navigateur n’a pas accès à WebGL2. Activez l’accélération graphique ou essayez un navigateur à jour.</p>
+          <a href="https://adryserage.github.io/Trafficity/" target="_blank" rel="noreferrer">
+            Voir la présentation de Trafficity
+          </a>
+        </div>
+      )}
       <output ref={clockRef} className="sim-clock" aria-label="Heure simulée" />
     </>
   )

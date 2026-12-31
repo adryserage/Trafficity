@@ -4,6 +4,12 @@
 
 Changes that users of Trafficity can see, version by version. Downloads are on the [releases page](https://github.com/adryserage/Trafficity/releases).
 
+## Unreleased
+
+### Fixed
+
+- In a browser without WebGL2, the application stays on screen and says why the map is missing. The page used to be empty.
+
 ## 0.3.0 (2026-12-28)
 
 ### Added

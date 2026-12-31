@@ -4,6 +4,12 @@
 
 Les changements visibles pour les utilisateurs de Trafficity, version par version. Les téléchargements sont sur la [page des versions](https://github.com/adryserage/Trafficity/releases).
 
+## À venir
+
+### Corrigé
+
+- Dans un navigateur sans WebGL2, l'application reste affichée et explique pourquoi la carte manque. Avant, la page était vide.
+
 ## 0.3.0 (2026-12-28)
 
 ### Ajouté

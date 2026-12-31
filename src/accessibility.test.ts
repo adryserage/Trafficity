@@ -44,11 +44,16 @@ afterAll(async () => {
   await server?.close()
 })
 
-/** The app just opened, on an empty project. */
-async function openApp(): Promise<Page> {
+/** The app just opened, on an empty project, once its map is ready (or as soon as it loads, in a browser without WebGL). */
+async function openApp({ webgl = true } = {}): Promise<Page> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce', locale: 'fr-CA' })
   const page = await context.newPage()
   page.setDefaultTimeout(60_000)
+  if (!webgl) {
+    await page.addInitScript(() => {
+      HTMLCanvasElement.prototype.getContext = () => null
+    })
+  }
   const origin = server.resolvedUrls!.local[0]
   await page.route('**/*', (route) => {
     const url = route.request().url()
@@ -61,7 +66,7 @@ async function openApp(): Promise<Page> {
     return route.abort()
   })
   await page.goto(origin)
-  await page.waitForFunction(() => window.__trafficity?.useStore.getState().mapReady)
+  if (webgl) await page.waitForFunction(() => window.__trafficity?.useStore.getState().mapReady)
   return page
 }
 
@@ -494,6 +499,16 @@ describe('accessibilité dans le navigateur', () => {
     expect(await report.count()).toBe(0)
     expect(await page.locator('.inspector').count()).toBe(1)
     expect(await page.locator('[inert]').count()).toBe(0)
+    await page.context().close()
+  })
+
+  it('reste affichée sans WebGL, comme chez Googlebot, et mène au site de présentation', { timeout: SLOW_MS }, async () => {
+    const page = await openApp({ webgl: false })
+    const alert = page.getByRole('alert')
+    await alert.getByText('WebGL2').waitFor()
+    expect(await alert.getByRole('link').getAttribute('href')).toBe('https://adryserage.github.io/Trafficity/')
+    expect(await page.locator('h1').innerText()).toContain('Trafficity')
+    await expectNoSeriousViolation(page, 'sans WebGL')
     await page.context().close()
   })
 
