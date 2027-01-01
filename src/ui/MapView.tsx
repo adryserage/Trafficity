@@ -474,16 +474,20 @@ export function MapView() {
       else if (hit?.layer.id === 'buildings') s.set({ selection: { kind: 'building', id: hit.properties.id as number } })
       else s.set({ selection: null })
     }
-    map.on('click', (e: MapMouseEvent) => clickAt(e.point, e.lngLat, e.originalEvent.ctrlKey || e.originalEvent.metaKey))
+    /** Points of the line in progress before the first click of a double click. */
+    let pointsBefore = NaN
+    map.on('click', (e: MapMouseEvent) => {
+      if (e.originalEvent.detail < 2) pointsBefore = useStore.getState().draft?.via.length ?? NaN
+      clickAt(e.point, e.lngLat, e.originalEvent.ctrlKey || e.originalEvent.metaKey)
+    })
 
     // A double click ends the new shape, or the road being drawn at a new dead end.
     map.on('dblclick', (e: MapMouseEvent) => {
       const s = useStore.getState()
       if ((s.tool !== 'addRoad' && s.tool !== 'reshape') || !s.draft) return
       e.preventDefault()
-      // The double click also fired two clicks, and the line ends where they are. Ignored, at the start of a road or outside the sector, they added no point and end nothing.
-      const added = s.draft.via.slice(-2).map((p) => map.project(p))
-      if (added.length < 2 || added.some((p) => p.dist(e.point) > NODE_REACH_PX)) return
+      // The double click also fired two clicks, and the line ends where they are. Ignored, at the start of a road or outside the sector, they added no point and end nothing, however close the points before them are.
+      if (s.draft.via.length !== pointsBefore + 2) return
       if (s.tool === 'reshape') {
         // Both clicks added the same point: drop the duplicate.
         finishReshape(s.draft.via.slice(0, -1))
@@ -757,7 +761,11 @@ export function MapView() {
       if (cancelled || !fleet.current || !map || !net) return
       // The worker may have read the calculation of other streets, as when a change is undone while it runs.
       const readable = sample?.streets === streetsKey(sector)
-      if (readable) fleet.current.reset(sample.trips, sample.controls, useStore.getState().idm)
+      if (readable) {
+        fleet.current.reset(sample.trips, sample.controls, useStore.getState().idm)
+        // Paused, no frame would write the time back.
+        if (clockRef.current) clockRef.current.textContent = clockText(hour, fleet.current.clock)
+      }
       // An empty fleet rather than none: the next answer can fill it.
       else fleet.current = new VehicleFleet(net)
       source(map, 'vehicles')?.setData(fleet.current.positions())
@@ -800,11 +808,7 @@ export function MapView() {
           }
           if (changed) source(map, 'controls')?.setData({ type: 'FeatureCollection', features: controlFeatures.current })
         }
-        if (clockRef.current) {
-          const t = Math.floor(fleet.current.clock)
-          const h = (useStore.getState().hour + Math.floor(t / 3600)) % 24
-          clockRef.current.textContent = `${h} h ${String(Math.floor((t % 3600) / 60)).padStart(2, '0')} min ${String(t % 60).padStart(2, '0')} s`
-        }
+        if (clockRef.current) clockRef.current.textContent = clockText(useStore.getState().hour, fleet.current.clock)
         source(map, 'vehicles')?.setData(fleet.current.positions())
       }
       frame = requestAnimationFrame(tick)
@@ -825,9 +829,15 @@ export function MapView() {
           </a>
         </div>
       )}
-      {!noPaths && <output ref={clockRef} className="sim-clock" aria-label="Heure simulée" />}
+      <output ref={clockRef} className="sim-clock" aria-label="Heure simulée" hidden={noPaths} />
     </>
   )
+}
+
+/** The simulated time, `seconds` after the start of the hour shown. */
+function clockText(hour: number, seconds: number): string {
+  const t = Math.floor(seconds)
+  return `${(hour + Math.floor(t / 3600)) % 24} h ${String(Math.floor((t % 3600) / 60)).padStart(2, '0')} min ${String(t % 60).padStart(2, '0')} s`
 }
 
 /** What a click lands on, for drawing: an intersection within 10 px, a street within 8 px, or empty ground. */
