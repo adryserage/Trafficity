@@ -362,12 +362,27 @@ describe('accessibilité dans le navigateur', () => {
 
     await aim(page, at(2, 3))
     await page.keyboard.press('Space')
-    const px = await page.evaluate((to) => {
-      const { left, top } = document.querySelector('.map canvas')!.getBoundingClientRect()
-      const p = window.__trafficityMap.project(to)
-      return [p.x + left, p.y + top]
-    }, at(2.4, 3.5))
-    await page.mouse.dblclick(px[0], px[1])
+    const doubleClick = async (point: [number, number]) => {
+      const px = await page.evaluate((to) => {
+        const { left, top } = document.querySelector('.map canvas')!.getBoundingClientRect()
+        const p = window.__trafficityMap.project(to)
+        return [p.x + left, p.y + top]
+      }, point)
+      await page.mouse.dblclick(px[0], px[1])
+    }
+    // Two points, then a double click on the start: nothing ends, and the points stay.
+    await aim(page, at(2.4, 3.5))
+    await page.keyboard.press('Space')
+    await aim(page, at(2.6, 3.5))
+    await page.keyboard.press('Space')
+    await doubleClick(at(2, 3))
+    expect(await state()).toEqual({ via: 2, edits: [] })
+    await page.keyboard.press('Escape')
+
+    await startRoad()
+    await aim(page, at(2, 3))
+    await page.keyboard.press('Space')
+    await doubleClick(at(2.4, 3.5))
     await expect.poll(async () => (await state()).via).toBe(null)
     expect((await state()).edits).toMatchObject([{ kind: 'node', onSeg: null }, { kind: 'add', via: [] }])
     await page.context().close()

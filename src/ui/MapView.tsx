@@ -482,8 +482,9 @@ export function MapView() {
       }
       if (s.tool !== 'addRoad' || !s.draft) return
       e.preventDefault()
-      // The double click also fired two clicks, and the road ends where they are. At the start, they added no point.
-      if (s.draft.via.length === 0) return
+      const end = anchorAt(map, scenarioNetwork(activeSector(s)!), e.point, [e.lngLat.lng, e.lngLat.lat])
+      if (backAtStart(map, s.draft, end, e.point)) return
+      // The double click also fired two clicks, and the road ends where they are.
       const via = s.draft.via.slice(0, -2)
       useStore.setState({ draft: { ...s.draft, via } })
       finishRoad({ kind: 'free', at: [e.lngLat.lng, e.lngLat.lat] })
