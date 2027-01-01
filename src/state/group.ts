@@ -357,7 +357,7 @@ interface Plan {
 
 /**
  * Block of created references starting at `base`, and the cuts of the sector that may go first: a cut of a street the
- * sector did not touch before (other than by such cuts), with no intersection deleted before it.
+ * sector did not touch before (other than by such cuts) nor moved an intersection of, with no intersection deleted before it.
  */
 function planOf(sector: Sector, base: number): { plan: Plan; next: number } {
   const net = sector.network
@@ -377,18 +377,24 @@ function planOf(sector: Sector, base: number): { plan: Plan; next: number } {
   const wayOf = (r: number) => all.street(r)?.wayId ?? null
   const early = new Set<number>()
   const touched = new Set<number>()
+  /** Streets that meet at each intersection. */
+  const waysAt = new Map<number, number[]>()
+  const meet = (node: number, way: number) => waysAt.set(node, [...(waysAt.get(node) ?? []), way])
+  for (const sg of net.segments) for (const node of [sg.from, sg.to]) meet(node, sg.wayId)
   let afterDelete = false
   sector.edits.forEach((edit, i) => {
     const { idle, segments } = missing[i]
     if (idle) return
     if (edit.kind === 'node' && edit.onSeg !== null && !segments.has(edit.onSeg) && !afterDelete) {
       const way = wayOf(edit.onSeg)
+      if (way !== null) meet(edit.ref, way)
       if (way !== null && !touched.has(way)) {
         early.add(i)
         return
       }
     }
     if (edit.kind === 'deleteNode') afterDelete = true
+    if (edit.kind === 'moveNode') for (const way of waysAt.get(edit.node) ?? []) touched.add(way)
     for (const r of referencesOf(edit).segments) {
       const way = segments.has(r) ? null : wayOf(r)
       if (way !== null) touched.add(way)
@@ -406,7 +412,7 @@ function planOf(sector: Sector, base: number): { plan: Plan; next: number } {
  *   pieces match, or none, is left out.
  * - Cuts of a street go first, whatever the sector: an edit of another sector then lands on the piece that holds its own,
  *   on whichever side of the limit the cut is and whatever the direction of the way. A cut stays in its place when its
- *   sector touched that street before; it is left out when the piece it cuts holds an edit of another sector, which would
+ *   sector touched that street before, or moved one of its intersections; it is left out when the piece it cuts holds an edit of another sector, which would
  *   spread to the far half.
  * - A lane count the reading of the group would refuse (`isLaneCount`) is left out: its streets may have fewer lanes than
  *   those of the sector.

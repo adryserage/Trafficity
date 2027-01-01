@@ -9,6 +9,12 @@ Changes that users of Trafficity can see, version by version. Downloads are on t
 ### Fixed
 
 - In a browser without WebGL2, the application stays on screen and says why the map is missing. The page used to be empty.
+- Cutting a street after moving one of its intersections puts the new intersection where you click. It used to land on the street's former line.
+- With "Ajouter une rue", choosing the starting point twice no longer creates a road of no length, and a road ended by a double click stops where you click. It used to run past that point and back.
+
+### Changed
+
+- The traffic calculation takes about 15% less processor time and gives the same results.
 
 ## 0.3.0 (2026-12-28)
 

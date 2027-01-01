@@ -9,6 +9,12 @@ Les changements visibles pour les utilisateurs de Trafficity, version par versio
 ### Corrigé
 
 - Dans un navigateur sans WebGL2, l'application reste affichée et explique pourquoi la carte manque. Avant, la page était vide.
+- Couper une rue après avoir déplacé une de ses intersections place la nouvelle intersection à l'endroit du clic. Avant, elle tombait sur l'ancien tracé.
+- Avec « Ajouter une rue », choisir deux fois le départ ne crée plus de rue sans longueur, et une rue finie par un double-clic s'arrête à l'endroit du clic. Avant, elle le dépassait puis revenait.
+
+### Modifié
+
+- Le calcul du trafic prend environ 15 % de temps processeur en moins et donne les mêmes résultats.
 
 ## 0.3.0 (2026-12-28)
 

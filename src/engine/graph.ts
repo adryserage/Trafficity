@@ -44,8 +44,10 @@ export function nextRef(edits: Edit[]): number {
 }
 
 /** Catmull-Rom curve through the points, so a road drawn in a few clicks bends smoothly. */
-export function smoothPath(points: LngLat[], steps = 6): LngLat[] {
-  if (points.length < 3) return points
+export function smoothPath(path: LngLat[], steps = 6): LngLat[] {
+  // A point given twice in a row would send the curve past it and back.
+  const points = path.filter((p, i) => i === 0 || p[0] !== path[i - 1][0] || p[1] !== path[i - 1][1])
+  if (points.length < 3) return points.length === 2 ? points : path
   const out: LngLat[] = [points[0]]
   for (let i = 0; i < points.length - 1; i++) {
     const p0 = points[Math.max(0, i - 1)]
@@ -167,7 +169,13 @@ export function applyEdits(network: Network, edits: Edit[]): ScenarioNetwork {
       }
       case 'moveNode': {
         const n = nodeAt(edit.node)
-        if (n !== -1) nodes[n] = { ...nodes[n], lon: edit.lon, lat: edit.lat }
+        if (n === -1) break
+        nodes[n] = { ...nodes[n], lon: edit.lon, lat: edit.lat }
+        // Its streets follow at once: a later cut lands on the street as shown, not where it was.
+        for (const sg of segments) {
+          if (sg.from === n) sg.coords = [[edit.lon, edit.lat], ...sg.coords.slice(1)]
+          if (sg.to === n) sg.coords = [...sg.coords.slice(0, -1), [edit.lon, edit.lat]]
+        }
         break
       }
       case 'deleteNode': {
