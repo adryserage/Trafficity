@@ -1639,7 +1639,7 @@ describe('groupe intermédiaire', () => {
     'modification reportée changée': () => write({ edits: [] }),
     'plans de feux': () => state().addEdits(state().activeId!, [{ kind: 'signal', node: 0, cycleS: 90, mainGreenShare: 0.6 }]),
     'plans de feux d’un fichier': () => loadSignalPlans({ text: async () => `longitude,latitude,cycle_s,vert_principal_pct\n${B[0]},${B[1]},90,60\n` } as File),
-    comptages: () => loadCsvCounts({ text: async () => `lat,lon,heure,vehicules\n${B[1]},${B[0]},8,100\n` } as File),
+    comptages: () => loadCsvCounts(new File([`lat,lon,heure,vehicules\n${B[1]},${B[0]},8,100\n`], 'comptages.csv')),
     'comptages de la communauté': () => loadCommunityCounts(),
     'comptages écrits': () => write({ sites: [site] }),
     'matrice O-D': () => write({ od: { source: 'Essai', year: 2023, importedAt: '2026-12-07T00:00:00.000Z', zones: [], rows: [] } as never }),

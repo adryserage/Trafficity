@@ -4,7 +4,7 @@ import { communitySitesIn } from '../engine/communityCounts'
 import { applyGtfs, applyGtfsFeeds, withoutGtfs } from '../engine/gtfs'
 import type { GtfsCell } from '../engine/gtfsCell'
 import { applyEdits } from '../engine/graph'
-import { inBox } from '../engine/geo'
+import { inBox, polylineLengthM } from '../engine/geo'
 import { messageOf } from '../engine/messageOf'
 import { queryHash } from '../engine/queryHash'
 import { planSignalEdits } from '../engine/signalPlans'
@@ -70,7 +70,7 @@ function sectorName(network: Network): string {
   const length = new Map<string, number>()
   for (const sg of network.segments) {
     if (!sg.name || sg.roadClass === 'cycleway') continue
-    length.set(sg.name, (length.get(sg.name) ?? 0) + sg.coords.length)
+    length.set(sg.name, (length.get(sg.name) ?? 0) + polylineLengthM(sg.coords))
   }
   const names = [...length.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n)
   return names.length >= 2 ? `${names[0]} et ${names[1]}` : (names[0] ?? 'Secteur sans nom')
@@ -431,7 +431,7 @@ function startingSelection(): string[] {
 }
 
 /**
- * Ctrl + click on an imported sector: adds it to the selection, or takes it out. Two to four contiguous cells make the
+ * Ctrl + click on an imported sector: adds it to the selection, or takes it out. Two to ten contiguous cells make the
  * active group, formed the first time; one cell is the active sector. A refused selection stays as it was and its message
  * is shown and returned. Does nothing while groups are disabled.
  */
@@ -567,12 +567,22 @@ export function loadCommunityCounts() {
   }
 }
 
+/**
+ * The text of a CSV file, in UTF-8 or in Windows-1252, as Excel saves it in French: none of its accents then reads as UTF-8.
+ * A UTF-8 file with a damaged character keeps the others.
+ */
+async function csvText(file: File): Promise<string> {
+  const bytes = await file.arrayBuffer()
+  const text = new TextDecoder().decode(bytes)
+  return text.includes('\uFFFD') && !/[\u0080-\uFFFC]/.test(text) ? new TextDecoder('windows-1252').decode(bytes) : text
+}
+
 export async function loadCsvCounts(file: File) {
   const sector = activeSector(store())
   if (!sector || working()) return
   busy('Lecture du fichier de comptages')
   try {
-    const text = await file.text()
+    const text = await csvText(file)
     const isMontreal = text.slice(0, 400).includes('Id_Intersection')
     const sites = isMontreal ? parseMontrealCounts(text, countsBbox(sector)) : parseGenericCounts(text)
     // Refused like any unreadable file: the counts already loaded stay.

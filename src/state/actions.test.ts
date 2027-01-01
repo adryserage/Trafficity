@@ -220,7 +220,7 @@ describe('notices written during a job: groups removed, saves and openings that 
           await during()
           return read
         }
-        return { size: 1, text: answer, arrayBuffer: answer } as unknown as File
+        return { size: 1, text: answer, arrayBuffer: async () => new Response((await answer()) as BodyInit).arrayBuffer() } as unknown as File
       }
       vi.stubGlobal('fetch', vi.fn(async () => {
         if (end.startsWith('montreal') || end.startsWith('mtmd')) await during()
@@ -326,6 +326,28 @@ describe('loadEdgeSections', () => {
       expect(imported.network.edgeSections?.length).toBe(expected)
       if (expected === undefined) expect(useStore.getState().runs[imported.id]?.warning).toContain('Débits du MTMD non chargés')
     }
+    vi.stubGlobal('fetch', realFetch)
+  })
+
+  it('names a sector after its longest streets in metres, whatever the number of points that draw them', async () => {
+    const realFetch = globalThis.fetch
+    const { importTile } = await import('./actions')
+    const { useStore } = await import('./store')
+    const { tileBbox } = await import('./tiles')
+    const tile = { x: -5738, y: 5084 }
+    const [w, s] = tileBbox(tile)
+    let node = 1
+    /** A street going east through `points` points, `lon` degrees long. */
+    const street = (id: number, name: string, lon: number, points: number) => {
+      const geometry = Array.from({ length: points }, (_, k) => ({ lon: w + 0.001 + (lon * k) / (points - 1), lat: s + id * 0.001 }))
+      return { type: 'way', id, nodes: geometry.map(() => node++), geometry, tags: { highway: 'residential', name } }
+    }
+    fetchCell.mockImplementation((async (kind: string) => ({ elements: kind === 'streets' ? [street(1, 'Rue Courbe', 0.001, 30), street(2, 'Rue Moyenne', 0.006, 2), street(3, 'Rue Longue', 0.01, 2)] : [] })) as never)
+    vi.stubGlobal('window', { setTimeout, clearTimeout, matchMedia: () => ({ matches: true }) })
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503 })))
+    useStore.setState({ sectors: [], activeId: null, runs: {} } as never)
+    await importTile(tile)
+    expect(useStore.getState().sectors[0].name).toBe('Rue Longue et Rue Moyenne')
     vi.stubGlobal('fetch', realFetch)
   })
 
@@ -568,6 +590,30 @@ describe('fichier de comptages sans rien à lire', () => {
   })
 })
 
+describe('comptages enregistrés par Excel', () => {
+  const CSV = 'lat;lon;heure;véhicules;nom\r\n45,5;-73,6;7;412;Côte-Sainte-Catherine, près de l’école\r\n'
+  /** One byte per character, as Excel in French saves a CSV: only the curly apostrophe differs from Latin-1. */
+  const windows1252 = Uint8Array.from(CSV, (c) => (c === '’' ? 0x92 : c.charCodeAt(0)))
+
+  it.each([
+    ['Windows-1252', windows1252],
+    ['UTF-8', new TextEncoder().encode(CSV)],
+    ['UTF-8 avec BOM', new TextEncoder().encode(`\uFEFF${CSV}`)],
+    ['UTF-8 avec un octet abîmé', Uint8Array.from([...new TextEncoder().encode(CSV), 0xe9])],
+  ])('%s : garde les accents des colonnes et des noms', async (_, bytes) => {
+    vi.resetModules()
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
+    onTestFinished(() => void vi.unstubAllGlobals())
+    const { loadCsvCounts } = await import('./actions')
+    const { useStore } = await import('./store')
+    const network = { bbox: [-73.61, 45.49, -73.59, 45.51], nodes: [], segments: [], signals: [], buildings: [], contextLoaded: true, activityPoints: [] }
+    useStore.setState({ sectors: [{ id: 's1', name: 'S', tile: { x: 0, y: 0 }, network, edits: [], sites: [] }], activeId: 's1', neighborRing: false, job: { kind: 'idle' } } as never)
+    await loadCsvCounts(new File([bytes], 'comptages.csv'))
+    expect(useStore.getState().job).toEqual({ kind: 'idle' })
+    expect(useStore.getState().sectors[0].sites.map((s) => s.name)).toEqual(['Côte-Sainte-Catherine, près de l’école'])
+  })
+})
+
 describe('groupe de secteurs actif', () => {
   type Box = [number, number, number, number]
   const networkIn = (bbox: Box, cells?: Box[]) => ({ bbox, ...(cells ? { cells } : {}), nodes: [], segments: [], signals: [], stops: [], turnBans: [], buildings: [], activityPoints: [], transitLines: [], contextLoaded: true, importedAt: '2026-12-07' })
@@ -802,7 +848,7 @@ describe('one job at a time', () => {
         made++
         waiting.push((ok) => (ok ? resolve(value) : reject(new Error('panne'))))
       })
-    const file = { size: 1, text: () => gate('lat,lon,heure,vehicules\n45.5,-73.6,8,10'), arrayBuffer: () => gate(new ArrayBuffer(0)) } as unknown as File
+    const file = { size: 1, text: () => gate('lat,lon,heure,vehicules\n45.5,-73.6,8,10'), arrayBuffer: () => gate(new TextEncoder().encode('lat,lon,heure,vehicules\n45.5,-73.6,8,10').buffer) } as unknown as File
     vi.stubGlobal('fetch', vi.fn(() => gate({ ok: true, status: 200, json: async () => ({ features: [] }), text: async () => 'Id_Intersection' })))
     fetchCell.mockImplementation((async (kind: string, [w, s, e]: number[]) =>
       gate({ elements: kind === 'streets' ? [{ type: 'way', id: 1, nodes: [1, 2], geometry: [{ lon: w, lat: s + 0.001 }, { lon: e, lat: s + 0.001 }], tags: { highway: 'primary', name: 'Boulevard' } }] : [] })) as never)
@@ -1154,7 +1200,7 @@ describe('a project opened while something started before it still runs', () => 
 
     const waiting: ((ok: boolean) => void)[] = []
     const gate = <T>(value: T) => new Promise<T>((resolve, reject) => waiting.push((ok) => (ok ? resolve(value) : reject(new Error('panne')))))
-    const file = { size: 1, name: 'f', text: () => gate('lat,lon,heure,vehicules\n45.5,-73.6,8,10'), arrayBuffer: () => gate(new ArrayBuffer(0)) } as unknown as File
+    const file = { size: 1, name: 'f', text: () => gate('lat,lon,heure,vehicules\n45.5,-73.6,8,10'), arrayBuffer: () => gate(new TextEncoder().encode('lat,lon,heure,vehicules\n45.5,-73.6,8,10').buffer) } as unknown as File
     vi.stubGlobal('fetch', vi.fn(() => gate({ ok: true, status: 200, json: async () => ({ features: [] }), text: async () => 'Id_Intersection' })))
     fetchCell.mockImplementation((async (kind: string, [w, s, e]: number[]) =>
       gate({ elements: kind === 'streets' ? [{ type: 'way', id: 1, nodes: [1, 2], geometry: [{ lon: w, lat: s + 0.001 }, { lon: e, lat: s + 0.001 }], tags: { highway: 'primary', name: 'Boulevard' } }] : [] })) as never)

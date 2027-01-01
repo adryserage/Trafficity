@@ -519,6 +519,18 @@ describe('buildReport', () => {
     expect(r.assumptions.rows.some((row) => row[0] === 'Virages interdits')).toBe(true)
   })
 
+  it('tells the approaches that yield from those that stop', () => {
+    const shown = (control: Partial<Network['stops'][number]>) => {
+      const stops = [{ node: 1, segIds: [0], ...control }]
+      const r = buildReport(input({ sector: { ...input().sector, network: { ...network, stops } } }))
+      return r.assumptions.rows.find((row) => row[0] === 'Arrêts' && String(row[1]).startsWith('Rue Principale'))![2]
+    }
+    expect(shown({})).toBe('1 approche à l’arrêt')
+    expect(shown({ segIds: [0, 1] })).toBe('2 approches à l’arrêt')
+    expect(shown({ segIds: [0, 1], yield: true })).toBe('2 approches en cédez-le-passage')
+    expect(shown({ segIds: [0, 1, 2], yieldSegIds: [2] })).toBe('2 approches à l’arrêt, 1 approche en cédez-le-passage')
+  })
+
   it('has no validation table for a sector without counts', () => {
     expect(buildReport(input()).validation).toBeNull()
   })
