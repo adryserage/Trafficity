@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { AssignPool, PoolError, type PoolWorker } from '../engine/assignPool'
 import { messageOf } from '../engine/messageOf'
-import { sampleTrips, simulate, simulateWith, type AnimationSample, type Simulation, type SimulationInput } from '../engine/simulate'
+import { sampleTrips, simulate, simulateWith, streetsKey, type KeyedSample, type Simulation, type SimulationInput } from '../engine/simulate'
 import { readGtfsZip, type GtfsFeed } from '../engine/gtfs'
 import type { RunResult } from '../engine/types'
 
@@ -13,7 +13,7 @@ export type WorkerRequest =
 export type WorkerResponse =
   | { type: 'progress'; requestId: number; share: number }
   | { type: 'result'; requestId: number; result: RunResult }
-  | { type: 'paths'; requestId: number; paths: AnimationSample | null }
+  | { type: 'paths'; requestId: number; paths: KeyedSample | null }
   | { type: 'gtfs'; requestId: number; feed: GtfsFeed }
   | { type: 'error'; requestId: number; message: string }
 
@@ -77,7 +77,7 @@ async function handle(request: WorkerRequest) {
       post({ type: 'result', requestId: request.requestId, result: sim.result })
     } else {
       const run = runs.get(request.scenarioKey)
-      const paths = run ? sampleTrips(run.sim, run.input.params, request.hour, request.count) : null
+      const paths = run ? { ...sampleTrips(run.sim, run.input.params, request.hour, request.count), streets: streetsKey(run.input) } : null
       post({ type: 'paths', requestId: request.requestId, paths })
     }
   } catch (error) {

@@ -11,7 +11,9 @@ Les changements visibles pour les utilisateurs de Trafficity, version par versio
 - Dans un navigateur sans WebGL2, l'application reste affichée et explique pourquoi la carte manque. Avant, la page était vide.
 - Couper une rue après avoir déplacé une de ses intersections place la nouvelle intersection à l'endroit du clic. Avant, elle tombait sur l'ancien tracé.
 - Avec « Ajouter une rue », choisir deux fois le départ ne crée plus de rue sans longueur, et une rue finie par un double-clic s'arrête à l'endroit du clic. Avant, elle le dépassait puis revenait.
-- Quand l'application ne peut pas lire les trajets des véhicules, elle retire ceux de l'ancien calcul de la carte et affiche un message. Avant, ils restaient sans avertissement.
+- Quand l'application ne peut pas lire les trajets des véhicules, elle retire ceux de l'ancien calcul de la carte et affiche un message. Avant, ils restaient sans avertissement. Le message dit comment retrouver l'animation et disparaît dès qu'un autre secteur est affiché. Pendant ce temps, la carte ne montre ni feux animés ni heure simulée.
+- Avec « Modifier le tracé », un double-clic hors du secteur ne termine plus la forme sans son dernier point : les points restent.
+- Annuler un changement pendant un calcul ne fige plus l'animation. Les véhicules reviennent avec le résultat des rues affichées.
 
 ### Modifié
 

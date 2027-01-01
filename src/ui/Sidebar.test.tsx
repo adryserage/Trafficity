@@ -310,7 +310,7 @@ describe('avis de l’animation indisponible', () => {
   })
 
   it('apparaît seulement quand les trajets des véhicules sont illisibles', () => {
-    const alert = /<div class="status error" role="alert">L’animation des véhicules n’est pas disponible pour ce résultat\. Les autres résultats restent affichés\.<\/div>/
+    const alert = /<div class="status error" role="alert">L’animation des véhicules n’est pas disponible pour ce résultat\. Les autres résultats restent affichés\. Rechargez la page pour retrouver l’animation\.<\/div>/
     Object.assign(state, { animationFailed: true })
     expect(renderToStaticMarkup(<JobStatus />)).toMatch(alert)
     Object.assign(state, { animationFailed: false })

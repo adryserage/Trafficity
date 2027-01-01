@@ -1,4 +1,4 @@
-import type { AnimationSample, SimulationInput } from '../engine/simulate'
+import type { KeyedSample, SimulationInput } from '../engine/simulate'
 import type { GtfsFeed } from '../engine/gtfs'
 import type { RunResult } from '../engine/types'
 import type { WorkerRequest, WorkerResponse } from '../workers/simulation.worker'
@@ -66,8 +66,8 @@ export class SimulationClient {
     return this.send<GtfsFeed>({ type: 'gtfs', buffer }, undefined, [buffer])
   }
 
-  trips(scenarioKey: string, hour: number, max: number): Promise<AnimationSample | null> {
-    return this.send<AnimationSample | null>({ type: 'paths', scenarioKey, hour, count: max })
+  trips(scenarioKey: string, hour: number, max: number): Promise<KeyedSample | null> {
+    return this.send<KeyedSample | null>({ type: 'paths', scenarioKey, hour, count: max })
   }
 }
 
