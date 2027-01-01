@@ -482,9 +482,9 @@ export function MapView() {
       }
       if (s.tool !== 'addRoad' || !s.draft) return
       e.preventDefault()
-      const end = anchorAt(map, scenarioNetwork(activeSector(s)!), e.point, [e.lngLat.lng, e.lngLat.lat])
-      if (backAtStart(map, s.draft, end, e.point)) return
-      // The double click also fired two clicks, and the road ends where they are.
+      // The double click also fired two clicks, and the road ends where they are. Ignored, at its start or outside the sector, they added no point and end nothing.
+      const added = s.draft.via.slice(-2).map((p) => map.project(p))
+      if (added.length < 2 || added.some((p) => p.dist(e.point) > NODE_REACH_PX)) return
       const via = s.draft.via.slice(0, -2)
       useStore.setState({ draft: { ...s.draft, via } })
       finishRoad({ kind: 'free', at: [e.lngLat.lng, e.lngLat.lat] })

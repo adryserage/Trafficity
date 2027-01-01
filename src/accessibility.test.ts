@@ -362,6 +362,7 @@ describe('accessibilité dans le navigateur', () => {
 
     await aim(page, at(2, 3))
     await page.keyboard.press('Space')
+    const outside: [number, number] = [east + (east - west) / 10, (south + north) / 2]
     const doubleClick = async (point: [number, number]) => {
       const px = await page.evaluate((to) => {
         const { left, top } = document.querySelector('.map canvas')!.getBoundingClientRect()
@@ -370,12 +371,20 @@ describe('accessibilité dans le navigateur', () => {
       }, point)
       await page.mouse.dblclick(px[0], px[1])
     }
-    // Two points, then a double click on the start: nothing ends, and the points stay.
+    // Outside the sector, with the start alone: nothing ends.
+    await aim(page, at(2, 3))
+    await aim(page, outside)
+    await doubleClick(outside)
+    expect(await state()).toEqual({ via: 0, edits: [] })
+    // Two points, then a double click on the start or outside the sector: nothing ends, and the points stay.
     await aim(page, at(2.4, 3.5))
     await page.keyboard.press('Space')
     await aim(page, at(2.6, 3.5))
     await page.keyboard.press('Space')
     await doubleClick(at(2, 3))
+    expect(await state()).toEqual({ via: 2, edits: [] })
+    await aim(page, outside)
+    await doubleClick(outside)
     expect(await state()).toEqual({ via: 2, edits: [] })
     await page.keyboard.press('Escape')
 
