@@ -117,6 +117,8 @@ interface State extends Project {
   mapReady: boolean
   /** The project saved in the browser could not be read at startup and its notice is open. Never saved. */
   unreadable: boolean
+  /** The vehicle paths of the result shown could not be read, so the map has no vehicles. Never saved. */
+  animationFailed: boolean
   /** When the report was opened (ISO date); null while it is closed. */
   reportAt: string | null
   /** Load the 8 neighbouring cells in the background and read their counts for calibration. Not saved in the project file. */
@@ -157,6 +159,7 @@ export const useStore = create<State>((set, get) => ({
   playing: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   mapReady: false,
   unreadable: false,
+  animationFailed: false,
   reportAt: null,
   neighborRing: true,
   set: (patch) => set(patch),

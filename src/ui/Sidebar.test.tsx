@@ -302,3 +302,18 @@ describe('avis du projet enregistré illisible', () => {
     expect(renderToStaticMarkup(<JobStatus />)).not.toContain('Enregistrer une copie')
   })
 })
+
+describe('avis de l’animation indisponible', () => {
+  const initialState = { ...state }
+  afterEach(() => {
+    Object.assign(state, initialState)
+  })
+
+  it('apparaît seulement quand les trajets des véhicules sont illisibles', () => {
+    const alert = /<div class="status error" role="alert">L’animation des véhicules n’est pas disponible pour ce résultat\. Les autres résultats restent affichés\.<\/div>/
+    Object.assign(state, { animationFailed: true })
+    expect(renderToStaticMarkup(<JobStatus />)).toMatch(alert)
+    Object.assign(state, { animationFailed: false })
+    expect(renderToStaticMarkup(<JobStatus />)).not.toMatch(alert)
+  })
+})
