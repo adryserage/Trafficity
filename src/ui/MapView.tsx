@@ -738,15 +738,22 @@ export function MapView() {
   // Sampled cars and bikes for the hour.
   useEffect(() => {
     const shown = run.scenario ?? run.base
-    if (!shown || !sector || !fleet.current) return
+    if (!shown || !sector || !fleet.current) {
+      useStore.setState({ animationFailed: false })
+      return
+    }
     let cancelled = false
     const key = `${sector.id}:${run.scenario ? 'scenario' : 'base'}`
-    void simulationClient.trips(key, hour, VEHICLES_MAX).then((sample) => {
+    // A stopped worker rejects, and the next one answers null for a calculation it never ran.
+    void simulationClient.trips(key, hour, VEHICLES_MAX).catch(() => null).then((sample) => {
       const map = mapRef.current
-      if (cancelled || !fleet.current || !map || !sample) return
-      fleet.current.reset(sample.trips, sample.controls, useStore.getState().idm)
+      if (cancelled || !fleet.current || !map || !net) return
+      if (sample) fleet.current.reset(sample.trips, sample.controls, useStore.getState().idm)
+      // An empty fleet rather than none: the next answer can fill it.
+      else fleet.current = new VehicleFleet(net)
       source(map, 'vehicles')?.setData(fleet.current.positions())
-    }, () => {}) // The calculation stopped: the next one says so, and the vehicles stay as they were.
+      useStore.setState({ animationFailed: !sample })
+    })
     return () => {
       cancelled = true
     }

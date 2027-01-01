@@ -621,6 +621,51 @@ describe('accessibilité dans le navigateur', () => {
     await page.context().close()
   })
 
+  it.each([
+    ['répond null', false],
+    ['échoue, animation en marche', true],
+  ])('retire les anciens véhicules et le dit quand la lecture des trajets %s', { timeout: SLOW_MS }, async (_, rejected) => {
+    const page = await openApp()
+    await importCell(page)
+    const vehicles = () =>
+      page.evaluate(async () => {
+        const data = await window.__trafficityMap.getSource('vehicles').getData()
+        return data.type === 'FeatureCollection' ? data.features.length : 1
+      })
+    await expect.poll(vehicles).toBeGreaterThan(0)
+    await page.evaluate((fails) => {
+      const { simulationClient, useStore } = window.__trafficity
+      const { trips } = simulationClient
+      Object.assign(window, { __trips: trips })
+      simulationClient.trips = () => (fails ? Promise.reject(new Error('arrêt')) : Promise.resolve(null))
+      useStore.setState({ playing: fails })
+    }, rejected)
+    const timeline = page.getByRole('slider', { name: 'Heure affichée' })
+    await openTab(page, 'Résultats')
+    await tabTo(page, timeline)
+    await page.keyboard.press('ArrowRight')
+    // Two frames, so that a running animation had its chance to draw the old vehicles again.
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expect.poll(vehicles, { timeout: 10_000 }).toBe(0)
+    await frames()
+    expect(await vehicles()).toBe(0)
+    const alert = page.getByRole('alert').filter({ hasText: 'L’animation des véhicules n’est pas disponible' })
+    await alert.waitFor({ timeout: 10_000 })
+    expect(await page.evaluate(() => {
+      const { runs, activeId } = window.__trafficity.useStore.getState()
+      return Boolean(runs[activeId!].base)
+    })).toBe(true)
+
+    // The trips can be read again: the vehicles come back and the message leaves.
+    await page.evaluate(() => {
+      window.__trafficity.simulationClient.trips = (window as unknown as { __trips: typeof Client.simulationClient.trips }).__trips
+    })
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(vehicles).toBeGreaterThan(0)
+    await expect.poll(() => alert.count()).toBe(0)
+    await page.context().close()
+  })
+
   it('reste affichée sans WebGL, comme chez Googlebot, et mène au site de présentation', { timeout: SLOW_MS }, async () => {
     const page = await openApp({ webgl: false })
     const alert = page.getByRole('alert')

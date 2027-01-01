@@ -146,6 +146,7 @@ export function JobStatus() {
   const activeId = useStore((s) => s.activeId)
   const failedContext = useStore((s) => activeSector(s)?.contextFailed === true)
   const unreadable = useStore((s) => s.unreadable)
+  const animationFailed = useStore((s) => s.animationFailed)
   const set = useStore((s) => s.set)
   return (
     <>
@@ -176,6 +177,7 @@ export function JobStatus() {
         </div>
       )}
       {run.error && !(failedContext && run.error.startsWith('Immeubles')) && <div className="status error" role="alert">{run.error}</div>}
+      {animationFailed && <div className="status error" role="alert">L’animation des véhicules n’est pas disponible pour ce résultat. Les autres résultats restent affichés.</div>}
     </>
   )
 }
