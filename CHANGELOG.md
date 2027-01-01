@@ -11,6 +11,7 @@ Changes that users of Trafficity can see, version by version. Downloads are on t
 - In a browser without WebGL2, the application stays on screen and says why the map is missing. The page used to be empty.
 - Cutting a street after moving one of its intersections puts the new intersection where you click. It used to land on the street's former line.
 - With "Ajouter une rue", choosing the starting point twice no longer creates a road of no length, and a road ended by a double click stops where you click. It used to run past that point and back.
+- When the vehicle paths cannot be read, the application removes the vehicles of the former calculation from the map and shows a message. They used to stay with no warning.
 
 ### Changed
 
