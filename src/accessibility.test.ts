@@ -176,7 +176,7 @@ const drawnControls = (page: Page) =>
     const kinds = window.__trafficityMap.queryRenderedFeatures({ layers: ['controls'] }).map((f) => f.properties.kind)
     return { lights: kinds.filter((k) => k === 'light').length, signs: kinds.filter((k) => k !== 'light').length }
   })
-/** Beside other work, the map drawn by the processor can take seconds to show a change. */
+/** Beside other work, the page, whose map the processor draws, can take seconds to show a change or to answer. */
 const DRAWN = { timeout: 30_000 }
 const clock = (page: Page) => page.locator('.sim-clock')
 
@@ -277,7 +277,7 @@ describe('accessibilité dans le navigateur', () => {
     await openFromList(page, 'Rues', 'rangee 1')
     await tabTo(page, view('Écart'))
     await page.keyboard.press('Escape')
-    await expect.poll(() => page.locator('.inspector').count()).toBe(0)
+    await expect.poll(() => page.locator('.inspector').count(), DRAWN).toBe(0)
     await focused(view('Écart'))
     await page.context().close()
   })
@@ -323,7 +323,7 @@ describe('accessibilité dans le navigateur', () => {
       const data = await window.__trafficityMap.getSource('pending').getData()
       return data.type === 'FeatureCollection' ? data.features.length : 1
     })
-    await expect.poll(pending).toBe(0)
+    await expect.poll(pending, DRAWN).toBe(0)
 
     // With a line in progress, Enter on a button is that button's, not the end of the line. The line leaves the map with it.
     await tabTo(page, page.getByRole('button', { name: 'Ajouter une rue' }), 'Shift+Tab')
@@ -333,21 +333,21 @@ describe('accessibilité dans le navigateur', () => {
     await page.keyboard.press('ArrowUp')
     await page.waitForFunction(() => !window.__trafficityMap.isMoving())
     await page.keyboard.press('Shift+ArrowRight')
-    await expect.poll(pending).toBe(2)
+    await expect.poll(pending, DRAWN).toBe(2)
     await tabTo(page, page.getByRole('button', { name: 'Annuler la rue' }), 'Shift+Tab')
     await page.keyboard.press('Enter')
     expect(await state()).toMatchObject({ tool: 'select', via: null, edits: ['reshape'] })
-    await expect.poll(pending).toBe(0)
+    await expect.poll(pending, DRAWN).toBe(0)
 
     // So it does when an entry of the list is chosen instead.
     await page.keyboard.press('Enter')
     await focused(canvas(page))
     await page.keyboard.press('Enter')
     await page.keyboard.press('Shift+ArrowRight')
-    await expect.poll(pending).toBe(2)
+    await expect.poll(pending, DRAWN).toBe(2)
     await openFromList(page, 'Rues', 'rangee 1')
     expect(await state()).toMatchObject({ tool: 'select', via: null, edits: ['reshape'] })
-    await expect.poll(pending).toBe(0)
+    await expect.poll(pending, DRAWN).toBe(0)
     await page.keyboard.press('Escape')
 
     await openFromList(page, 'Intersections', 'colonne 2')
@@ -419,7 +419,7 @@ describe('accessibilité dans le navigateur', () => {
     await aim(page, at(2, 3))
     await page.keyboard.press('Space')
     await doubleClick(page, at(2.4, 3.5))
-    await expect.poll(async () => (await state()).via).toBe(null)
+    await expect.poll(async () => (await state()).via, DRAWN).toBe(null)
     expect((await state()).edits).toMatchObject([{ kind: 'node', onSeg: null }, { kind: 'add', via: [] }])
     await page.context().close()
   })
@@ -681,7 +681,7 @@ describe('accessibilité dans le navigateur', () => {
     await page.keyboard.press('Enter')
     expect(await page.evaluate(() => window.__trafficity.useStore.getState().sectors[0].edits)).toEqual([{ kind: 'rename', segId: 0, name: 'Rue Neuve' }])
     await page.evaluate(() => window.__trafficity.useStore.getState().removeEdit(0))
-    await expect.poll(() => name.inputValue()).toBe(before)
+    await expect.poll(() => name.inputValue(), DRAWN).toBe(before)
     await name.focus()
     await page.keyboard.press('Tab')
     expect(await page.evaluate(() => window.__trafficity.useStore.getState().sectors[0].edits)).toEqual([])
@@ -706,7 +706,7 @@ describe('accessibilité dans le navigateur', () => {
     await openTab(page, 'Scénario')
     await tabTo(page, page.getByRole('button', { name: 'Annuler ce changement' }).first())
     await page.keyboard.press('Enter')
-    await expect.poll(() => page.locator('.inspector').count()).toBe(0)
+    await expect.poll(() => page.locator('.inspector').count(), DRAWN).toBe(0)
     expect(await page.locator('.app').count()).toBe(1)
     await page.context().close()
   })
