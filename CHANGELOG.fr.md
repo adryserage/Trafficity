@@ -14,6 +14,9 @@ Les changements visibles pour les utilisateurs de Trafficity, version par versio
 - Quand l'application ne peut pas lire les trajets des véhicules, elle retire ceux de l'ancien calcul de la carte et affiche un message. Avant, ils restaient sans avertissement. Le message dit comment retrouver l'animation et disparaît dès qu'un autre secteur est affiché. Pendant ce temps, la carte ne montre ni feux animés ni heure simulée.
 - Avec « Modifier le tracé », un double-clic hors du secteur ne termine plus la forme sans son dernier point : les points restent.
 - Annuler un changement pendant un calcul ne fige plus l'animation. Les véhicules reviennent avec le résultat des rues affichées.
+- Un fichier de comptages enregistré par Excel en français garde ses accents. Avant, les noms de rues les perdaient, et un fichier avec une colonne `véhicules` était refusé.
+- Les hypothèses du rapport distinguent les approches en cédez-le-passage de celles à l'arrêt. Avant, les entrées d'un carrefour giratoire y comptaient comme des arrêts.
+- Un nouveau secteur prend le nom de ses deux plus longues rues. Avant, il prenait celui des rues tracées avec le plus de points.
 
 ### Modifié
 

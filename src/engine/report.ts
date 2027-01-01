@@ -291,7 +291,9 @@ function assumptionRows(input: ReportInput): Cell[][] {
     rows.push(['Feux', nodeLabel(n, s.node), `cycle ${s.cycleS} s, ${percent(s.mainGreenShare)} de vert à l’axe principal`, `${isDefault ? 'Valeur par défaut' : 'Valeur ajustée'}, source : ${SIGNAL_SOURCE_LABEL[s.source ?? 'osm']}`])
   }
   for (const s of n.stops ?? []) {
-    rows.push(['Arrêts', nodeLabel(n, s.node), `${s.segIds.length} approche${s.segIds.length > 1 ? 's' : ''} à l’arrêt`, ''])
+    const yields = s.yield ? s.segIds.length : (s.yieldSegIds?.length ?? 0)
+    const approaches = (count: number, control: string) => (count > 0 ? [`${count} approche${count > 1 ? 's' : ''} ${control}`] : [])
+    rows.push(['Arrêts', nodeLabel(n, s.node), [...approaches(s.segIds.length - yields, 'à l’arrêt'), ...approaches(yields, 'en cédez-le-passage')].join(', '), ''])
   }
   for (const b of n.turnBans ?? []) {
     rows.push(['Virages interdits', nodeLabel(n, b.node), `de ${streetName(n, b.fromSeg)} vers ${streetName(n, b.toSeg)}`, ''])

@@ -16,7 +16,7 @@ lat,lon,heure,vehicules,nom,type,mode,date
 
 ## Columns
 
-Column names are case-insensitive. The separator is a comma or a semicolon. With the semicolon, a decimal comma is accepted (`45,5231`).
+Column names are case-insensitive. The separator is a comma or a semicolon. With the semicolon, a decimal comma is accepted (`45,5231`). The file can be in UTF-8 or in Windows-1252, the encoding of a CSV saved by Excel in French.
 
 | Column | Required | Content | Other accepted names |
 | --- | --- | --- | --- |

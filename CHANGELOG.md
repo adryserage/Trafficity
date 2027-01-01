@@ -14,6 +14,9 @@ Changes that users of Trafficity can see, version by version. Downloads are on t
 - When the vehicle paths cannot be read, the application removes the vehicles of the former calculation from the map and shows a message. They used to stay with no warning. The message says how to get the animation back and leaves as soon as another sector is shown, and the map shows no signal lights or simulated time meanwhile.
 - With "Modifier le tracé", a double click outside the sector no longer ends the new shape without its last point: the points stay.
 - Undoing a change during a calculation no longer freezes the animation. The vehicles come back with the result of the streets shown.
+- A counts file saved by Excel in French keeps its accents. Street names used to lose them, and a file with a `véhicules` column was refused.
+- The report's assumptions tell the approaches that yield from those that stop. The entries of a roundabout used to be listed as stops.
+- A new sector takes the name of its two longest streets. It used to take those drawn with the most points.
 
 ### Changed
 

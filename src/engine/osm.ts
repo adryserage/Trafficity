@@ -619,7 +619,7 @@ export function mergeResponses(responses: readonly OverpassResponse[]): Overpass
 }
 
 /**
- * The network of a group of 1 to 4 cells from the street answer of each cell. A street crossing the limit between two cells
+ * The network of a group of 1 to `MAX_GROUP_CELLS` cells from the street answer of each cell. A street crossing the limit between two cells
  * of the group stays in one piece: it is cut, with a gateway, only where it leaves the union of the cells. `bbox` is the
  * rectangle around the cells; `cells` lists them, south then west first, from two cells on. One cell gives `buildNetwork`.
  */

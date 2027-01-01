@@ -16,7 +16,7 @@ lat,lon,heure,vehicules,nom,type,mode,date
 
 ## Colonnes
 
-Les noms de colonnes ne tiennent pas compte des majuscules. Le séparateur est la virgule ou le point-virgule. Avec le point-virgule, la virgule décimale est acceptée (`45,5231`).
+Les noms de colonnes ne tiennent pas compte des majuscules. Le séparateur est la virgule ou le point-virgule. Avec le point-virgule, la virgule décimale est acceptée (`45,5231`). Le fichier peut être en UTF-8 ou en Windows-1252, l'encodage d'un CSV enregistré par Excel en français.
 
 | Colonne | Obligatoire | Contenu | Autres noms acceptés |
 | --- | --- | --- | --- |
