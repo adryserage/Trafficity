@@ -207,66 +207,75 @@ pub extern "C" fn clear_loads() {
     }
 }
 
-impl Kernel {
-    fn heap_push(&mut self, node: i32, key: f64) {
-        self.heap.push((key, node));
-        let mut i = self.heap.len() - 1;
-        while i > 0 {
-            let parent = (i - 1) >> 1;
-            if self.heap[parent].0 <= key {
-                break;
-            }
-            self.heap[i] = self.heap[parent];
-            i = parent;
+/// Tas binaire de (clé, lien), le plus petit en tête. À clés égales, l'ordre est celui de `MinHeap` (`minHeap.ts`).
+fn heap_push(heap: &mut Vec<(f64, i32)>, link: i32, key: f64) {
+    let mut i = heap.len();
+    heap.push((key, link));
+    let heap = &mut heap[..=i];
+    while i > 0 {
+        let parent = (i - 1) >> 1;
+        if heap[parent].0 <= key {
+            break;
         }
-        self.heap[i] = (key, node);
+        heap[i] = heap[parent];
+        i = parent;
     }
+    heap[i] = (key, link);
+}
 
-    /// Retire le minimum ; renvoie son nœud et sa clé.
-    fn heap_pop(&mut self) -> (i32, f64) {
-        let (last_key, top) = self.heap[0];
-        let last = self.heap.pop().unwrap();
-        let size = self.heap.len();
-        if size > 0 {
-            let mut i = 0;
-            loop {
-                let mut child = 2 * i + 1;
-                if child >= size {
-                    break;
-                }
-                if child + 1 < size && self.heap[child + 1].0 < self.heap[child].0 {
-                    child += 1;
-                }
-                if self.heap[child].0 >= last.0 {
-                    break;
-                }
-                self.heap[i] = self.heap[child];
-                i = child;
-            }
-            self.heap[i] = last;
-        }
-        (top, last_key)
+/// Retire le minimum. Le trou descend jusqu'en bas par le plus petit enfant, puis le dernier élément remonte à sa place :
+/// le tas obtenu est celui d'une descente qui s'arrête en chemin, avec moins de comparaisons, car ce dernier va presque
+/// toujours vers le bas.
+fn heap_pop(heap: &mut Vec<(f64, i32)>) -> Option<(f64, i32)> {
+    let last = heap.pop()?;
+    let heap = &mut heap[..];
+    let size = heap.len();
+    if size == 0 {
+        return Some(last);
     }
+    let top = heap[0];
+    let mut i = 0;
+    let mut child = 1;
+    while child + 1 < size {
+        child += (heap[child + 1].0 < heap[child].0) as usize;
+        heap[i] = heap[child];
+        i = child;
+        child = 2 * i + 1;
+    }
+    if child < size {
+        heap[i] = heap[child];
+        i = child;
+    }
+    while i > 0 {
+        let parent = (i - 1) >> 1;
+        if heap[parent].0 < last.0 {
+            break;
+        }
+        heap[i] = heap[parent];
+        i = parent;
+    }
+    heap[i] = last;
+    Some(top)
 }
 
 /// Dijkstra sur les liens depuis `origin`, avec le jeu de coûts `which` : équivalent de `Router.run`.
 #[no_mangle]
 pub extern "C" fn run_tree(origin: usize, which: usize) {
     let k = kernel();
-    for l in std::mem::take(&mut k.touched_links) {
+    for l in k.touched_links.drain(..) {
         let l = l as usize;
         k.reach[l] = f64::INFINITY;
         k.link_pred[l] = -1;
         k.done[l] = 0;
     }
-    for n in std::mem::take(&mut k.touched_nodes) {
+    for n in k.touched_nodes.drain(..) {
         k.cost[n as usize] = f64::INFINITY;
         k.pred_link[n as usize] = -1;
     }
     k.touched_nodes.push(origin as u32);
     k.cost[origin] = 0.0;
     k.heap.clear();
-    let costs = std::mem::take(&mut k.costs[which]);
+    let costs = &k.costs[which][..];
     for p in k.out_start[origin] as usize..k.out_start[origin + 1] as usize {
         let link = k.out_links[p] as usize;
         if costs[link] < k.reach[link] {
@@ -274,13 +283,12 @@ pub extern "C" fn run_tree(origin: usize, which: usize) {
                 k.touched_links.push(link as u32);
             }
             k.reach[link] = costs[link];
-            k.heap_push(link as i32, costs[link]);
+            heap_push(&mut k.heap, link as i32, costs[link]);
         }
     }
     let mut settled = 0;
     let mut remaining = if k.targets.is_empty() { usize::MAX } else { k.targets.len() - k.target[origin] as usize };
-    while !k.heap.is_empty() {
-        let (link, base) = k.heap_pop();
+    while let Some((base, link)) = heap_pop(&mut k.heap) {
         let link = link as usize;
         if k.done[link] != 0 {
             continue;
@@ -302,23 +310,24 @@ pub extern "C" fn run_tree(origin: usize, which: usize) {
                 }
             }
         }
-        for t in k.tr_start[link] as usize..k.tr_start[link + 1] as usize {
-            let next = k.tr_next[t] as usize;
+        let turns = k.tr_start[link] as usize..k.tr_start[link + 1] as usize;
+        for (&next, &turn) in k.tr_next[turns.clone()].iter().zip(&k.tr_move[turns]) {
+            let next = next as usize;
             let mut candidate = base + costs[next];
             if k.has_extras {
-                candidate += k.extras[k.tr_move[t] as usize];
+                candidate += k.extras[turn as usize];
             }
-            if candidate < k.reach[next] {
-                if k.reach[next] == f64::INFINITY {
+            let reach = &mut k.reach[next];
+            if candidate < *reach {
+                if *reach == f64::INFINITY {
                     k.touched_links.push(next as u32);
                 }
-                k.reach[next] = candidate;
+                *reach = candidate;
                 k.link_pred[next] = link as i32;
-                k.heap_push(next as i32, candidate);
+                heap_push(&mut k.heap, next as i32, candidate);
             }
         }
     }
-    k.costs[which] = costs;
     k.settled = settled;
 }
 

@@ -9,11 +9,11 @@ import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type LngLat } from '../engine/type
 import { simulationClient } from '../sim/client'
 import { toggleGroupTile } from '../state/actions'
 import { groupsEnabled, groupTiles } from '../state/group'
-import { activeRun, activeSector, scenarioNetwork, useStore, type Anchor, type Selection } from '../state/store'
+import { activeRun, activeSector, scenarioNetwork, useStore, type Anchor, type RoadDraft, type Selection } from '../state/store'
 import { gridLines, tileAt, tileKey, tilePolygon } from '../state/tiles'
 import { applyTraffic, arrowFilter, bikeOpacity, buildingColorExpression, CLOSE_ZOOM, colorExpression, curbOffsetM, metersExpression, offsetExpression, PATH_COLOR, pxPerMeter, roadGeometry, widthExpression, type RoadLayers } from './roadLayer'
 import { SIGNAL_SOURCE, escapeHtml } from './format'
-import { approachPoint, controlHandles, nodeUnder, shownSignals, stopOnApproach } from './controlHandles'
+import { approachPoint, controlHandles, NODE_REACH_PX, nodeUnder, shownSignals, stopOnApproach } from './controlHandles'
 import { framePadding, leavesFreeZone, mapPanels, MIN_ZONE_SHARE, underPanel } from './framePadding'
 import { crossingFeatures } from './crossingLayer'
 import { CROSSING_COLORS, CROSSINGS_MIN_ZOOM, INK, MARKING, MARKING_INK, SIGNAL_COLORS } from './pointLayers'
@@ -439,6 +439,8 @@ export function MapView() {
       const anchor = anchorAt(map, scenario, px, point)
       if (s.tool === 'addRoad') {
         if (!s.draft) s.set({ draft: { start: anchor, via: [] } })
+        // Back at its start, or the second click of a double click there: a road of no length, or that the scenario ignores.
+        else if (backAtStart(map, s.draft, anchor, px)) return
         else if (anchor.kind === 'free') s.set({ draft: { ...s.draft, via: [...s.draft.via, point] } })
         else finishRoad(anchor)
         return
@@ -480,7 +482,10 @@ export function MapView() {
       }
       if (s.tool !== 'addRoad' || !s.draft) return
       e.preventDefault()
-      const via = s.draft.via.slice(0, -1)
+      // The double click also fired two clicks, and the road ends where they are. Ignored, at its start or outside the sector, they added no point and end nothing.
+      const added = s.draft.via.slice(-2).map((p) => map.project(p))
+      if (added.length < 2 || added.some((p) => p.dist(e.point) > NODE_REACH_PX)) return
+      const via = s.draft.via.slice(0, -2)
       useStore.setState({ draft: { ...s.draft, via } })
       finishRoad({ kind: 'free', at: [e.lngLat.lng, e.lngLat.lat] })
     })
@@ -813,6 +818,13 @@ function anchorAt(map: maplibregl.Map, net: ScenarioNetwork, px: { x: number; y:
   )[0]
   if (road) return { kind: 'cut', segRef: net.segments[road.properties.seg as number].ref, at: point }
   return { kind: 'free', at: point }
+}
+
+/** Whether `end`, clicked at `px`, is where the road being drawn starts: the same intersection, or the same spot with no point in between. */
+function backAtStart(map: maplibregl.Map, { start, via }: RoadDraft, end: Anchor, px: { x: number; y: number }): boolean {
+  if (start.kind === 'node' && end.kind === 'node') return start.ref === end.ref
+  const from = map.project(start.at)
+  return via.length === 0 && Math.hypot(from.x - px.x, from.y - px.y) < NODE_REACH_PX
 }
 
 /** Saves the new shape of a street. Points clicked from its far end are put back in the street's direction. */
