@@ -567,14 +567,14 @@ export function loadCommunityCounts() {
   }
 }
 
-/** The text of a CSV file: UTF-8, or else Windows-1252, as Excel saves it in French. Accents of Windows-1252 are not valid UTF-8. */
+/**
+ * The text of a CSV file, in UTF-8 or in Windows-1252, as Excel saves it in French: none of its accents then reads as UTF-8.
+ * A UTF-8 file with a damaged character keeps the others.
+ */
 async function csvText(file: File): Promise<string> {
   const bytes = await file.arrayBuffer()
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  } catch {
-    return new TextDecoder('windows-1252').decode(bytes)
-  }
+  const text = new TextDecoder().decode(bytes)
+  return text.includes('\uFFFD') && !/[\u0080-\uFFFC]/.test(text) ? new TextDecoder('windows-1252').decode(bytes) : text
 }
 
 export async function loadCsvCounts(file: File) {

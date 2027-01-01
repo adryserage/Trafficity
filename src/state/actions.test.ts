@@ -599,6 +599,7 @@ describe('comptages enregistrés par Excel', () => {
     ['Windows-1252', windows1252],
     ['UTF-8', new TextEncoder().encode(CSV)],
     ['UTF-8 avec BOM', new TextEncoder().encode(`\uFEFF${CSV}`)],
+    ['UTF-8 avec un octet abîmé', Uint8Array.from([...new TextEncoder().encode(CSV), 0xe9])],
   ])('%s : garde les accents des colonnes et des noms', async (_, bytes) => {
     vi.resetModules()
     vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
