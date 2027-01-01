@@ -9,7 +9,8 @@ import { applyEdits } from './engine/graph'
 import { tileAt, tileBbox } from './state/tiles'
 import { LIST_ROWS, streetList } from './ui/streetEntries'
 
-// The app in Google Chrome, driven by the keyboard alone: no test here may call `click`, `hover`, `check` or `mouse`.
+// The app in Google Chrome, driven by the keyboard alone: no test here may call `click`, `hover`, `check` or `mouse`,
+// except the one on the double click, which no key gives.
 // Nothing leaves the machine: the map style is empty, OpenStreetMap answers with the test grid, the rest is cut off.
 
 declare global {
@@ -331,6 +332,44 @@ describe('accessibilité dans le navigateur', () => {
     await page.keyboard.press('Enter')
     await focused(canvas(page))
     expect((await state()).edits).toContain('delete')
+    await page.context().close()
+  })
+
+  it('ne trace aucune rue sans longueur quand son départ est choisi deux fois, et la finit sans crochet par un double-clic', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    const at = (r: number, c: number): [number, number] => [LON0 + dLon + c * STEP, LAT0 + dLat + r * STEP]
+    const state = () => page.evaluate(() => {
+      const { draft, sectors } = window.__trafficity.useStore.getState()
+      return { via: draft?.via.length ?? null, edits: sectors[0].edits }
+    })
+    const startRoad = async () => {
+      await openTab(page, 'Scénario')
+      await tabTo(page, page.getByRole('button', { name: 'Ajouter une rue' }))
+      await page.keyboard.press('Enter')
+      await focused(canvas(page))
+    }
+    await startRoad()
+    // In the middle of a street, then on an intersection.
+    for (const start of [at(2.5, 3), at(2, 3)]) {
+      await aim(page, start)
+      await page.keyboard.press('Space')
+      await page.keyboard.press('Space')
+      expect(await state()).toEqual({ via: 0, edits: [] })
+      await page.keyboard.press('Escape')
+      await startRoad()
+    }
+
+    await aim(page, at(2, 3))
+    await page.keyboard.press('Space')
+    const px = await page.evaluate((to) => {
+      const { left, top } = document.querySelector('.map canvas')!.getBoundingClientRect()
+      const p = window.__trafficityMap.project(to)
+      return [p.x + left, p.y + top]
+    }, at(2.4, 3.5))
+    await page.mouse.dblclick(px[0], px[1])
+    await expect.poll(async () => (await state()).via).toBe(null)
+    expect((await state()).edits).toMatchObject([{ kind: 'node', onSeg: null }, { kind: 'add', via: [] }])
     await page.context().close()
   })
 
