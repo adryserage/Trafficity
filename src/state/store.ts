@@ -175,9 +175,11 @@ useStore.subscribe((s, prev) => {
   else if (s.tool !== 'select' && s.tool !== prev.tool) s.set({ tab: 'scenario' })
 })
 
-// The road, the new shape or the move in progress names elements of the sector under study: it ends with it.
+// The road, the new shape or the move in progress names elements of the sector under study: it ends with it. So does the message about its vehicle paths.
 useStore.subscribe((s, prev) => {
-  if (s.activeId !== prev.activeId && (s.draft || s.pendingNode !== null || s.reshapeSeg !== null)) s.set(NO_DRAWING)
+  if (s.activeId === prev.activeId) return
+  if (s.animationFailed) s.set({ animationFailed: false })
+  if (s.draft || s.pendingNode !== null || s.reshapeSeg !== null) s.set(NO_DRAWING)
 })
 
 /** Changes the sector or the group `id`. */

@@ -5,6 +5,7 @@ import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState } from 'react'
 import { MAP_STYLE_URL } from '../config'
 import { nextRef, signalInternalSegments, type ScenarioNetwork } from '../engine/graph'
+import { streetsKey } from '../engine/simulate'
 import { DEFAULT_CYCLE_S, DEFAULT_MAIN_GREEN, type LngLat } from '../engine/types'
 import { simulationClient } from '../sim/client'
 import { toggleGroupTile } from '../state/actions'
@@ -60,10 +61,14 @@ export function MapView() {
   /** Street under the pointer, by its number in the scenario network. */
   const hovered = useRef<number | null>(null)
   const [noWebGL, setNoWebGL] = useState(false)
+  /** The last answer gave the fleet no paths: unreadable, or of other streets. Without them, the lights and the clock would show made-up values. */
+  const [noPaths, setNoPaths] = useState(false)
 
   const sector = useStore(activeSector)
   const sectors = useStore((s) => s.sectors)
   const run = useStore(activeRun)
+  /** The calculation of the streets shown failed: no other result is on its way. */
+  const runFailed = run.error !== null && !run.running && !run.error.startsWith('Immeubles')
   const hour = useStore((s) => s.hour)
   const confidenceRule = useStore((s) => s.params.countConfidence)
   const view = useStore((s) => s.view)
@@ -471,20 +476,19 @@ export function MapView() {
     }
     map.on('click', (e: MapMouseEvent) => clickAt(e.point, e.lngLat, e.originalEvent.ctrlKey || e.originalEvent.metaKey))
 
-    // A double click ends the road being drawn at a new dead end.
+    // A double click ends the new shape, or the road being drawn at a new dead end.
     map.on('dblclick', (e: MapMouseEvent) => {
       const s = useStore.getState()
-      if (s.tool === 'reshape' && s.draft && s.reshapeSeg !== null) {
-        e.preventDefault()
-        // The double click also fired two clicks: drop the duplicate point.
+      if ((s.tool !== 'addRoad' && s.tool !== 'reshape') || !s.draft) return
+      e.preventDefault()
+      // The double click also fired two clicks, and the line ends where they are. Ignored, at the start of a road or outside the sector, they added no point and end nothing.
+      const added = s.draft.via.slice(-2).map((p) => map.project(p))
+      if (added.length < 2 || added.some((p) => p.dist(e.point) > NODE_REACH_PX)) return
+      if (s.tool === 'reshape') {
+        // Both clicks added the same point: drop the duplicate.
         finishReshape(s.draft.via.slice(0, -1))
         return
       }
-      if (s.tool !== 'addRoad' || !s.draft) return
-      e.preventDefault()
-      // The double click also fired two clicks, and the road ends where they are. Ignored, at its start or outside the sector, they added no point and end nothing.
-      const added = s.draft.via.slice(-2).map((p) => map.project(p))
-      if (added.length < 2 || added.some((p) => p.dist(e.point) > NODE_REACH_PX)) return
       const via = s.draft.via.slice(0, -2)
       useStore.setState({ draft: { ...s.draft, via } })
       finishRoad({ kind: 'free', at: [e.lngLat.lng, e.lngLat.lat] })
@@ -740,24 +744,38 @@ export function MapView() {
     const shown = run.scenario ?? run.base
     if (!shown || !sector || !fleet.current) {
       useStore.setState({ animationFailed: false })
+      setNoPaths(false)
       return
     }
+    // The result on its way may have its paths.
+    if (run.running) useStore.setState({ animationFailed: false })
     let cancelled = false
     const key = `${sector.id}:${run.scenario ? 'scenario' : 'base'}`
     // A stopped worker rejects, and the next one answers null for a calculation it never ran.
     void simulationClient.trips(key, hour, VEHICLES_MAX).catch(() => null).then((sample) => {
       const map = mapRef.current
       if (cancelled || !fleet.current || !map || !net) return
-      if (sample) fleet.current.reset(sample.trips, sample.controls, useStore.getState().idm)
+      // The worker may have read the calculation of other streets, as when a change is undone while it runs.
+      const readable = sample?.streets === streetsKey(sector)
+      if (readable) fleet.current.reset(sample.trips, sample.controls, useStore.getState().idm)
       // An empty fleet rather than none: the next answer can fill it.
       else fleet.current = new VehicleFleet(net)
       source(map, 'vehicles')?.setData(fleet.current.positions())
-      useStore.setState({ animationFailed: !sample })
+      setNoPaths(!readable)
+      // Paths of other streets are no failure while the result of these ones is awaited.
+      useStore.setState({ animationFailed: !sample || (!readable && runFailed) })
     })
     return () => {
       cancelled = true
     }
-  }, [run.base, run.scenario, hour, sector?.id, net, mapReady]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [run.base, run.scenario, runFailed, hour, sector?.id, net, mapReady]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Signal lights follow the clock of the fleet: they leave the map while it has no paths. Signs stay.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    map.setFilter('controls', noPaths ? ['!=', ['get', 'kind'], 'light'] : null)
+  }, [noPaths, mapReady])
 
   useEffect(() => {
     if (!playing) return
@@ -807,7 +825,7 @@ export function MapView() {
           </a>
         </div>
       )}
-      <output ref={clockRef} className="sim-clock" aria-label="Heure simulée" />
+      {!noPaths && <output ref={clockRef} className="sim-clock" aria-label="Heure simulée" />}
     </>
   )
 }

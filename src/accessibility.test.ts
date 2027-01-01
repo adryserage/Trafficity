@@ -10,13 +10,13 @@ import { tileAt, tileBbox } from './state/tiles'
 import { LIST_ROWS, streetList } from './ui/streetEntries'
 
 // The app in Google Chrome, driven by the keyboard alone: no test here may call `click`, `hover`, `check` or `mouse`,
-// except the one on the double click, which no key gives.
+// except those on the double click, which no key gives.
 // Nothing leaves the machine: the map style is empty, OpenStreetMap answers with the test grid, the rest is cut off.
 
 declare global {
   interface Window {
     __trafficity: { useStore: typeof Store.useStore; simulationClient: typeof Client.simulationClient }
-    __trafficityMap: { project(at: [number, number]): { x: number; y: number }; getZoom(): number; isMoving(): boolean; getSource(id: string): { getData(): Promise<GeoJSON.GeoJSON> } }
+    __trafficityMap: { project(at: [number, number]): { x: number; y: number }; getZoom(): number; jumpTo(to: { center: [number, number]; zoom: number }): void; queryRenderedFeatures(options: { layers: string[] }): { properties: { kind?: string } }[]; isMoving(): boolean; getSource(id: string): { getData(): Promise<GeoJSON.GeoJSON> } }
   }
 }
 
@@ -151,6 +151,41 @@ async function aim(page: Page, at: [number, number]) {
   }
   const [dx, dy] = await offset()
   expect(Math.hypot(dx, dy)).toBeLessThan(8)
+}
+
+/** Double clicks a place of the map with the mouse. */
+async function doubleClick(page: Page, point: [number, number]) {
+  const px = await page.evaluate((to) => {
+    const { left, top } = document.querySelector('.map canvas')!.getBoundingClientRect()
+    const p = window.__trafficityMap.project(to)
+    return [p.x + left, p.y + top]
+  }, point)
+  await page.mouse.dblclick(px[0], px[1])
+}
+
+/** Vehicles on the map. */
+const vehicles = (page: Page) =>
+  page.evaluate(async () => {
+    const data = await window.__trafficityMap.getSource('vehicles').getData()
+    return data.type === 'FeatureCollection' ? data.features.length : 1
+  })
+
+/** Signal lights and signs drawn on the map. */
+const drawnControls = (page: Page) =>
+  page.evaluate(() => {
+    const kinds = window.__trafficityMap.queryRenderedFeatures({ layers: ['controls'] }).map((f) => f.properties.kind)
+    return { lights: kinds.filter((k) => k === 'light').length, signs: kinds.filter((k) => k !== 'light').length }
+  })
+/** Beside other work, the map drawn by the processor can take seconds to show a change. */
+const DRAWN = { timeout: 30_000 }
+const clock = (page: Page) => page.locator('.sim-clock')
+
+/** The signal at the centre of the grid, close enough for its lights to show. */
+async function showSignal(page: Page) {
+  await page.evaluate((center) => {
+    window.__trafficityMap.jumpTo({ center, zoom: 16.5 })
+  }, [LON0 + dLon + 3 * STEP, LAT0 + dLat + 3 * STEP] as [number, number])
+  await expect.poll(async () => (await drawnControls(page)).lights, DRAWN).toBeGreaterThan(0)
 }
 
 async function expectNoSeriousViolation(page: Page, state: string) {
@@ -363,37 +398,163 @@ describe('accessibilité dans le navigateur', () => {
     await aim(page, at(2, 3))
     await page.keyboard.press('Space')
     const outside: [number, number] = [east + (east - west) / 10, (south + north) / 2]
-    const doubleClick = async (point: [number, number]) => {
-      const px = await page.evaluate((to) => {
-        const { left, top } = document.querySelector('.map canvas')!.getBoundingClientRect()
-        const p = window.__trafficityMap.project(to)
-        return [p.x + left, p.y + top]
-      }, point)
-      await page.mouse.dblclick(px[0], px[1])
-    }
     // Outside the sector, with the start alone: nothing ends.
     await aim(page, at(2, 3))
     await aim(page, outside)
-    await doubleClick(outside)
+    await doubleClick(page, outside)
     expect(await state()).toEqual({ via: 0, edits: [] })
     // Two points, then a double click on the start or outside the sector: nothing ends, and the points stay.
     await aim(page, at(2.4, 3.5))
     await page.keyboard.press('Space')
     await aim(page, at(2.6, 3.5))
     await page.keyboard.press('Space')
-    await doubleClick(at(2, 3))
+    await doubleClick(page, at(2, 3))
     expect(await state()).toEqual({ via: 2, edits: [] })
     await aim(page, outside)
-    await doubleClick(outside)
+    await doubleClick(page, outside)
     expect(await state()).toEqual({ via: 2, edits: [] })
     await page.keyboard.press('Escape')
 
     await startRoad()
     await aim(page, at(2, 3))
     await page.keyboard.press('Space')
-    await doubleClick(at(2.4, 3.5))
+    await doubleClick(page, at(2.4, 3.5))
     await expect.poll(async () => (await state()).via).toBe(null)
     expect((await state()).edits).toMatchObject([{ kind: 'node', onSeg: null }, { kind: 'add', via: [] }])
+    await page.context().close()
+  })
+
+  it('garde les points d’un nouveau tracé quand le double-clic tombe hors du secteur, et le finit sans point en double dans le secteur', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    const at = (r: number, c: number): [number, number] => [LON0 + dLon + c * STEP, LAT0 + dLat + r * STEP]
+    const state = () => page.evaluate(() => {
+      const { tool, draft, sectors } = window.__trafficity.useStore.getState()
+      return { tool, via: draft?.via ?? null, edits: sectors[0].edits }
+    })
+    await aim(page, at(2.5, 3))
+    await page.keyboard.press('Space')
+    await focused(page.getByRole('complementary', { name: 'Colonne 3' }))
+    await tabTo(page, page.locator('summary', { hasText: 'Nom et tracé' }))
+    await page.keyboard.press('Enter')
+    await tabTo(page, page.getByRole('button', { name: 'Modifier le tracé' }))
+    await page.keyboard.press('Enter')
+    await focused(canvas(page))
+    for (const point of [at(2.4, 3.3), at(2.6, 3.3)]) {
+      await aim(page, point)
+      await page.keyboard.press('Space')
+    }
+    const drawn = await state()
+    expect(drawn).toMatchObject({ tool: 'reshape', edits: [] })
+    expect(drawn.via).toHaveLength(2)
+
+    const outside: [number, number] = [east + (east - west) / 10, (south + north) / 2]
+    await aim(page, outside)
+    const zoom = await page.evaluate(() => window.__trafficityMap.getZoom())
+    await doubleClick(page, outside)
+    expect(await state()).toEqual(drawn)
+    expect(await page.evaluate(() => window.__trafficityMap.getZoom())).toBe(zoom)
+
+    await aim(page, at(2.8, 3.3))
+    await doubleClick(page, at(2.8, 3.3))
+    await expect.poll(async () => (await state()).tool, DRAWN).toBe('select')
+    const { via, edits } = await state()
+    expect(via).toBeNull()
+    expect(edits).toMatchObject([{ kind: 'reshape' }])
+    const shape = (edits[0] as { via: [number, number][] }).via
+    expect(shape).toHaveLength(3)
+    for (const point of drawn.via!) expect(shape).toContainEqual(point)
+    await page.context().close()
+  })
+
+  it('garde l’animation en marche quand une rue ajoutée est annulée pendant le calcul', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    const at = (r: number, c: number): [number, number] => [LON0 + dLon + c * STEP, LAT0 + dLat + r * STEP]
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await importCell(page)
+    const change = (action: 'limit' | 'add' | 'undo') => page.evaluate(([what, ...ends]) => {
+      const s = window.__trafficity.useStore.getState()
+      const { nodes } = s.sectors[0].network
+      if (what === 'limit') s.addEdit({ kind: 'speed', segId: 0, speedKmh: 30 })
+      else if (what === 'undo') s.removeEdit(1)
+      else {
+        const [from, to] = ends.map(([lon, lat]) => nodes.findIndex((n) => Math.hypot(n.lon - lon, n.lat - lat) < 1e-6))
+        s.addEdit({ kind: 'add', segId: 1_000_000, from, to, via: [], roadClass: 'primary', lanes: 2, speedKmh: 90 })
+      }
+      // The street added crosses the grid, from the homes to the shops: vehicles take it.
+    }, [action, at(5, 1), at(1, 5)] as const)
+    await change('limit')
+    await settled(page, true)
+    await page.evaluate(() => {
+      const { simulationClient, useStore } = window.__trafficity
+      useStore.setState({ playing: true, speed: 20 })
+      // Whether the worker answered with a trip on the added street, numbered after the others.
+      const trips = simulationClient.trips.bind(simulationClient)
+      const count = useStore.getState().sectors[0].network.segments.length
+      simulationClient.trips = async (...request) => {
+        const sample = await trips(...request)
+        if (sample?.trips.some((trip) => trip.slots.some((slot) => slot >> 1 >= count))) Object.assign(window, { __gone: true })
+        return sample
+      }
+      // The calculation with the added street ends in the worker, and the app waits for it still: the change is undone in between.
+      const simulate = simulationClient.simulate.bind(simulationClient)
+      simulationClient.simulate = async (input, onProgress) => {
+        const result = await simulate(input, onProgress)
+        if (input.edits.some((edit) => edit.kind === 'add')) await new Promise<void>((done) => Object.assign(window, { __finish: done }))
+        return result
+      }
+    })
+    await change('add')
+    await page.waitForFunction(() => '__finish' in window)
+    await change('undo')
+    // The case under test: the worker did answer with the street that is gone.
+    await page.waitForFunction(() => '__gone' in window)
+    expect(await vehicles(page)).toBe(0)
+    await page.evaluate(() => (window as unknown as { __finish: () => void }).__finish())
+    await settled(page, true)
+    await expect.poll(() => vehicles(page), DRAWN).toBeGreaterThan(0)
+    const shown = await clock(page).textContent()
+    await expect.poll(() => clock(page).textContent(), DRAWN).not.toBe(shown)
+    // Long enough for the vehicles to drive their whole trip.
+    await page.waitForTimeout(5_000)
+    const later = await clock(page).textContent()
+    await expect.poll(() => clock(page).textContent(), DRAWN).not.toBe(later)
+    expect(errors).toEqual([])
+    await page.context().close()
+  })
+
+  it('attend le résultat des rues affichées sans feux ni heure simulée, et le dit si son calcul échoue', { timeout: SLOW_MS }, async () => {
+    const page = await openApp()
+    await importCell(page)
+    await page.evaluate(() => window.__trafficity.useStore.setState({ playing: true }))
+    await showSignal(page)
+    await expect.poll(() => clock(page).count(), DRAWN).toBe(1)
+    const alert = page.getByRole('alert').filter({ hasText: 'L’animation des véhicules n’est pas disponible' })
+    await page.evaluate(() => {
+      const { simulationClient, useStore } = window.__trafficity
+      const { simulate } = simulationClient
+      simulationClient.simulate = () => new Promise((_, reject) => Object.assign(window, { __fail: () => {
+        simulationClient.simulate = simulate
+        reject(new Error('essai'))
+      } }))
+      useStore.getState().addEdit({ kind: 'speed', segId: 0, speedKmh: 30 })
+    })
+    await page.waitForFunction(() => '__fail' in window)
+    await expect.poll(async () => (await drawnControls(page)).lights, DRAWN).toBe(0)
+    expect(await clock(page).count()).toBe(0)
+    expect(await vehicles(page)).toBe(0)
+    expect(await alert.count()).toBe(0)
+    await page.evaluate(() => (window as unknown as { __fail: () => void }).__fail())
+    await alert.waitFor({ timeout: 10_000 })
+
+    // Another change is calculated: everything comes back.
+    await page.evaluate(() => window.__trafficity.useStore.getState().addEdit({ kind: 'speed', segId: 0, speedKmh: 40 }))
+    await settled(page, true)
+    await expect.poll(() => vehicles(page), DRAWN).toBeGreaterThan(0)
+    await expect.poll(async () => (await drawnControls(page)).lights, DRAWN).toBeGreaterThan(0)
+    await expect.poll(() => clock(page).textContent(), DRAWN).toMatch(/^8 h/)
+    expect(await alert.count()).toBe(0)
     await page.context().close()
   })
 
@@ -627,12 +788,18 @@ describe('accessibilité dans le navigateur', () => {
   ])('retire les anciens véhicules et le dit quand la lecture des trajets %s', { timeout: SLOW_MS }, async (_, rejected) => {
     const page = await openApp()
     await importCell(page)
-    const vehicles = () =>
-      page.evaluate(async () => {
-        const data = await window.__trafficityMap.getSource('vehicles').getData()
-        return data.type === 'FeatureCollection' ? data.features.length : 1
-      })
-    await expect.poll(vehicles).toBeGreaterThan(0)
+    await expect.poll(() => vehicles(page), DRAWN).toBeGreaterThan(0)
+    // A stop sign beside the signal: it stays when the lights go.
+    await page.evaluate(([lon, lat]) => {
+      const s = window.__trafficity.useStore.getState()
+      const { nodes, segments } = s.sectors[0].network
+      const node = nodes.findIndex((n) => Math.hypot(n.lon - lon, n.lat - lat) < 1e-6)
+      s.addEdit({ kind: 'stops', node, segIds: [segments.findIndex((sg) => sg.from === node || sg.to === node)] })
+    }, [LON0 + dLon + 4 * STEP, LAT0 + dLat + 3 * STEP])
+    await settled(page, true)
+    await showSignal(page)
+    const { signs } = await drawnControls(page)
+    expect(signs).toBeGreaterThan(0)
     await page.evaluate((fails) => {
       const { simulationClient, useStore } = window.__trafficity
       const { trips } = simulationClient
@@ -646,11 +813,14 @@ describe('accessibilité dans le navigateur', () => {
     await page.keyboard.press('ArrowRight')
     // Two frames, so that a running animation had its chance to draw the old vehicles again.
     const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-    await expect.poll(vehicles, { timeout: 10_000 }).toBe(0)
+    await expect.poll(() => vehicles(page), { timeout: 10_000 }).toBe(0)
     await frames()
-    expect(await vehicles()).toBe(0)
+    expect(await vehicles(page)).toBe(0)
     const alert = page.getByRole('alert').filter({ hasText: 'L’animation des véhicules n’est pas disponible' })
     await alert.waitFor({ timeout: 10_000 })
+    // Nothing that would pass for a result: no signal light, no simulated time. The signs stay.
+    await expect.poll(() => drawnControls(page), DRAWN).toEqual({ lights: 0, signs })
+    expect(await clock(page).count()).toBe(0)
     expect(await page.evaluate(() => {
       const { runs, activeId } = window.__trafficity.useStore.getState()
       return Boolean(runs[activeId!].base)
@@ -661,8 +831,11 @@ describe('accessibilité dans le navigateur', () => {
       window.__trafficity.simulationClient.trips = (window as unknown as { __trips: typeof Client.simulationClient.trips }).__trips
     })
     await page.keyboard.press('ArrowRight')
-    await expect.poll(vehicles).toBeGreaterThan(0)
-    await expect.poll(() => alert.count()).toBe(0)
+    await expect.poll(() => vehicles(page), DRAWN).toBeGreaterThan(0)
+    await expect.poll(() => alert.count(), DRAWN).toBe(0)
+    await expect.poll(async () => (await drawnControls(page)).lights, DRAWN).toBeGreaterThan(0)
+    expect(await clock(page).count()).toBe(1)
+    if (rejected) await expect.poll(() => clock(page).textContent(), DRAWN).toMatch(/^10 h/)
     await page.context().close()
   })
 

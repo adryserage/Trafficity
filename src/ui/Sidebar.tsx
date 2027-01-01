@@ -177,7 +177,7 @@ export function JobStatus() {
         </div>
       )}
       {run.error && !(failedContext && run.error.startsWith('Immeubles')) && <div className="status error" role="alert">{run.error}</div>}
-      {animationFailed && <div className="status error" role="alert">L’animation des véhicules n’est pas disponible pour ce résultat. Les autres résultats restent affichés.</div>}
+      {animationFailed && <div className="status error" role="alert">L’animation des véhicules n’est pas disponible pour ce résultat. Les autres résultats restent affichés. Rechargez la page pour retrouver l’animation.</div>}
     </>
   )
 }

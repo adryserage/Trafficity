@@ -11,7 +11,9 @@ Changes that users of Trafficity can see, version by version. Downloads are on t
 - In a browser without WebGL2, the application stays on screen and says why the map is missing. The page used to be empty.
 - Cutting a street after moving one of its intersections puts the new intersection where you click. It used to land on the street's former line.
 - With "Ajouter une rue", choosing the starting point twice no longer creates a road of no length, and a road ended by a double click stops where you click. It used to run past that point and back.
-- When the vehicle paths cannot be read, the application removes the vehicles of the former calculation from the map and shows a message. They used to stay with no warning.
+- When the vehicle paths cannot be read, the application removes the vehicles of the former calculation from the map and shows a message. They used to stay with no warning. The message says how to get the animation back and leaves as soon as another sector is shown, and the map shows no signal lights or simulated time meanwhile.
+- With "Modifier le tracé", a double click outside the sector no longer ends the new shape without its last point: the points stay.
+- Undoing a change during a calculation no longer freezes the animation. The vehicles come back with the result of the streets shown.
 
 ### Changed
 

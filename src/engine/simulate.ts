@@ -345,6 +345,12 @@ export interface AnimationSample {
   controls: SlotControls
 }
 
+/** A sample and the streets it was computed on (`streetsKey`): its slots number the streets of that network only. */
+export type KeyedSample = AnimationSample & { streets: string }
+
+/** What the numbers of the streets of a scenario network depend on. */
+export const streetsKey = ({ network, edits }: { network: Pick<Network, 'importedAt'>; edits: Edit[] }): string => JSON.stringify([network.importedAt, edits])
+
 /** Whether a car comes to a full stop on a link with this control type: stop signs (1, 2) only, a yield (3) is not a stop. */
 export function holdsAtStop(type: number): boolean {
   return type === 1 || type === 2

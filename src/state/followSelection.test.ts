@@ -95,3 +95,14 @@ describe('a drawing when another sector is chosen', () => {
     expect(state()).toMatchObject({ tool: 'select', draft: null, pendingNode: null, reshapeSeg: null })
   })
 })
+
+describe('the message about unreadable vehicle paths', () => {
+  it('leaves as soon as another sector is shown, and only then', () => {
+    useStore.setState({ ...useStore.getInitialState(), sectors: [sector('a'), sector('b')], activeId: 'a' })
+    state().set({ animationFailed: true })
+    state().set({ activeId: 'a', hour: 9 })
+    expect(state().animationFailed).toBe(true)
+    state().set({ activeId: 'b' })
+    expect(state().animationFailed).toBe(false)
+  })
+})
