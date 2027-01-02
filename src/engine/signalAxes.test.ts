@@ -54,13 +54,13 @@ describe('axes d’un feu', () => {
   it('partage le vert utile entre deux rues qui se croisent, quelles que soient leurs classes et leurs directions', async () => {
     const street = fc.record({ highway: fc.constantFrom('primary', 'secondary', 'tertiary', 'residential'), lanes: fc.constantFrom(2, 4) })
     await fc.assert(
-      fc.property(fc.integer({ min: 0, max: 179 }), fc.integer({ min: 50, max: 130 }), street, street, fc.constantFrom(0.2, 0.5, 0.8), (turn, angle, a, b, share) => {
+      fc.property(fc.integer({ min: 0, max: 179 }), fc.integer({ min: 25, max: 155 }), street, street, fc.constantFrom(0.2, 0.5, 0.8), (turn, angle, a, b, share) => {
         const { plan, list } = approaches([{ deg: turn, ...a }, { deg: turn + angle, ...b }, { deg: turn + 180, ...a }, { deg: turn + angle + 180, ...b }], share)
         expect(list[0]).toEqual(list[2])
         expect(list[1]).toEqual(list[3])
         expect(list[0].green + list[1].green).toBeCloseTo(usableGreen(plan))
       }),
-      { numRuns: 100 },
+      { numRuns: 300 },
     )
   })
 })

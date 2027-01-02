@@ -428,11 +428,14 @@ export function signalGroupLeaders(net: ScenarioNetwork): Map<number, number> {
 
 /** Two approaches this far apart in direction (degrees) are on different axes. */
 const AXIS_DEG = 45
+/** Streets that cross at a smaller angle than `AXIS_DEG` are still two axes from this one on; under it, one street that bends. */
+const SHARP_CROSSING_DEG = 20
 
 /**
  * Whether an approach of a junction is on its main axis, the direction of the street of the highest class; between streets of
  * that class, the direction with the most lanes, then the first street. With fewer than three streets nothing crosses: all are
- * on it. Streets that cross at less than `AXIS_DEG` are told apart by their class alone.
+ * on it. Streets that cross at less than `AXIS_DEG` are told apart by their class,
+ * or by the half of their angle when they have the same.
  */
 function mainAxis(legs: { sg: ScenarioSegment; node: number }[]): (sg: ScenarioSegment, node: number) => boolean {
   if (legs.length < 3) return () => true
@@ -443,8 +446,10 @@ function mainAxis(legs: { sg: ScenarioSegment; node: number }[]): (sg: ScenarioS
   const top = legs.filter(({ sg }) => rank(sg) === mainRank).map(({ sg, node }) => ({ at: bearing(sg, node), lanes: sg.lanesForward + sg.lanesBackward }))
   const lanesAlong = (at: number) => top.reduce((sum, o) => sum + (apart(at, o.at) <= AXIS_DEG ? o.lanes : 0), 0)
   const axis = top.reduce((best, o) => (lanesAlong(o.at) > lanesAlong(best.at) ? o : best)).at
-  const along = (sg: ScenarioSegment, node: number) => apart(axis, bearing(sg, node)) <= AXIS_DEG
-  return legs.every(({ sg, node }) => along(sg, node)) ? (sg) => rank(sg) === mainRank : along
+  const widest = Math.max(...legs.map(({ sg, node }) => apart(axis, bearing(sg, node))))
+  if (widest <= AXIS_DEG && top.length < legs.length) return (sg) => rank(sg) === mainRank
+  const limit = widest > AXIS_DEG || widest < SHARP_CROSSING_DEG ? AXIS_DEG : widest / 2
+  return (sg, node) => apart(axis, bearing(sg, node)) <= limit
 }
 
 /**
