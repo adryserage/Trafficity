@@ -1008,6 +1008,24 @@ describe('day simulation', () => {
     expect(ring.slots.length).toBe(4)
     const carriageways = new Set(ring.slots.map((slot) => net.segments[slot >> 1].id))
     expect(carriageways.size).toBe(2)
+
+    // A new name for one carriageway in the scenario changes nothing.
+    const renamed = applyEdits(net, [{ kind: 'rename', segId: ring.slots[0] >> 1, name: 'Autre nom' }])
+    expect(matchSites(renamed, [site('ring', east + 0.0005)])[0].slots).toEqual(ring.slots)
+  })
+
+  it('reads a count on a one-way street on that street alone, whatever runs the other way beside it', () => {
+    const at = (r: number, c: number) => ({ lat: LAT0 + r * STEP, lon: LON0 + c * STEP })
+    const street = (wid: number, r: number, [from, to]: [number, number], tags: Record<string, string>) =>
+      ({ type: 'way' as const, id: wid, nodes: [wid + 10, wid + 20, wid + 30], geometry: [at(r, from), at(r, (from + to) / 2), at(r, to)], tags: { highway: 'residential', ...tags } })
+    const counted = street(9200, 3.4, [5.2, 7.5], { oneway: 'yes', name: 'Rue A' })
+    const site = (id: string, lon: number): CountSite => ({ id, source: 'csv', name: id, lon, lat: at(3.4, 0).lat, target: 'segment', hourly: {}, daily: 1000, year: 2025 })
+    for (const tags of [{ oneway: 'yes', name: 'Rue B' }, { name: 'Rue B' }, { name: 'Rue A' }] as Record<string, string>[]) {
+      const net = applyEdits(buildNetwork({ elements: [...gridResponse().elements, counted, street(9300, 3.5, [7.5, 5.2], tags)] }, bbox), [])
+      for (const match of matchSites(net, [site('in', bbox[2] - 0.0009), site('ring', bbox[2] + 0.0005)])) {
+        expect([...new Set(match.slots.map((slot) => net.segments[slot >> 1].wayId))]).toEqual([9200])
+      }
+    }
   })
 
   it('scales demand so modelled car counts match observed counts', () => {

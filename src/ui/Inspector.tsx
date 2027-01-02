@@ -8,6 +8,7 @@ import { RIGHT_ON_RED_RED_SHARE, LEFT_CRITICAL_GAP_S, LEFT_FOLLOW_UP_S } from '.
 import { MONTREAL_GRID_ROTATION_DEG } from '../engine/counts'
 import { onIslandOfMontreal, rightOnRedDefault } from '../engine/rules'
 import { activeRun, activeSector, scenarioNetwork, useStore } from '../state/store'
+import { closingEdit } from '../state/sameTarget'
 import { capacityUse, DELAY_THRESHOLDS, intersectionService, SERVICE_LEVELS, type ServiceLevel } from '../engine/service'
 import { focusFirst, focusLost, mapCanvas } from './focus'
 import { fmt, fmt1, PARKING_SIDE, PARKING_SOURCE, SIGNAL_SOURCE, streetName } from './format'
@@ -240,7 +241,7 @@ function SegmentCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: n
     const s = useStore.getState()
     const sector = activeSector(s)
     if (!sector) return
-    const index = sector.edits.findIndex((e) => e.kind === 'close' && e.segId === segId)
+    const index = closingEdit(sector.edits, segId)
     if (index !== -1) s.removeEdit(index)
   }
 }
@@ -468,7 +469,7 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
             {rightOnRedSet === undefined
               ? `Valeur par défaut : ${rightOnRedDefault(node.lon, node.lat) ? 'permis au Québec' : 'interdit dans l’agglomération de Montréal'}.`
               : 'Règle fixée pour cette intersection.'}{' '}
-            Hypothèses : le virage à droite au rouge utilise {Math.round(RIGHT_ON_RED_RED_SHARE * 100)} % du rouge ; un virage à gauche sans phase protégée attend un intervalle de {LEFT_CRITICAL_GAP_S} s dans la circulation en sens inverse, puis {LEFT_FOLLOW_UP_S} s par véhicule suivant ; une seule voie de gauche.
+            Hypothèses : le virage à droite au rouge utilise {Math.round(RIGHT_ON_RED_RED_SHARE * 100)} % du rouge ; un virage à gauche sans phase protégée attend un intervalle de {LEFT_CRITICAL_GAP_S} s dans la circulation en sens inverse, puis {LEFT_FOLLOW_UP_S} s par véhicule suivant ; les voies de virage à gauche sont celles de la fiche de chaque rue.
           </p>
           <p className="note">
             Vert utile par cycle : {Math.round(usable * signal.mainGreenShare)} s pour l’axe principal{mainAxis.length > 0 && ` (${mainAxis.join(', ')})`}, {Math.round(usable * (1 - signal.mainGreenShare))} s pour l’axe secondaire, après {SIGNAL_LOST_S} s de jaune et de rouge intégral{leftS > 0 && ` et ${leftS} s de gauche protégée`}. Les minuteries réelles ne sont pas publiées en données ouvertes : ces valeurs sont un point de départ.

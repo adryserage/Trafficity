@@ -118,6 +118,27 @@ describe('stop line at a junction', () => {
   })
 })
 
+describe('trip that starts again', () => {
+  it.each([
+    ['with the IDM', IDM_ON],
+    ['without the IDM', IDM_OFF],
+  ])('puts the car back on a lane of its first street, %s', (_, idm) => {
+    const { net, controls } = network(false, {})
+    Object.assign(net.segments[1], { lanesForward: 3 })
+    controls.lanes[2] = 3
+    // Near the end of the last street, on the third lane.
+    const draws = [0.5, 590 / 600, 0.9]
+    vi.spyOn(Math, 'random').mockImplementation(() => draws.shift() ?? 0)
+    const fleet = new VehicleFleet(net)
+    fleet.reset([trip()], controls, idm)
+    const position = () => fleet.positions().features[0].geometry.coordinates as LngLat
+    for (let t = 0; t < 100 && position()[0] > at(300, 0)[0]; t++) fleet.advance(0.1, idm)
+    const [lng, lat] = position()
+    expect(lng).toBeLessThan(at(300, 0)[0])
+    expect(haversineM([lng, lat], [lng, ORIGIN[1]])).toBeLessThanOrEqual(LANE_M)
+  })
+})
+
 describe('car behind one that changes street', () => {
   it.each([
     ['with the IDM', IDM_ON],
