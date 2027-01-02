@@ -270,7 +270,7 @@ export interface SignalPlan {
   /** Where the signal comes from. Absent in sectors imported before the field existed: those came from OSM. */
   source?: SignalSource
   cycleS: number
-  /** Share of usable green given to the main axis (the approaches of the highest road class). */
+  /** Share of usable green given to the main axis: the direction of the highest road class, then of the most lanes (`signalApproaches`). */
   mainGreenShare: number
   /** Share of the cycle reserved to protected left turns on every approach; 0 or absent means permitted lefts only. */
   leftPhaseShare?: number

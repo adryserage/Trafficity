@@ -67,7 +67,7 @@ Cars look for the fastest path. With a cost per kilometre above 0, they also avo
 
 ## Signals, stops and capacity (HCM)
 
-- A signal without a known plan has a 90 s cycle, with 60% of effective green for the main road. Each cycle loses 8 s to yellow and all-red. Signal delay follows Webster's formula.
+- A signal without a known plan has a 90 s cycle, with 60% of effective green for the main road. The main road follows the direction of the street of the highest class; between streets of the same class, the direction with the most lanes. The streets that cross it share the rest of the green. Each cycle loses 8 s to yellow and all-red. Signal delay follows Webster's formula.
 - The base saturation flow at signals is 1,800 pcu/h per lane. The Highway Capacity Manual 2000 (HCM) gives 1,900; Trafficity keeps 1,800.
 - At stops, a movement's capacity comes from gaps in the priority traffic.
 - HCM adjustments (lane width, on-street parking, gap per movement at stops) are off by default, because they change the results. A box in the assumptions turns them on. The reference lane width goes from 2.4 to 4.8 m, a critical gap from 1 to 15 s and a follow-up time from 1 to 10 s.

@@ -67,7 +67,7 @@ Les voitures cherchent le chemin le plus rapide. Avec un coût par kilomètre au
 
 ## Feux, arrêts et capacité (HCM)
 
-- Un feu sans plan connu a un cycle de 90 s, dont 60 % du vert utile à l'axe principal. Chaque cycle perd 8 s en jaune et en rouge intégral. Le retard au feu suit la formule de Webster.
+- Un feu sans plan connu a un cycle de 90 s, dont 60 % du vert utile à l'axe principal. L'axe principal suit la direction de la rue de plus haute classe ; entre rues de même classe, la direction qui a le plus de voies. Les rues qui le croisent prennent le reste du vert. Chaque cycle perd 8 s en jaune et en rouge intégral. Le retard au feu suit la formule de Webster.
 - Le débit de saturation de base aux feux est de 1 800 uvp/h par voie. Le Highway Capacity Manual 2000 (HCM) donne 1 900 ; Trafficity garde 1 800.
 - Aux arrêts, la capacité d'un mouvement vient des créneaux dans le trafic prioritaire.
 - Les ajustements du HCM (largeur des voies, stationnement sur rue, créneau par mouvement aux arrêts) sont désactivés par défaut, car ils changent les résultats. Une case des hypothèses les active. La largeur de voie de référence va de 2,4 à 4,8 m, un créneau critique de 1 à 15 s et un temps de suite de 1 à 10 s.

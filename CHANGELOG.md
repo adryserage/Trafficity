@@ -17,6 +17,10 @@ Changes that users of Trafficity can see, version by version. Downloads are on t
 - A counts file saved by Excel in French keeps its accents. Street names used to lose them, and a file with a `véhicules` column was refused.
 - The report's assumptions tell the approaches that yield from those that stop. The entries of a roundabout used to be listed as stops.
 - A new sector takes the name of its two longest streets. It used to take those drawn with the most points.
+- At a signal where two streets of the same class cross, only one has a green light at a time. Both used to have the main road's green together, which underestimated delays. The main road is now the one with the most lanes, and a street that changes class at the signal keeps the same green on both sides. Delays of existing sectors change.
+- The card of a signal names the main road, and its effective green takes the protected left turn into account.
+- Changing the speed, lanes, direction, name, bike lane or shape of a street that was cut no longer resets the other half. A second move of an intersection no longer shifts the cuts made since the first.
+- Without the car-following model, a vehicle no longer stops for an instant when the one ahead turns onto the next street.
 
 ### Changed
 

@@ -250,7 +250,8 @@ export class VehicleFleet {
         if (pos < v.pos) pos = v.pos
         if (atStop && pos >= shape.stopAt - 0.5) v.held += simSeconds
         v.stopped = pos - v.pos < speed * simSeconds * 0.2
-        if (pos >= shape.length) {
+        const moved = pos >= shape.length
+        if (moved) {
           const overflow = pos - shape.length
           v.held = 0
           if (last) {
@@ -263,7 +264,8 @@ export class VehicleFleet {
             v.pos = Math.min(overflow, this.shape(nextSlot, v.lane, v.trip.mode === 'bike').length)
           }
         } else v.pos = pos
-        leader = v.pos
+        // A leader that moved on to the next slot is still ahead, measured along this one.
+        leader = moved ? shape.length + v.pos : v.pos
       }
     }
   }

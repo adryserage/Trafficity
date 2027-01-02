@@ -426,28 +426,57 @@ export function signalGroupLeaders(net: ScenarioNetwork): Map<number, number> {
   return new Map(members.map((n) => [n, find(n)]))
 }
 
+/** Two approaches this far apart in direction (degrees) are on different axes. */
+const AXIS_DEG = 45
+
+/**
+ * Whether an approach of a junction is on its main axis, the direction of the street of the highest class; between streets of
+ * that class, the direction with the most lanes, then the first street. With fewer than three streets nothing crosses: all are
+ * on it. Streets that cross at less than `AXIS_DEG` are told apart by their class alone.
+ */
+function mainAxis(legs: { sg: ScenarioSegment; node: number }[]): (sg: ScenarioSegment, node: number) => boolean {
+  if (legs.length < 3) return () => true
+  const bearing = ({ coords: c, from }: ScenarioSegment, node: number) => (from === node ? bearingDeg(c[0], c[1]) : bearingDeg(c[c.length - 1], c[c.length - 2]))
+  const apart = (a: number, b: number) => Math.min(Math.abs(a - b) % 180, 180 - (Math.abs(a - b) % 180))
+  const rank = (sg: ScenarioSegment) => ROAD_CLASSES[sg.roadClass].rank
+  const mainRank = Math.max(...legs.map(({ sg }) => rank(sg)))
+  const top = legs.filter(({ sg }) => rank(sg) === mainRank).map(({ sg, node }) => ({ at: bearing(sg, node), lanes: sg.lanesForward + sg.lanesBackward }))
+  const lanesAlong = (at: number) => top.reduce((sum, o) => sum + (apart(at, o.at) <= AXIS_DEG ? o.lanes : 0), 0)
+  const axis = top.reduce((best, o) => (lanesAlong(o.at) > lanesAlong(best.at) ? o : best)).at
+  const along = (sg: ScenarioSegment, node: number) => apart(axis, bearing(sg, node)) <= AXIS_DEG
+  return legs.every(({ sg, node }) => along(sg, node)) ? (sg) => rank(sg) === mainRank : along
+}
+
 /**
  * Per approach of a signalized intersection, keyed by the arriving segment: cycle, green ratio, and when its green starts
- * as a share of the cycle (main axis first, then the cross street). A street inside the junction is no approach.
+ * as a share of the cycle (main axis first, then the cross street). A street inside the junction is no approach, and the
+ * nodes of one junction share its main axis.
  */
 export function signalApproaches(net: ScenarioNetwork): Map<number, Map<number, { cycle: number; green: number; start: number; left: number }>> {
   const internal = signalInternalSegments(net)
+  const leaders = signalGroupLeaders(net)
   const incident = new Map<number, ScenarioSegment[]>()
   for (const sg of net.segments) {
     if (sg.status !== 'open' || !ROAD_CLASSES[sg.roadClass].cars) continue
     for (const node of [sg.from, sg.to]) incident.set(node, [...(incident.get(node) ?? []), sg])
   }
+  const junctionOf = (node: number) => leaders.get(node) ?? node
+  const legs = new Map<number, { sg: ScenarioSegment; node: number }[]>()
+  for (const { node } of net.signals) {
+    const own = (incident.get(node) ?? []).filter((sg) => !internal.has(sg.id)).map((sg) => ({ sg, node }))
+    legs.set(junctionOf(node), [...(legs.get(junctionOf(node)) ?? []), ...own])
+  }
+  const axes = new Map([...legs].map(([junction, list]) => [junction, mainAxis(list)]))
   const out = new Map<number, Map<number, { cycle: number; green: number; start: number; left: number }>>()
   for (const plan of net.signals) {
     const segs = incident.get(plan.node) ?? []
     if (segs.length < 2) continue
-    const mainRank = Math.max(...segs.map((sg) => ROAD_CLASSES[sg.roadClass].rank))
     const left = Math.min(MAX_LEFT_PHASE, Math.max(0, plan.leftPhaseShare ?? 0))
-    const usable = Math.max(0.1, (plan.cycleS - SIGNAL_LOST_S) / plan.cycleS - left)
+    const usable = usableGreen(plan)
     const byApproach = new Map<number, { cycle: number; green: number; start: number; left: number }>()
     for (const sg of segs) {
       if (internal.has(sg.id)) continue
-      const main = ROAD_CLASSES[sg.roadClass].rank === mainRank
+      const main = axes.get(junctionOf(plan.node))!(sg, plan.node)
       const share = main ? plan.mainGreenShare : 1 - plan.mainGreenShare
       const start = main ? 0 : (usable * plan.mainGreenShare * plan.cycleS + SIGNAL_LOST_S / 2) / plan.cycleS
       byApproach.set(sg.id, { cycle: plan.cycleS, green: Math.max(0.05, usable * share), start, left })
@@ -456,6 +485,10 @@ export function signalApproaches(net: ScenarioNetwork): Map<number, Map<number, 
   }
   return out
 }
+
+/** Share of the cycle the two axes split between them: what the yellow, the all-red and the protected left turn leave. */
+export const usableGreen = ({ cycleS, leftPhaseShare }: SignalPlan) =>
+  Math.max(0.1, (cycleS - SIGNAL_LOST_S) / cycleS - Math.min(MAX_LEFT_PHASE, Math.max(0, leftPhaseShare ?? 0)))
 
 export const defaultSignal = (node: number): SignalPlan => ({ node, cycleS: DEFAULT_CYCLE_S, mainGreenShare: DEFAULT_MAIN_GREEN })
 

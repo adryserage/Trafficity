@@ -1,7 +1,8 @@
 import * as fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
-import type { Edit, LngLat } from '../engine/types'
-import { sameTarget } from './sameTarget'
+import { applyEdits } from '../engine/graph'
+import type { Edit, LngLat, Network } from '../engine/types'
+import { sameTarget, withEdit } from './sameTarget'
 import type { Sector, SectorGroup } from './store'
 
 vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
@@ -33,7 +34,9 @@ const anyEdit: fc.Arbitrary<Edit> = fc.oneof(
   fc.record({ kind: fc.constant('stops' as const), node: id, segIds: fc.array(id, { maxLength: 2 }) }),
   fc.record({ kind: fc.constant('turn' as const), node: id, fromSeg: id, toSeg: id, allowed: fc.boolean() }),
 )
-const editList = fc.array(anyEdit, { maxLength: 8 })
+// A cut keeps some edits made before it: see `withEdit`. These lists hold none.
+const uncut = anyEdit.map((e): Edit => (e.kind === 'node' ? { ...e, onSeg: null } : e))
+const editList = fc.array(uncut, { maxLength: 8 })
 
 // The store reads only the id and the edits of a unit.
 const sector = (id: string, edits: Edit[]) => ({ id, edits }) as Sector
@@ -50,7 +53,7 @@ const editsOf = (id: string) => units().find((u) => u.id === id)!.edits
 describe('addEdit', () => {
   it('donne le même état qu’un lot d’une modification sur l’unité active', async () => {
     await fc.assert(
-      fc.property(project, fc.option(activeId), anyEdit, (p, active, edit) => {
+      fc.property(project, fc.option(activeId), uncut, (p, active, edit) => {
         useStore.setState({ ...p, activeId: active })
         state().addEdit(edit)
         const single = { sectors: state().sectors, groups: state().groups }
@@ -65,7 +68,7 @@ describe('addEdit', () => {
 
   it('met la modification en fin de liste, retire celles de même cible et garde l’ordre des autres', async () => {
     await fc.assert(
-      fc.property(project, activeId, anyEdit, (p, active, edit) => {
+      fc.property(project, activeId, uncut, (p, active, edit) => {
         useStore.setState({ ...p, activeId: active })
         const before = editsOf(active)
         state().addEdit(edit)
@@ -80,7 +83,7 @@ describe('addEdit', () => {
 
   it('ne change que l’unité visée', async () => {
     await fc.assert(
-      fc.property(project, activeId, anyEdit, (p, active, edit) => {
+      fc.property(project, activeId, uncut, (p, active, edit) => {
         useStore.setState({ ...p, activeId: active })
         const before = units()
         state().addEdit(edit)
@@ -168,6 +171,48 @@ describe('addEdits', () => {
         expect(editsOf(id).filter((e) => !targets(batch, e) && list.includes(e))).toEqual(list.filter((e) => !targets(batch, e)))
       }),
       { numRuns: 500 },
+    )
+  })
+})
+
+describe('withEdit', () => {
+  const street = (id: number, from: number, to: number, coords: LngLat[]) => ({ id, from, to, coords, name: 'Rue', roadClass: 'residential', lanesForward: 1, lanesBackward: 1, speedKmh: 50, bike: 'none' })
+  const at: LngLat[] = [[-73.6, 45.5], [-73.59, 45.5], [-73.58, 45.501]]
+  const network = {
+    nodes: at.map(([lon, lat]) => ({ lon, lat, gateway: false })),
+    segments: [street(0, 0, 1, [at[0], at[1]]), street(1, 1, 2, [at[1], at[2]])],
+    signals: [], stops: [], turnBans: [], buildings: [],
+  } as unknown as Network
+
+  it('garde sur l’autre moitié la vitesse donnée à la rue avant sa coupe', () => {
+    const edits = ([
+      { kind: 'speed', segId: 0, speedKmh: 30 },
+      { kind: 'node', ref: 1_000_000, lon: -73.595, lat: 45.5, onSeg: 0 },
+      { kind: 'speed', segId: 0, speedKmh: 40 },
+    ] as Edit[]).reduce(withEdit, [] as Edit[])
+    expect(applyEdits(network, edits).segments.map((s) => s.speedKmh)).toEqual([40, 50, 30])
+  })
+
+  it('donne le réseau de la liste complète, quel que soit l’ordre des coupes et des réglages', async () => {
+    const seg = fc.constantFrom(0, 1, 1_000_001, 1_000_003)
+    const point = { lon: fc.double({ min: -73.6, max: -73.58, noNaN: true }), lat: fc.double({ min: 45.499, max: 45.502, noNaN: true }) }
+    const step: fc.Arbitrary<Edit> = fc.oneof(
+      fc.record({ kind: fc.constant('speed' as const), segId: seg, speedKmh: fc.constantFrom(20, 30, 40) }),
+      fc.record({ kind: fc.constant('lanes' as const), segId: seg, lanes: fc.constantFrom(1, 2, 3) }),
+      fc.record({ kind: fc.constant('rename' as const), segId: seg, name: fc.constantFrom('A', 'B') }),
+      fc.record({ kind: fc.constant('reshape' as const), segId: seg, via: fc.array(fc.tuple(point.lon, point.lat), { maxLength: 2 }) }),
+      fc.record({ kind: fc.constant('moveNode' as const), node: fc.constantFrom(0, 1, 2, 1_000_000), ...point }),
+      fc.record({ kind: fc.constant('node' as const), ref: fc.constant(0), ...point, onSeg: seg }),
+    )
+    await fc.assert(
+      fc.property(fc.array(step, { maxLength: 12 }), (steps) => {
+        // A new shape bends from the ends the street had then: a move replaced before it changes the curve, and nothing is lost.
+        fc.pre(!(steps.some((e) => e.kind === 'reshape') && steps.some((e) => e.kind === 'moveNode')))
+        let cuts = 0
+        const all = steps.map((e): Edit => (e.kind === 'node' ? { ...e, ref: 1_000_000 + 2 * cuts++ } : e))
+        expect(applyEdits(network, all.reduce(withEdit, [] as Edit[])).segments).toEqual(applyEdits(network, all).segments)
+      }),
+      { numRuns: 1000 },
     )
   })
 })
