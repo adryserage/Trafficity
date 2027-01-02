@@ -15,6 +15,8 @@ export interface ScenarioSegment extends Segment {
   added: boolean
   /** `id` of the imported segment this piece comes from, kept through every cut. Absent on a road the scenario adds. */
   importedId?: number
+  /** Name before the scenario changed it: a new name must not change the calculation. */
+  formerName?: string
   /** Stable reference edits use to name this segment (see `Edit`). */
   ref: number
 }
@@ -268,6 +270,7 @@ export function applyEdits(network: Network, edits: Edit[]): ScenarioNetwork {
             sg.bike = edit.bike
             break
           case 'rename':
+            sg.formerName ??= sg.name
             sg.name = edit.name
             break
           case 'reshape':

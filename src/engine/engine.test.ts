@@ -1008,6 +1008,10 @@ describe('day simulation', () => {
     expect(ring.slots.length).toBe(4)
     const carriageways = new Set(ring.slots.map((slot) => net.segments[slot >> 1].id))
     expect(carriageways.size).toBe(2)
+
+    // A new name for one carriageway in the scenario changes nothing.
+    const renamed = applyEdits(net, [{ kind: 'rename', segId: ring.slots[0] >> 1, name: 'Autre nom' }])
+    expect(matchSites(renamed, [site('ring', east + 0.0005)])[0].slots).toEqual(ring.slots)
   })
 
   it('reads a count on a one-way street on that street alone, whatever runs the other way beside it', () => {

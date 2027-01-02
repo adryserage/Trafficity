@@ -476,8 +476,9 @@ const isOneWay = (sg: EdgeSegment) => sg.lanesForward === 0 || sg.lanesBackward 
  */
 function roadSlots(first: EdgeSegment, others: EdgeSegment[]): number[] {
   const ends = (sg: EdgeSegment) => bearing(sg.coords[0], sg.coords[sg.coords.length - 1])
+  const name = (sg: EdgeSegment) => sg.formerName ?? sg.name
   const isOpposite = (sg: EdgeSegment) =>
-    isOneWay(sg) && sg.name === first.name && Math.abs(((ends(sg) - ends(first) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) > (4 * Math.PI) / 5
+    isOneWay(sg) && name(sg) === name(first) && Math.abs(((ends(sg) - ends(first) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) > (4 * Math.PI) / 5
   const opposite = isOneWay(first) ? others.find(isOpposite) : undefined
   return [first, ...(opposite ? [opposite] : [])].flatMap((sg) => [sg.id * 2, sg.id * 2 + 1])
 }
