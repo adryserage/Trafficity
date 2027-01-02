@@ -17,6 +17,10 @@ Les changements visibles pour les utilisateurs de Trafficity, version par versio
 - Un fichier de comptages enregistré par Excel en français garde ses accents. Avant, les noms de rues les perdaient, et un fichier avec une colonne `véhicules` était refusé.
 - Les hypothèses du rapport distinguent les approches en cédez-le-passage de celles à l'arrêt. Avant, les entrées d'un carrefour giratoire y comptaient comme des arrêts.
 - Un nouveau secteur prend le nom de ses deux plus longues rues. Avant, il prenait celui des rues tracées avec le plus de points.
+- À un feu où se croisent deux rues de même classe, une seule a le vert à la fois. Avant, les deux avaient ensemble le vert de l'axe principal, ce qui sous-estimait les retards. L'axe principal est maintenant celui qui a le plus de voies, et une rue qui change de classe au feu garde le même vert des deux côtés. Les retards des secteurs existants changent.
+- La fiche d'un feu nomme l'axe principal, et son vert utile tient compte du virage à gauche protégé.
+- Changer la vitesse, les voies, le sens, le nom, la voie cyclable ou le tracé d'une rue coupée ne remet plus l'autre moitié à son état d'avant. Déplacer une intersection une seconde fois ne décale plus les coupes faites depuis le premier déplacement.
+- Sans le modèle de poursuite, un véhicule ne s'arrête plus un instant quand celui de devant passe à la rue suivante.
 
 ### Modifié
 

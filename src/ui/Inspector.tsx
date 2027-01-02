@@ -1,6 +1,6 @@
 import { X } from './icons'
 import { useEffect, useRef, useState } from 'react'
-import { defaultSignal, MAX_LEFT_PHASE, SIGNAL_LOST_S, type ScenarioNetwork } from '../engine/graph'
+import { defaultSignal, MAX_LEFT_PHASE, SIGNAL_LOST_S, signalApproaches, usableGreen, type ScenarioNetwork } from '../engine/graph'
 import { BIKE_INFRA, ROAD_CLASSES } from '../engine/roadClasses'
 import { turnLanesOf } from '../engine/turnLanes'
 import type { BikeInfra, Direction, ParkingSide, RunResult, Segment } from '../engine/types'
@@ -342,7 +342,10 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
   const stopped = new Set(stopControl?.segIds ?? [])
   const control: Control = signal ? 'signal' : stopControlKind(stopControl, arriving.map((sg) => sg.id))
   const streets = [...new Set(segs.map((sg) => sg.name).filter(Boolean))]
-  const usable = signal ? signal.cycleS - SIGNAL_LOST_S : 0
+  const usable = signal ? usableGreen(signal) * signal.cycleS : 0
+  // The main axis starts the cycle.
+  const mainAxis = signal ? [...new Set([...(signalApproaches(net).get(id) ?? [])].filter(([, a]) => a.start === 0).map(([segId]) => net.segments[segId].name).filter(Boolean))] : []
+  const leftS = signal ? Math.round((signal.leftPhaseShare ?? 0) * signal.cycleS) : 0
   const rightOnRedSet = net.rightOnRed?.find((r) => r.node === id)?.allowed
   const rightOnRed = rightOnRedSet ?? rightOnRedDefault(node.lon, node.lat)
   const moves = (run?.turns ?? []).filter((t) => t.node === id && t.vph[hour] > 0.5)
@@ -468,7 +471,7 @@ function NodeCard({ net, id, run, base, hour }: { net: ScenarioNetwork; id: numb
             Hypothèses : le virage à droite au rouge utilise {Math.round(RIGHT_ON_RED_RED_SHARE * 100)} % du rouge ; un virage à gauche sans phase protégée attend un intervalle de {LEFT_CRITICAL_GAP_S} s dans la circulation en sens inverse, puis {LEFT_FOLLOW_UP_S} s par véhicule suivant ; une seule voie de gauche.
           </p>
           <p className="note">
-            Vert utile par cycle : {Math.round(usable * signal.mainGreenShare)} s pour l’axe principal, {Math.round(usable * (1 - signal.mainGreenShare))} s pour l’axe secondaire, après {SIGNAL_LOST_S} s de jaune et de rouge intégral. Les minuteries réelles ne sont pas publiées en données ouvertes : ces valeurs sont un point de départ.
+            Vert utile par cycle : {Math.round(usable * signal.mainGreenShare)} s pour l’axe principal{mainAxis.length > 0 && ` (${mainAxis.join(', ')})`}, {Math.round(usable * (1 - signal.mainGreenShare))} s pour l’axe secondaire, après {SIGNAL_LOST_S} s de jaune et de rouge intégral{leftS > 0 && ` et ${leftS} s de gauche protégée`}. Les minuteries réelles ne sont pas publiées en données ouvertes : ces valeurs sont un point de départ.
           </p>
         </>
       )}

@@ -5,7 +5,7 @@ import type { OdMatrix } from '../engine/od'
 import type { CountSite, DemandParams, Edit, LngLat, Network, RunResult } from '../engine/types'
 import { DEFAULT_IDM, type IdmParams } from '../ui/idm'
 import { groupsEnabled } from './group'
-import { sameTarget } from './sameTarget'
+import { withEdit } from './sameTarget'
 import type { Tile } from './tiles'
 
 /** What the app is busy with. Imports and downloads run one at a time. */
@@ -165,7 +165,7 @@ export const useStore = create<State>((set, get) => ({
   set: (patch) => set(patch),
   updateSector: (id, patch) => set((s) => patchUnit(s, id, () => patch)),
   addEdit: (edit) => get().addEdits(get().activeId, [edit]),
-  addEdits: (id, edits) => set((s) => patchUnit(s, id, (u) => ({ edits: edits.reduce((list, edit) => [...list.filter((e) => !sameTarget(e, edit)), edit], u.edits) }))),
+  addEdits: (id, edits) => set((s) => patchUnit(s, id, (u) => ({ edits: edits.reduce(withEdit, u.edits) }))),
   removeEdit: (index) => set((s) => patchUnit(s, s.activeId, (u) => ({ edits: u.edits.filter((_, i) => i !== index) }))),
 }))
 

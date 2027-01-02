@@ -31,3 +31,13 @@ export function sameTarget(a: Edit, b: Edit): boolean {
       return a.segId === (b as typeof a).segId
   }
 }
+
+/**
+ * `edits` with `edit` at the end, in place of those with the same target. One set on a street before it was cut stays: the
+ * other half still holds its value, and the cut was placed on that line. So does a move made before a cut.
+ */
+export function withEdit(edits: Edit[], edit: Edit): Edit[] {
+  const cutSince = (e: Edit, i: number) =>
+    edits.slice(i + 1).some((c) => c.kind === 'node' && c.onSeg !== null && ('segId' in e ? c.onSeg === e.segId : e.kind === 'moveNode'))
+  return [...edits.filter((e, i) => !sameTarget(e, edit) || cutSince(e, i)), edit]
+}

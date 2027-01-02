@@ -117,3 +117,20 @@ describe('stop line at a junction', () => {
     expect(trace[trace.length - 1].x).toBeGreaterThan(610)
   })
 })
+
+describe('car behind one that changes street', () => {
+  it.each([
+    ['with the IDM', IDM_ON],
+    ['without the IDM', IDM_OFF],
+  ])('keeps going, %s', (_, idm) => {
+    const { net, controls } = network(false, {})
+    const draws = [0, 595 / 600, 0, 0, 500 / 600, 0]
+    vi.spyOn(Math, 'random').mockImplementation(() => draws.shift() ?? 0)
+    const fleet = new VehicleFleet(net)
+    fleet.reset([trip(), trip()], controls, idm)
+    for (let t = 0; t < 30; t++) {
+      fleet.advance(0.1, idm)
+      expect(fleet.positions().features[1].properties!.stopped).toBe(false)
+    }
+  })
+})

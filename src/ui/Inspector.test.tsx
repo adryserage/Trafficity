@@ -272,6 +272,15 @@ describe('fiche d’une intersection : approches', () => {
     return { html, fields: [...fields], send }
   }
 
+  it('un feu nomme son axe principal et retire la gauche protégée du vert utile', () => {
+    const street = (id: number, nodes: number[], name: string, highway: string) => ({ type: 'way', id, nodes: nodes.map((n) => n + 1), geometry: nodes.map((n) => ({ lon: at(n)[0], lat: at(n)[1] })), tags: { highway, name } })
+    const network = buildNetwork({ elements: [street(1, [10, 12, 14], 'Longue', 'primary'), street(2, [2, 12, 22], 'Courte', 'residential')] } as OverpassResponse, bbox)
+    const id = network.nodes.findIndex((n) => n.lon === at(12)[0] && n.lat === at(12)[1])
+    const { html } = card(network, [{ kind: 'signal', node: id, cycleS: 100, mainGreenShare: 0.5, leftPhaseShare: 0.2 }], id)
+    // 100 s, less 8 s of yellow and all-red and 20 s of protected left: 72 s for the two axes.
+    expect(html).toContain('36 s pour l’axe principal (Longue), 36 s pour l’axe secondaire, après 8 s de jaune et de rouge intégral et 20 s de gauche protégée.')
+  })
+
   it('propriété : les rues, les approches, les sorties et les édits suivent le filtre de référence, dans l’ordre du réseau', async () => {
     const seen = new Set<string>()
     await fc.assert(
