@@ -6,6 +6,10 @@ Les changements visibles pour les utilisateurs de Trafficity, version par versio
 
 ## À venir
 
+### Ajouté
+
+- Le guide est aussi sur le [site](https://adryserage.github.io/Trafficity/guide/), en français et en anglais. « À propos » y mène.
+
 ### Corrigé
 
 - Dans un navigateur sans WebGL2, l'application reste affichée et explique pourquoi la carte manque. Avant, la page était vide.

@@ -1,5 +1,7 @@
 [English version](Data)
 
+<!-- D'où viennent les rues, les comptages, les horaires d'autobus, les plans de feux et les matrices de Trafficity, et comment importer vos propres fichiers. -->
+
 # Les données
 
 Trafficity part des données ouvertes que l'application télécharge elle-même, puis accepte vos fichiers pour les compléter, dans l'onglet « Données » du panneau de gauche. Le format attendu s'ouvre sous chaque bouton d'import de comptages, de plans de feux ou de matrice. Rien n'est envoyé ailleurs : vos fichiers restent dans le projet.

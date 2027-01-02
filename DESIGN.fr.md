@@ -126,3 +126,5 @@ Dessins (`src/ui/vehicleIcons.ts`) :
 - le fond de nuit, `#11181c`, et son texte clair ;
 - les grands titres, dont la taille suit la largeur de la fenêtre ;
 - le bouton principal, qui s'éclaircit au survol, car une bordure à l'encre ne se verrait pas sur le fond de nuit.
+
+`site/guide.css` s'y ajoute sur les pages du guide : fond clair, titres plus petits, menu à côté du texte. `scripts/guide.ts` construit ces pages depuis `docs/wiki/`.

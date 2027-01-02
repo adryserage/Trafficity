@@ -1,5 +1,7 @@
 [Version française](fr-Donnees-communaute)
 
+<!-- Propose a traffic count for the next version of Trafficity: what to send, how it is verified, and the licence it is published under. -->
+
 # Community data
 
 You have a traffic count that Trafficity does not have yet: a report from your city, a count made by your neighbourhood association, a published study. Propose it. Once verified, it goes into the next version of the application, and anyone who studies that sector can compare it with the model.

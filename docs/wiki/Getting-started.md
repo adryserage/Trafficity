@@ -1,5 +1,7 @@
 [Version française](fr-Prise-en-main)
 
+<!-- Open Trafficity, import one square kilometre of streets, close a street and compare the result with today's network. About 10 minutes in the web demo. -->
+
 # Getting started
 
 This page takes you from opening Trafficity to a first scenario compared with the current network. Allow 10 minutes in the web demo. The interface is in French: labels are quoted as they appear on screen, followed by a translation.

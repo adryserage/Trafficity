@@ -54,7 +54,7 @@ npm run dev
 
 Then open http://localhost:5173.
 
-Every setting is optional. The environment variables of the application and of the OSM proxy, with their defaults, are listed in [`.env.example`](.env.example) and on the [Configuration](https://github.com/adryserage/Trafficity/wiki/Configuration) page of the Wiki.
+Every setting is optional. The environment variables of the application and of the OSM proxy, with their defaults, are listed in [`.env.example`](.env.example) and on the [Configuration](https://adryserage.github.io/Trafficity/en/guide/configuration/) page of the guide.
 
 Other commands:
 
@@ -68,10 +68,10 @@ The desktop application (Windows, Linux and macOS) uses Tauri 2 and needs Rust: 
 
 - A bug or a result that looks wrong: [open an issue](https://github.com/adryserage/Trafficity/issues/new/choose) with the "Bug" template.
 - An idea: start a discussion in the [Discussions, Ideas category](https://github.com/adryserage/Trafficity/discussions/categories/ideas). Once the maintainers accept it, it becomes an issue, then a PR.
-- Local data (counts, signal timing plans, Origin-Destination survey, municipal rules): follow the [Community data](https://github.com/adryserage/Trafficity/wiki/Community-data) page. Say where the data comes from and under which licence it is published.
+- Local data (counts, signal timing plans, Origin-Destination survey, municipal rules): follow the [Community data](https://adryserage.github.io/Trafficity/en/guide/community-data/) page. Say where the data comes from and under which licence it is published.
 - Code, tests or documentation: read [`CONTRIBUTING.md`](CONTRIBUTING.md) first. A contribution requires signing the contributor licence agreement once ([`CLA.md`](CLA.md)).
 - A question or a discussion: the [Discussions](https://github.com/adryserage/Trafficity/discussions).
-- How to use Trafficity, step by step: the [Wiki](https://github.com/adryserage/Trafficity/wiki).
+- How to use Trafficity, step by step: the [guide](https://adryserage.github.io/Trafficity/en/guide/), also in the [Wiki](https://github.com/adryserage/Trafficity/wiki).
 
 Participation follows the [code of conduct](CODE_OF_CONDUCT.md). Issues and discussions are welcome in English or French.
 

@@ -1,5 +1,7 @@
 [English version](Community-data)
 
+<!-- Proposez un comptage de circulation pour la prochaine version de Trafficity : quoi envoyer, comment il est vérifié et sous quelle licence il est publié. -->
+
 # Données de la communauté
 
 Vous avez un comptage de circulation que Trafficity n'a pas encore : un rapport de votre ville, un comptage fait par votre association de quartier, une étude publiée. Proposez-le. Une fois vérifié, il entre dans la version suivante de l'application, et chaque personne qui étudie ce secteur peut le comparer au modèle.

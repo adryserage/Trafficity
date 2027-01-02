@@ -1,5 +1,7 @@
 [English version](Uninstall)
 
+<!-- Retirez l'application de bureau Trafficity de Windows, macOS ou Linux, avec ou sans le travail et le cache des rues gardés sur l'ordinateur. -->
+
 # Désinstaller
 
 Les étapes ci-dessous retirent l'application de bureau. La démo web n'installe rien : fermer l'onglet suffit.

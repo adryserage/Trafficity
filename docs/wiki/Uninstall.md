@@ -1,5 +1,7 @@
 [Version française](fr-Desinstaller)
 
+<!-- Remove the Trafficity desktop application from Windows, macOS or Linux, with or without the work and the street cache it keeps on the computer. -->
+
 # Uninstall
 
 The steps below remove the desktop application. The web demo installs nothing: closing the tab is enough.

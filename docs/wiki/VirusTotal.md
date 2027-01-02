@@ -1,8 +1,10 @@
 [Version française](fr-VirusTotal)
 
+<!-- Compare the SHA-256 fingerprint of a Trafficity installer with the published one and open its antivirus report before you run it. -->
+
 # VirusTotal
 
-Each installer of Trafficity is submitted to [VirusTotal](https://www.virustotal.com), which runs it through about 70 antivirus engines. The links below open the live report of each file: the result shown is always the latest analysis.
+[VirusTotal](https://www.virustotal.com) runs a file through about 70 antivirus engines. The fingerprint of an installer is enough to open its report, which always shows the latest analysis.
 
 The installers are not signed with a Windows or Apple certificate. Windows SmartScreen and macOS Gatekeeper warn about that, whatever the antivirus result (see [Getting started](Getting-started)).
 
@@ -13,9 +15,8 @@ The installers are not signed with a Windows or Apple certificate. Windows Smart
    - Windows (PowerShell): `Get-FileHash .\Trafficity_0.1.0_x64-setup.exe`
    - macOS: `shasum -a 256 Trafficity_0.1.0_aarch64.dmg`
    - Linux: `sha256sum Trafficity_0.1.0_amd64.AppImage`
-3. Compare it with the table below, then open the report. A different fingerprint means the file is not the one published here: do not run it.
-
-The release notes of each new version list the fingerprints and reports of its files.
+3. Compare it with the one in the release notes of your version, or with the table below for version 0.1.0. A different fingerprint means the file is not the one published here: do not run it.
+4. Paste the fingerprint in the search box of VirusTotal to open the report. If VirusTotal does not know it, send the file there.
 
 ## Version 0.1.0
 

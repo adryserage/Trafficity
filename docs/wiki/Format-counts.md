@@ -1,5 +1,7 @@
 [Version française](fr-Format-comptages)
 
+<!-- The columns and rules of the CSV file that imports your traffic counts into Trafficity, with an example: location, hour, number of vehicles, mode. -->
+
 # Count format
 
 The "Fichier CSV" (CSV file) button of the "Comptages réels" (real counts) section reads your counts: one row per location, hour and mode.

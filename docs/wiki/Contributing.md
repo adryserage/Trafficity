@@ -1,5 +1,7 @@
 [Version française](fr-Contribuer)
 
+<!-- Suggest an idea, report a wrong result, share a local count or fix the code of Trafficity: where to start and how a change is accepted. -->
+
 # Contributing
 
 You can help with an idea, a result that looks wrong, a local count or a code fix.
@@ -35,9 +37,9 @@ A small fix (typo, broken link, obvious one-line error) can come directly as a P
 
 Details (model rules, PR path, contributor agreement, licence) are in [`CONTRIBUTING.md`](https://github.com/adryserage/Trafficity/blob/main/CONTRIBUTING.md). Participation follows the [code of conduct](https://github.com/adryserage/Trafficity/blob/main/CODE_OF_CONDUCT.md).
 
-## Improve this wiki
+## Improve this guide
 
-The pages of this wiki are files of the source code, in the `docs/wiki/` folder. Each page is in English, with a French twin whose name starts with `fr-`. To fix a page, propose a PR that changes the page's file, and its twin if the change applies to both; the wiki is updated with the next release.
+The pages of this guide are files of the source code, in the `docs/wiki/` folder. Each page is in English, with a French twin whose name starts with `fr-`. To fix a page, propose a PR that changes the page's file, and its twin if the change applies to both. Once the PR is merged, the [website](https://adryserage.github.io/Trafficity/en/guide/) and the [GitHub wiki](https://github.com/adryserage/Trafficity/wiki) update on their own. An edit made in the wiki itself is replaced by the content of `docs/wiki/`.
 
 ## Improve OpenStreetMap
 

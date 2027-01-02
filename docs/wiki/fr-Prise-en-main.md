@@ -1,5 +1,7 @@
 [English version](Getting-started)
 
+<!-- Ouvrez Trafficity, importez un kilomètre carré de rues, fermez une rue et comparez le résultat au réseau actuel. Comptez 10 minutes dans la démo web. -->
+
 # Prise en main
 
 Cette page vous mène de l'ouverture de Trafficity à un premier scénario comparé au réseau actuel. Comptez 10 minutes dans la démo web.

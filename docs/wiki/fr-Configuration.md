@@ -1,5 +1,7 @@
 [English version](Configuration)
 
+<!-- Les variables d'environnement de l'application Trafficity et de son proxy OpenStreetMap, avec l'effet et la valeur par défaut de chacune. -->
+
 # Configuration
 
 Trafficity lit ses réglages dans des variables d'environnement. Toutes sont facultatives : sans aucune, l'application fonctionne comme décrit dans la [Prise en main](fr-Prise-en-main). Le fichier `.env.example`, à la racine du dépôt, liste les variables de l'application avec leurs valeurs par défaut. Copiez-le en `.env` pour les changer.

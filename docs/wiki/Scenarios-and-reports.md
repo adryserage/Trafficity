@@ -1,5 +1,7 @@
 [Version française](fr-Scenarios-et-rapports)
 
+<!-- Every change you can make to a street, an intersection, a signal or a building in Trafficity, and how to read the differences and the study report. -->
+
 # Scenarios and reports
 
 A scenario is a list of changes applied to a sector's current network. Trafficity computes the day again after each change and compares the result with the current network. The current network itself never changes: you can always go back to it.
@@ -29,7 +31,8 @@ Is the street wrong in OpenStreetMap? "Signaler une erreur de réseau" (report a
 ### An intersection or a traffic signal
 
 - Intersection control: no sign, stop on some approaches, yield on some approaches, all-way stop, or traffic signals.
-- For a signal: cycle length (from 40 to 150 s), share of green given to the main road (from 20 to 80%) and share of the cycle given to a protected left turn. The card shows the resulting effective green for each road.
+- For a signal: cycle length (from 40 to 150 s), share of green given to the main road (from 20 to 80%) and share of the cycle given to a protected left turn. The card names the main road and gives the effective green of each road in seconds, once the yellow, the all-red and the protected left turn are taken out. [The model](The-model#signals-stops-and-capacity-hcm) says how the main road is chosen.
+- "Virage à droite au feu rouge permis" (right turn on red allowed): on or off for this intersection. By default it is off in the Montreal agglomeration and on everywhere else.
 - The card also gives the level of service of each approach and of the intersection, with the average delay per vehicle.
 - "Déplacer l'intersection" (move the intersection) and "Retirer le feu" (remove the signal) are also on the card.
 - "Signaler une erreur de réseau" (report a network error) is also on the card, for a wrong one-way or a missing turn ban: it opens an OpenStreetMap note, and the fix reaches Trafficity at the next import of the sector.
@@ -55,7 +58,7 @@ The values of the "Hypothèses du modèle" (model assumptions) section, at the b
 ![The "Écart" tab after closing rue Saint-Hubert: panel compared with the current network and car delay hour by hour](images/ecart.png)
 
 - In the "Écart" tab, the map colours each street by the difference in cars per hour between the scenario and the current network: from dark blue (300 fewer cars per hour) to dark red (300 more), through light grey (no change). A closed street is dark grey. "Légende" (legend) gives the scale.
-- The "Résultats" (results) tab of the left panel, titled "scénario comparé au réseau actuel" (scenario compared with the current network), shows the difference under each figure for the selected hour: trips and average travel time of each mode, car delay, saturated links, truck-km. A difference in red is a deterioration. Car-km have no difference there; the report gives it for the whole day.
+- The "Résultats" (results) tab of the left panel, titled "scénario comparé au réseau actuel" (scenario compared with the current network), shows the difference under each figure for the selected hour: trips and average travel time of each mode, car delay, saturated links, car-km and truck-km. A difference in red is a deterioration. The report gives the differences for the whole day.
 - The chart at the bottom shows, for each hour, the car delay of the current network (grey) and of the scenario (black).
 
 Read a difference with care. A few trips more or less over one hour are within the model's margin. Compare car delay and saturated links over the whole day instead, in the report, and check that the streets gaining traffic are plausible.

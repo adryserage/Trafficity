@@ -1,5 +1,7 @@
 [English version](Scenarios-and-reports)
 
+<!-- Tous les changements possibles sur une rue, une intersection, un feu ou un immeuble dans Trafficity, et la lecture des écarts et du rapport d'étude. -->
+
 # Scénarios et rapports
 
 Un scénario est une liste de changements appliqués au réseau actuel d'un secteur. Trafficity recalcule la journée après chaque changement et compare le résultat avec le réseau actuel. Le réseau actuel, lui, ne change jamais : vous pouvez toujours y revenir.
@@ -27,7 +29,8 @@ La rue est fausse dans OpenStreetMap ? « Signaler une erreur de réseau », au 
 ### Une intersection ou un feu
 
 - Contrôle de l'intersection : aucun panneau, arrêt sur certaines approches, cédez-le-passage sur certaines approches, arrêt toutes directions, ou feux de circulation.
-- Pour un feu : durée du cycle (de 40 à 150 s), part du vert à l'axe principal (de 20 à 80 %) et part du cycle en virage à gauche protégé. La fiche affiche le vert utile qui en résulte pour chaque axe.
+- Pour un feu : durée du cycle (de 40 à 150 s), part du vert à l'axe principal (de 20 à 80 %) et part du cycle en virage à gauche protégé. La fiche nomme l'axe principal et donne le vert utile de chaque axe en secondes, une fois retirés le jaune, le rouge intégral et le virage à gauche protégé. [Le modèle](fr-Le-modele#feux-arrêts-et-capacité-hcm) dit comment l'axe principal est choisi.
+- « Virage à droite au feu rouge permis » : permis ou interdit à cette intersection. Par défaut, il est interdit dans l'agglomération de Montréal et permis partout ailleurs.
 - La fiche donne aussi le niveau de service de chaque approche et de l'intersection, avec le retard moyen par véhicule.
 - « Déplacer l'intersection » et « Retirer le feu » sont aussi dans la fiche.
 - « Signaler une erreur de réseau » est aussi dans la fiche, pour un sens unique erroné ou une interdiction de virage manquante : une note OpenStreetMap s'ouvre, et la correction arrive dans Trafficity au prochain import du secteur.
@@ -53,7 +56,7 @@ Les valeurs de la section « Hypothèses du modèle », au bas de l'onglet « Do
 ![L'onglet « Écart » après la fermeture de la rue Saint-Hubert : panneau comparé au réseau actuel et retard des voitures heure par heure](images/ecart.png)
 
 - La carte, dans l'onglet « Écart », colore chaque rue selon la différence de voitures par heure entre le scénario et le réseau actuel : du bleu foncé (300 voitures par heure de moins) au rouge foncé (300 de plus), en passant par le gris clair (sans changement). Une rue fermée est en gris foncé. « Légende » donne l'échelle.
-- L'onglet « Résultats » du panneau de gauche, intitulé « scénario comparé au réseau actuel », affiche l'écart sous chaque chiffre de l'heure choisie : déplacements et durée moyenne de chaque mode, retard des voitures, tronçons saturés, camions-km. Un écart en rouge est une dégradation. Les voitures-km n'y ont pas d'écart ; le rapport le donne pour la journée.
+- L'onglet « Résultats » du panneau de gauche, intitulé « scénario comparé au réseau actuel », affiche l'écart sous chaque chiffre de l'heure choisie : déplacements et durée moyenne de chaque mode, retard des voitures, tronçons saturés, voitures-km et camions-km. Un écart en rouge est une dégradation. Le rapport donne les écarts pour la journée.
 - Le graphique du bas montre, pour chaque heure, le retard des voitures du réseau actuel (gris) et du scénario (noir).
 
 Un écart s'interprète avec prudence. Quelques déplacements de plus ou de moins sur une heure restent dans la marge du modèle. Comparez plutôt le retard des voitures et les tronçons saturés sur la journée, dans le rapport, et vérifiez que les rues qui gagnent du trafic sont plausibles.
