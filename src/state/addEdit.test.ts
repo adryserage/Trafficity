@@ -184,13 +184,29 @@ describe('withEdit', () => {
     signals: [], stops: [], turnBans: [], buildings: [],
   } as unknown as Network
 
+  /** The list the store holds once the edits are made one by one. */
+  const added = (...edits: Edit[]) => {
+    useStore.setState({ sectors: [{ ...sector('a', []), network }], groups: [], activeId: 'a', selection: null })
+    for (const edit of edits) state().addEdit(edit)
+    return editsOf('a')
+  }
+
   it('garde sur l’autre moitié la vitesse donnée à la rue avant sa coupe', () => {
-    const edits = ([
+    const edits = added(
       { kind: 'speed', segId: 0, speedKmh: 30 },
       { kind: 'node', ref: 1_000_000, lon: -73.595, lat: 45.5, onSeg: 0 },
       { kind: 'speed', segId: 0, speedKmh: 40 },
-    ] as Edit[]).reduce(withEdit, [] as Edit[])
+    )
     expect(applyEdits(network, edits).segments.map((s) => s.speedKmh)).toEqual([40, 50, 30])
+  })
+
+  it('laisse la coupe sur le tracé où elle a été faite quand une moitié change de forme', () => {
+    const cut: Edit[] = [
+      { kind: 'reshape', segId: 0, via: [[-73.595, 45.502]] },
+      { kind: 'node', ref: 1_000_000, lon: -73.595, lat: 45.502, onSeg: 0 },
+    ]
+    const edits = added(...cut, { kind: 'reshape', segId: 0, via: [] })
+    expect(applyEdits(network, edits).nodes.at(-1)).toEqual(applyEdits(network, cut).nodes.at(-1))
   })
 
   it('donne le réseau de la liste complète, quel que soit l’ordre des coupes et des réglages', async () => {
@@ -200,14 +216,11 @@ describe('withEdit', () => {
       fc.record({ kind: fc.constant('speed' as const), segId: seg, speedKmh: fc.constantFrom(20, 30, 40) }),
       fc.record({ kind: fc.constant('lanes' as const), segId: seg, lanes: fc.constantFrom(1, 2, 3) }),
       fc.record({ kind: fc.constant('rename' as const), segId: seg, name: fc.constantFrom('A', 'B') }),
-      fc.record({ kind: fc.constant('reshape' as const), segId: seg, via: fc.array(fc.tuple(point.lon, point.lat), { maxLength: 2 }) }),
       fc.record({ kind: fc.constant('moveNode' as const), node: fc.constantFrom(0, 1, 2, 1_000_000), ...point }),
       fc.record({ kind: fc.constant('node' as const), ref: fc.constant(0), ...point, onSeg: seg }),
     )
     await fc.assert(
       fc.property(fc.array(step, { maxLength: 12 }), (steps) => {
-        // A new shape bends from the ends the street had then: a move replaced before it changes the curve, and nothing is lost.
-        fc.pre(!(steps.some((e) => e.kind === 'reshape') && steps.some((e) => e.kind === 'moveNode')))
         let cuts = 0
         const all = steps.map((e): Edit => (e.kind === 'node' ? { ...e, ref: 1_000_000 + 2 * cuts++ } : e))
         expect(applyEdits(network, all.reduce(withEdit, [] as Edit[])).segments).toEqual(applyEdits(network, all).segments)
