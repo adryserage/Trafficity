@@ -467,6 +467,21 @@ export interface SiteMatch {
 export const MONTREAL_GRID_ROTATION_DEG = 57
 const MONTREAL_GRID_ROTATION = (MONTREAL_GRID_ROTATION_DEG * Math.PI) / 180
 
+const isOneWay = (sg: EdgeSegment) => sg.lanesForward === 0 || sg.lanesBackward === 0
+
+/**
+ * The slots a count on `first` adds up. A divided road maps as two one-way segments: the nearest of `others` that runs the
+ * other way is its opposite carriageway, when it is one-way too and has the same name. Without the name, a count on a
+ * one-way street took in the next street over, which often runs the other way.
+ */
+function roadSlots(first: EdgeSegment, others: EdgeSegment[]): number[] {
+  const ends = (sg: EdgeSegment) => bearing(sg.coords[0], sg.coords[sg.coords.length - 1])
+  const isOpposite = (sg: EdgeSegment) =>
+    isOneWay(sg) && sg.name === first.name && Math.abs(((ends(sg) - ends(first) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) > (4 * Math.PI) / 5
+  const opposite = isOneWay(first) ? others.find(isOpposite) : undefined
+  return [first, ...(opposite ? [opposite] : [])].flatMap((sg) => [sg.id * 2, sg.id * 2 + 1])
+}
+
 /** Cardinal direction of travel from a to b, on a grid turned by `rotation` radians. */
 export function compassOf(a: LngLat, b: LngLat, rotation = 0): Compass {
   let angle = bearing(a, b) - rotation
@@ -498,19 +513,7 @@ export function matchSites(net: ScenarioNetwork, sites: CountSite[]): SiteMatch[
       // A count of the ring is read on the cell's edge street that kept it, whose midpoint is out of reach.
       const edge = findEdgeStreet(site)
       if (edge) {
-        const first = edge.segment
-        const slots = [first.id * 2, first.id * 2 + 1]
-        // A divided road maps as two one-way segments: add the opposite carriageway, as for a count inside the cell.
-        if (first.lanesForward === 0 || first.lanesBackward === 0) {
-          const heading = bearing(first.coords[0], first.coords[first.coords.length - 1])
-          const opposite = edge.others.find((sg) => {
-            const c = sg.coords
-            const diff = Math.abs(((bearing(c[0], c[c.length - 1]) - heading + 3 * Math.PI) % (2 * Math.PI)) - Math.PI)
-            return diff > (4 * Math.PI) / 5
-          })
-          if (opposite) slots.push(opposite.id * 2, opposite.id * 2 + 1)
-        }
-        return { siteId: site.id, slots, distanceM: edge.distanceM }
+        return { siteId: site.id, slots: roadSlots(edge.segment, edge.others), distanceM: edge.distanceM }
       }
     }
     if (site.target === 'node') {
@@ -525,19 +528,8 @@ export function matchSites(net: ScenarioNetwork, sites: CountSite[]): SiteMatch[
     }
     const candidates = segIndex.within(point, SEGMENT_RADIUS_M)
     if (candidates.length === 0) return { siteId: site.id, slots: [], distanceM: Infinity }
-    const first = roads[candidates[0].index]
-    const slots = [first.id * 2, first.id * 2 + 1]
-    // A divided road maps as two one-way segments: add the opposite carriageway.
-    if (first.lanesForward === 0 || first.lanesBackward === 0) {
-      const heading = bearing(first.coords[0], first.coords[first.coords.length - 1])
-      const opposite = candidates.slice(1).find(({ index }) => {
-        const c = roads[index].coords
-        const diff = Math.abs(((bearing(c[0], c[c.length - 1]) - heading + 3 * Math.PI) % (2 * Math.PI)) - Math.PI)
-        return diff > (4 * Math.PI) / 5
-      })
-      if (opposite) slots.push(roads[opposite.index].id * 2, roads[opposite.index].id * 2 + 1)
-    }
-    return { siteId: site.id, slots, distanceM: candidates[0].distanceM }
+    const [first, ...others] = candidates.map(({ index }) => roads[index])
+    return { siteId: site.id, slots: roadSlots(first, others), distanceM: candidates[0].distanceM }
   })
 }
 

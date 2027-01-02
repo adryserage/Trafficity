@@ -40,7 +40,7 @@ Column names are case-insensitive. The separator is a comma or a semicolon. With
 - A row with a vehicle count that is negative or above 9007199254740991 is ignored.
 - If a required column is missing, the file is refused with the list of expected columns.
 - A file without any readable row is refused. The counts already loaded stay.
-- Each location is attached to the nearest node or link, within 60 m. A location farther away is not compared.
+- Each location is attached to the nearest node or link, within 60 m. A location farther away is not compared. On a divided road, drawn as two one-way streets of the same name running opposite ways, the model adds both carriageways. On any other one-way street, it counts only the attached link.
 
 ## Comparison with the model
 

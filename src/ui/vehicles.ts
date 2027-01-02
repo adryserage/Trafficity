@@ -258,6 +258,7 @@ export class VehicleFleet {
             // Arrived: this vehicle parks and another sets off on the same trip.
             v.step = 0
             v.pos = 0
+            v.lane = v.lane % (this.controls.lanes[v.trip.slots[0]] || 1)
           } else {
             v.step += 1
             v.lane = v.lane % (this.controls.lanes[nextSlot] || 1)
@@ -342,6 +343,7 @@ export class VehicleFleet {
             v.step = 0
             v.pos = 0
             v.v = 0
+            v.lane = v.lane % (controls.lanes[v.trip.slots[0]] || 1)
           } else {
             v.step += 1
             v.lane = v.lane % (controls.lanes[nextSlot] || 1)

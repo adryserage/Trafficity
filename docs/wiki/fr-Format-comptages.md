@@ -40,7 +40,7 @@ Les noms de colonnes ne tiennent pas compte des majuscules. Le séparateur est l
 - Une ligne au nombre de véhicules négatif ou supérieur à 9007199254740991 est ignorée.
 - S'il manque une colonne obligatoire, le fichier est refusé avec la liste des colonnes attendues.
 - Un fichier sans aucune ligne lisible est refusé. Les comptages déjà chargés restent.
-- Chaque lieu est rattaché au nœud ou au tronçon le plus proche, à moins de 60 m. Un lieu plus loin n'est pas comparé.
+- Chaque lieu est rattaché au nœud ou au tronçon le plus proche, à moins de 60 m. Un lieu plus loin n'est pas comparé. Sur un boulevard divisé, dessiné comme deux rues à sens unique de même nom et de sens contraires, le modèle additionne les deux chaussées. Sur toute autre rue à sens unique, il ne compte que le tronçon rattaché.
 
 ## Comparaison avec le modèle
 
