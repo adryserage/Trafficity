@@ -1,32 +1,66 @@
-name: Page de présentation
+name: Site et guide
 
-# Publie le dossier site/ sur GitHub Pages, tel quel. L'application, elle, est mise en ligne par Vercel.
+# Publie le site sur GitHub Pages : site/, plus le guide construit depuis docs/wiki/. Copie ensuite docs/wiki/ dans le
+# wiki GitHub. docs/wiki/ est la seule source : une modification faite dans le wiki est remplacée (gollum).
+# L'application, elle, est mise en ligne par Vercel.
 
 on:
   push:
     branches: [main]
-    paths: [site/**, .github/workflows/pages.yml]
+    paths: [site/**, docs/wiki/**, scripts/guide.ts, package-lock.json, .github/workflows/pages.yml]
+  gollum:
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
+permissions: {}
 
 jobs:
   publier:
+    if: github.event_name != 'gollum'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency: pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.publication.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/guide.ts _site
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: _site
       - id: publication
         uses: actions/deploy-pages@v5
+
+  wiki:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: wiki
+    # Le jeton de la tâche suffit pour écrire dans le wiki du dépôt : aucun secret à créer.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: copie-wiki
+      - run: |
+          rsync -a --delete --exclude=.git --exclude='*.test.ts' docs/wiki/ copie-wiki/
+          cd copie-wiki
+          git add -A
+          git diff --cached --quiet && { echo "Le wiki est déjà à jour."; exit 0; }
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "docs/wiki, $(git -C .. rev-parse --short HEAD)"
+          git push

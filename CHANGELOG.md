@@ -6,6 +6,10 @@ Changes that users of Trafficity can see, version by version. Downloads are on t
 
 ## Unreleased
 
+### Added
+
+- The guide is also on the [website](https://adryserage.github.io/Trafficity/en/guide/), in French and English. "À propos" has a link to it.
+
 ### Fixed
 
 - In a browser without WebGL2, the application stays on screen and says why the map is missing. The page used to be empty.

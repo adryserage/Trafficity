@@ -1,5 +1,7 @@
 [Version française](fr-Les-donnees)
 
+<!-- Where the streets, counts, bus schedules, signal plans and Origin-Destination matrices of Trafficity come from, and how to import your own files. -->
+
 # Data
 
 Trafficity starts from open data that the application downloads itself, then accepts your files to complete them, in the "Données" (data) tab of the left panel. The expected format opens under each import button for counts, signal plans or a matrix. Nothing is sent elsewhere: your files stay in the project.

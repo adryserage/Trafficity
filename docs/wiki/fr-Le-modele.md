@@ -1,5 +1,7 @@
 [English version](The-model)
 
+<!-- Comment Trafficity calcule la circulation : demande, choix du mode, affectation, feux et arrêts, niveau de service, calage sur les comptages et limites. -->
+
 # Le modèle
 
 Trafficity calcule une journée de semaine type, heure par heure, sur un secteur de 1 km de côté. Le calcul suit les quatre étapes classiques d'un modèle de transport : produire les déplacements, les répartir entre origines et destinations, choisir un mode, puis affecter chaque déplacement à un chemin. Toutes les valeurs par défaut ci-dessous se changent dans la section « Hypothèses du modèle » du panneau de gauche, et le rapport les reprend.

@@ -54,7 +54,7 @@ npm run dev
 
 Ouvrez ensuite http://localhost:5173.
 
-Tous les réglages sont facultatifs. Les variables d'environnement de l'application et du proxy OSM, avec leurs valeurs par défaut, sont listées dans [`.env.example`](.env.example) et sur la page [Configuration](https://github.com/adryserage/Trafficity/wiki/fr-Configuration) du Wiki.
+Tous les réglages sont facultatifs. Les variables d'environnement de l'application et du proxy OSM, avec leurs valeurs par défaut, sont listées dans [`.env.example`](.env.example) et sur la page [Configuration](https://adryserage.github.io/Trafficity/guide/configuration/) du guide.
 
 Autres commandes :
 
@@ -68,10 +68,10 @@ L'application de bureau (Windows, Linux et macOS) utilise Tauri 2 et demande Rus
 
 - Un bogue ou un résultat qui vous semble faux : [ouvrez une issue](https://github.com/adryserage/Trafficity/issues/new/choose) avec le gabarit « Bogue ».
 - Une idée : lancez une discussion dans les [Discussions, catégorie Ideas](https://github.com/adryserage/Trafficity/discussions/categories/ideas). Quand les mainteneurs l'acceptent, elle devient une issue, puis une PR.
-- Des données locales (comptages, plans de feux, enquête Origine-Destination, règles municipales) : suivez la page [Données de la communauté](https://github.com/adryserage/Trafficity/wiki/fr-Donnees-communaute). Dites d'où elles viennent et sous quelle licence elles sont publiées.
+- Des données locales (comptages, plans de feux, enquête Origine-Destination, règles municipales) : suivez la page [Données de la communauté](https://adryserage.github.io/Trafficity/guide/donnees-communaute/). Dites d'où elles viennent et sous quelle licence elles sont publiées.
 - Du code, des tests ou de la documentation : lisez d'abord [`CONTRIBUTING.fr.md`](CONTRIBUTING.fr.md). Une contribution demande de signer une fois l'accord de contribution ([`CLA.md`](CLA.md)).
 - Une question ou une discussion : les [Discussions](https://github.com/adryserage/Trafficity/discussions).
-- Prendre Trafficity en main, pas à pas : le [Wiki](https://github.com/adryserage/Trafficity/wiki/fr-Accueil).
+- Prendre Trafficity en main, pas à pas : le [guide](https://adryserage.github.io/Trafficity/guide/), aussi dans le [Wiki](https://github.com/adryserage/Trafficity/wiki/fr-Accueil).
 
 La participation suit le [code de conduite](CODE_OF_CONDUCT.fr.md). Les issues et les discussions sont les bienvenues en français ou en anglais.
 

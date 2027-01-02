@@ -1,5 +1,7 @@
 [English version](Format-counts)
 
+<!-- Les colonnes et les règles du fichier CSV qui importe vos comptages de circulation dans Trafficity, avec un exemple : lieu, heure, véhicules, mode. -->
+
 # Format des comptages
 
 Le bouton « Fichier CSV » de la section « Comptages réels » lit vos comptages : une ligne par lieu, heure et mode.

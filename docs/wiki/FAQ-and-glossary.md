@@ -1,5 +1,7 @@
 [Version française](fr-FAQ-et-glossaire)
 
+<!-- Answers to frequent questions about Trafficity, and the meaning of its terms: capacity, GEH, level of service, pcu, AADT, Origin-Destination. -->
+
 # FAQ and glossary
 
 ## Frequent questions

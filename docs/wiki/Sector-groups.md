@@ -1,5 +1,7 @@
 [Version française](fr-Groupes-de-secteurs)
 
+<!-- Join 2 to 10 neighbouring sectors in Trafficity and simulate them as one network, to study a corridor, a bridge or a road that leaves the square. -->
+
 # Sector groups
 
 A group joins 2 to 10 imported sectors that touch each other and simulates them as one network. Use it when the traffic you study crosses the edge of a 1 km square: a corridor, a bridge, a road that ends in the next square.

@@ -1,5 +1,7 @@
 [English version](Format-GTFS)
 
+<!-- Comment Trafficity lit le fichier GTFS d'une société de transport : fichiers et colonnes requis, jour choisi, association des lignes d'autobus aux rues. -->
+
 # Format GTFS
 
 Le bouton « Fichier GTFS (.zip) » de la section « Horaires d'autobus (GTFS) » lit l'horaire publié par une société de transport au format GTFS (General Transit Feed Specification), sans conversion.

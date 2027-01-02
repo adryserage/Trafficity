@@ -1,6 +1,8 @@
 [English version](Home)
 
-# Trafficity
+<!-- Le mode d'emploi de Trafficity, le logiciel libre qui simule une journée de circulation dans un quartier du Québec : premiers pas, scénarios, modèle, données. -->
+
+# Guide de Trafficity
 
 Trafficity est un logiciel libre d'étude de la circulation routière au Québec. On choisit un secteur de 1 km de côté sur la carte, Trafficity importe ses rues depuis OpenStreetMap et simule une journée de semaine, heure par heure, pour les voitures, les vélos, les autobus et les camions. On modifie ensuite le réseau (fermer une rue, changer un sens, régler un feu, ajouter une piste cyclable) et on compare le résultat avec le réseau actuel. Chaque hypothèse est visible dans l'interface et dans le rapport, et on peut la changer.
 

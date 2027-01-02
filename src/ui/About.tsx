@@ -38,6 +38,11 @@ export function About({ onClose }: { onClose: () => void }) {
           Voir la présentation de Trafficity
         </a>
       </p>
+      <p>
+        <a href="https://adryserage.github.io/Trafficity/guide/" target="_blank" rel="noreferrer">
+          Lire le guide
+        </a>
+      </p>
       <div role="status" className="about-update">
         {update === 'checking' && <span className="muted">Vérification des mises à jour…</span>}
         {update !== null && update !== 'checking' && update.kind === 'latest' && <span className="muted">À jour</span>}

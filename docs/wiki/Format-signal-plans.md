@@ -1,5 +1,7 @@
 [Version française](fr-Format-plans-de-feux)
 
+<!-- The columns and limits of the CSV file that sets the cycle length and green share of many traffic signals at once in Trafficity. -->
+
 # Signal plan format
 
 The "Importer des plans de feux (CSV)" button (import signal plans) of the "Comptages réels" (real counts) section applies the cycle length and green share of your signals in bulk.

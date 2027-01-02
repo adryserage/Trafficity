@@ -1,5 +1,7 @@
 [Version française](fr-Format-GTFS)
 
+<!-- How Trafficity reads the GTFS file of a transit agency: files and columns required, day chosen, and how bus lines are matched to the streets. -->
+
 # GTFS format
 
 The "Fichier GTFS (.zip)" button (GTFS file) of the "Horaires d'autobus (GTFS)" section (bus schedules) reads the schedule published by a transit agency in the GTFS format (General Transit Feed Specification), without conversion.

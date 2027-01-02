@@ -1,5 +1,7 @@
 [English version](FAQ-and-glossary)
 
+<!-- Les réponses aux questions fréquentes sur Trafficity et le sens de ses termes : capacité, GEH, niveau de service, uvp, DJMA, Origine-Destination. -->
+
 # FAQ et glossaire
 
 ## Questions fréquentes

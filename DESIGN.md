@@ -126,3 +126,5 @@ Drawings (`src/ui/vehicleIcons.ts`):
 - the night background, `#11181c`, and its light text;
 - large headings, whose size follows the width of the window;
 - the main button, which gets lighter on hover because an ink border would not show on the night background.
+
+`site/guide.css` comes after it on the pages of the guide: light background, smaller headings, a menu beside the text. `scripts/guide.ts` builds these pages from `docs/wiki/`.

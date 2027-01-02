@@ -1,5 +1,7 @@
 [English version](Format-signal-plans)
 
+<!-- Les colonnes et les limites du fichier CSV qui règle en une fois la durée du cycle et la part de vert de plusieurs feux dans Trafficity. -->
+
 # Format des plans de feux
 
 Le bouton « Importer des plans de feux (CSV) » de la section « Comptages réels » applique en lot la durée de cycle et la part de vert de vos feux.

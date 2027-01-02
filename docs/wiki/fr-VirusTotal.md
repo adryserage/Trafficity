@@ -1,8 +1,10 @@
 [English version](VirusTotal)
 
+<!-- Comparez l'empreinte SHA-256 d'un installateur de Trafficity à celle qui est publiée et ouvrez son rapport antivirus avant de le lancer. -->
+
 # VirusTotal
 
-Chaque installateur de Trafficity est soumis à [VirusTotal](https://www.virustotal.com), qui le passe dans environ 70 antivirus. Les liens ci-dessous ouvrent le rapport en direct de chaque fichier : le résultat affiché est toujours celui de la dernière analyse.
+[VirusTotal](https://www.virustotal.com) passe un fichier dans environ 70 antivirus. L'empreinte d'un installateur suffit pour ouvrir son rapport, qui montre toujours la dernière analyse.
 
 Les installateurs ne sont pas signés par un certificat Windows ou Apple. SmartScreen sur Windows et Gatekeeper sur macOS le signalent, quel que soit le résultat antivirus (voir [Prise en main](fr-Prise-en-main)).
 
@@ -13,9 +15,8 @@ Les installateurs ne sont pas signés par un certificat Windows ou Apple. SmartS
    - Windows (PowerShell) : `Get-FileHash .\Trafficity_0.1.0_x64-setup.exe`
    - macOS : `shasum -a 256 Trafficity_0.1.0_aarch64.dmg`
    - Linux : `sha256sum Trafficity_0.1.0_amd64.AppImage`
-3. Comparez-la au tableau ci-dessous, puis ouvrez le rapport. Une empreinte différente veut dire que le fichier n'est pas celui publié ici : ne le lancez pas.
-
-Les notes de chaque nouvelle version donnent les empreintes et les rapports de ses fichiers.
+3. Comparez-la à celle des notes de votre version, ou au tableau ci-dessous pour la version 0.1.0. Une empreinte différente veut dire que le fichier n'est pas celui publié ici : ne le lancez pas.
+4. Collez l'empreinte dans la recherche de VirusTotal pour ouvrir le rapport. Si VirusTotal ne la connaît pas, envoyez-y le fichier.
 
 ## Version 0.1.0
 

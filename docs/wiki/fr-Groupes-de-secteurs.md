@@ -1,5 +1,7 @@
 [English version](Sector-groups)
 
+<!-- Réunissez de 2 à 10 secteurs voisins dans Trafficity et simulez-les comme un seul réseau, pour étudier un corridor, un pont ou une rue qui sort de la case. -->
+
 # Groupes de secteurs
 
 Un groupe réunit de 2 à 10 secteurs importés qui se touchent et les simule comme un seul réseau. Il sert quand la circulation étudiée traverse le bord d'une case de 1 km : un corridor, un pont, une rue qui se termine dans la case voisine.
