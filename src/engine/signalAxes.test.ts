@@ -51,10 +51,16 @@ describe('axes d’un feu', () => {
     expect(list.map((a) => a.start)).toEqual([0, 0])
   })
 
+  it('les deux chaussées d’une rue qui se rejoignent au feu gardent le même vert', () => {
+    const { list } = approaches([12, -12, 180].map((deg) => ({ deg, highway: 'primary' })))
+    expect(list.map((a) => a.start)).toEqual([0, 0, 0])
+    expect(approaches([20, -20, 180].map((deg) => ({ deg, highway: 'primary' }))).list.map((a) => a.start)).toEqual([0, 0, 0])
+  })
+
   it('partage le vert utile entre deux rues qui se croisent, quelles que soient leurs classes et leurs directions', async () => {
     const street = fc.record({ highway: fc.constantFrom('primary', 'secondary', 'tertiary', 'residential'), lanes: fc.constantFrom(2, 4) })
     await fc.assert(
-      fc.property(fc.integer({ min: 0, max: 179 }), fc.integer({ min: 25, max: 155 }), street, street, fc.constantFrom(0.2, 0.5, 0.8), (turn, angle, a, b, share) => {
+      fc.property(fc.integer({ min: 0, max: 179 }), fc.integer({ min: 32, max: 148 }), street, street, fc.constantFrom(0.2, 0.5, 0.8), (turn, angle, a, b, share) => {
         const { plan, list } = approaches([{ deg: turn, ...a }, { deg: turn + angle, ...b }, { deg: turn + 180, ...a }, { deg: turn + angle + 180, ...b }], share)
         expect(list[0]).toEqual(list[2])
         expect(list[1]).toEqual(list[3])
